@@ -218,7 +218,9 @@
   const PDF_MAX_PX = 16e6; // גבול שטח קנבס (iOS ~16.7M)
   async function showPdf(body, blob, h) {
     const lib = await pdfjs();
-    const doc = await lib.getDocument({ data: new Uint8Array(await blob.arrayBuffer()), isEvalSupported: false }).promise;
+    // disableFontFace: pdf.js מצייר את האותיות בעצמו. בלי זה, ב-Windows גופנים מוטמעים חלקית (כמו David באישור משטרה)
+    // עוברים "hinting" של מערכת ההפעלה ואותיות צרות (ו, י, נ) נעלמות.
+    const doc = await lib.getDocument({ data: new Uint8Array(await blob.arrayBuffer()), isEvalSupported: false, disableFontFace: true }).promise;
     const pages = [];
     const pinch = () => (root.visualViewport && root.visualViewport.scale) || 1;
     const dpr = () => Math.min(4, (root.devicePixelRatio || 1) * Math.max(1, pinch()));
