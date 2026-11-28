@@ -213,22 +213,84 @@
       .catch(e => { pdfP = null; throw new Error('קורא ה-PDF לא נטען (צריך קליטה בפעם הראשונה): ' + e.message); });
     return pdfP;
   }
+  // PDF חד: כל עמוד מצויר בדיוק ברזולוציה שבה הוא מוצג (רוחב במסך × צפיפות פיקסלים × זום/צביטה),
+  // ומצויר מחדש כשמגדילים, מסובבים או גוללים אליו. עמודים רחוקים חוזרים לרזולוציה בסיסית כדי לחסוך זיכרון.
+  const PDF_MAX_PX = 16e6; // גבול שטח קנבס (iOS ~16.7M)
   async function showPdf(body, blob, h) {
     const lib = await pdfjs();
     const doc = await lib.getDocument({ data: new Uint8Array(await blob.arrayBuffer()), isEvalSupported: false }).promise;
-    const W = Math.min(1400, Math.max(600, (body.clientWidth || innerWidth) - 20)) * Math.min(2, devicePixelRatio || 1) * 1.5;
+    const pages = [];
+    const pinch = () => (root.visualViewport && root.visualViewport.scale) || 1;
+    const dpr = () => Math.min(4, (root.devicePixelRatio || 1) * Math.max(1, pinch()));
+    // רוחב בפיקסלים של המכשיר לעמוד, לפי הגודל שלו על המסך
+    const want = (p, far) => {
+      const cssW = p.c.clientWidth || Math.min(1000, (body.clientWidth || innerWidth) - 20);
+      let w = Math.max(600, far ? Math.min(cssW, 1000) * Math.min(2, root.devicePixelRatio || 1) : cssW * dpr());
+      const ar = p.vp1.height / p.vp1.width;
+      if (w * w * ar > PDF_MAX_PX) w = Math.sqrt(PDF_MAX_PX / ar);
+      return Math.round(w);
+    };
+    let busy = false, again = false, stop = false;
+    const pump = async () => {
+      if (busy) { again = true; return; }
+      busy = true;
+      try {
+        do {
+          again = false;
+          // קודם עמודים שנראים, אחר כך מקטינים עמודים רחוקים שהוגדלו
+          const order = pages.filter(p => p.vis).concat(pages.filter(p => !p.vis));
+          for (const p of order) {
+            if (stop || !body.isConnected) return;
+            const w = want(p, !p.vis);
+            const cur = p.c.width;
+            const need = p.vis ? (cur < w * 0.92 || cur > w * 1.6) : (!cur || cur > w * 1.6);
+            if (!need) continue;
+            await draw(p, w);
+          }
+        } while (again && !stop);
+      } finally { busy = false; }
+    };
+    const draw = async (p, w) => {
+      const vp = p.page.getViewport({ scale: w / p.vp1.width });
+      const off = document.createElement('canvas');
+      off.width = Math.round(vp.width); off.height = Math.round(vp.height);
+      const ctx = off.getContext('2d');
+      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, off.width, off.height);
+      await p.page.render({ canvasContext: ctx, viewport: vp }).promise;
+      // מחליפים רק בסוף כדי שלא יהבהב לבן בזמן הציור
+      p.c.width = off.width; p.c.height = off.height;
+      p.c.getContext('2d').drawImage(off, 0, 0);
+      off.width = off.height = 0;
+    };
+    const kick = (() => { let t; return () => { clearTimeout(t); t = setTimeout(pump, 180); }; })();
+    const io = 'IntersectionObserver' in root ? new IntersectionObserver(es => {
+      for (const e of es) { const p = pages.find(x => x.c === e.target); if (p) p.vis = e.isIntersecting; }
+      kick();
+    }, { rootMargin: '600px 0px' }) : null;
+    const ro = 'ResizeObserver' in root ? new ResizeObserver(kick) : null;
+    const vv = root.visualViewport;
+    if (vv) vv.addEventListener('resize', kick);
+    const done = () => {
+      if (body.isConnected) return false;
+      stop = true; io && io.disconnect(); ro && ro.disconnect(); vv && vv.removeEventListener('resize', kick);
+      doc.destroy && doc.destroy();
+      return true;
+    };
+    const watch = setInterval(() => { if (done()) clearInterval(watch); }, 2000);
     // עמוד אחרי עמוד: הראשון מופיע מיד
     for (let i = 1; i <= doc.numPages; i++) {
       if (!body.isConnected) break;
       const page = await doc.getPage(i);
       const vp1 = page.getViewport({ scale: 1 });
-      const vp = page.getViewport({ scale: W / vp1.width });
-      const c = h('canvas', { class: 'docv-page', width: Math.round(vp.width), height: Math.round(vp.height), 'aria-label': `עמוד ${i}` });
-      c.style.aspectRatio = vp.width + ' / ' + vp.height;
+      const c = h('canvas', { class: 'docv-page', 'aria-label': `עמוד ${i}` });
+      c.style.aspectRatio = vp1.width + ' / ' + vp1.height;
+      const p = { page, vp1, c, vis: i <= 2 };
+      pages.push(p);
       body.append(c);
-      await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
+      await draw(p, want(p, false));
+      io && io.observe(c); ro && ro.observe(c);
     }
-    doc.destroy && doc.destroy();
+    pump();
   }
 
   const colName = n => { let s = ''; for (n++; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + (n - 1) % 26) + s; return s; };
