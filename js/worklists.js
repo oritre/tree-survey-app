@@ -1281,7 +1281,7 @@
       if (l.mapV < 3) { for (const r of l.rows) if (r.prev && !r.prev.manual) { delete r.prev; r.u = Date.now(); } l.mapV = 3; await save(l); }
       return parts[3] === 'setup' ? renderSetup(l) : parts[3] === 'route' ? renderRoute(l) : renderList(l);
     }
-    return renderLists();
+    return renderLists(parts[1] === 'lists-archive');
   }
   // אחרי משיכה מהענן שמשנה משהו: מציירים מחדש, אם לא באמצע הקלדה
   function syncThen(redraw) {
@@ -1289,8 +1289,10 @@
   }
 
   let listQuery = '';
-  async function renderLists() {
+  // (1.194, ori) arch: מסך "ארכיון רשימות" (#/lists-archive). רשימה בארכיון (l.offHome) לא מוצגת במסך הרשימות, אבל נשארת זמינה (גם כרשימה משנית במפה של רשימה אחרת)
+  async function renderLists(arch) {
     const ui = U(), { h } = ui;
+    const again = () => renderLists(arch);
     const lists = (await live()).sort((a, b) => (b.updated || 0) - (a.updated || 0));
     const pick = h('input', { type: 'file', accept: '.xlsx,.xlsm,.csv,.xls', style: 'display:none' });
     pick.onchange = async () => {
@@ -1339,25 +1341,42 @@
           h('div', { class: 'row', style: 'gap:6px;margin-top:8px;flex-wrap:wrap' },
             isMain(l) && !l.finished ? act('🗺 מפה', 'מסלול ומפה של הרשימה', () => ui.go('#/lists/' + encodeURIComponent(l.id) + '/route'), 'primary') : null,
             l.finished || l.offHome
-              ? act('↩ החזר לפעילות', 'החזר לרשימות הפעילות', () => setState(l, { finished: null, offHome: null }), 'primary')
+              ? act(l.offHome && !l.finished ? '↩ החזר לשולחן הרשימות' : '↩ החזר לפעילות', 'החזר לרשימות הפעילות', () => setState(l, { finished: null, offHome: null }), 'primary')
               : [act('✓ סיום רשימה', 'הרשימה עוברת ל"רשימות שהסתיימו"', () => setState(l, { finished: Date.now() }), allDone ? 'primary' : ''),
-                act('הסר מהמסך', 'הרשימה נשמרת ואפשר להחזיר אותה', () => setState(l, { offHome: Date.now() }))],
+                act('📦 לארכיון', 'הרשימה עוברת למסך "ארכיון רשימות". היא לא נמחקת ונשארת זמינה, גם כרשימה משנית במפה של רשימה אחרת', () => setState(l, { offHome: Date.now() }))],
             act('🗑 מחק', 'מחיקת הרשימה (הסקרים לא נמחקים)', () => removeList(l), 'danger'))),
         h('span', { class: 'arrow', 'aria-hidden': 'true' }, '‹'));
     };
     async function setState(l, ch) {
       for (const [k, v] of Object.entries(ch)) { if (v == null) delete l[k]; else l[k] = v; }
       await save(l);
-      ui.toast(ch.finished ? 'הרשימה הסתיימה ועברה ל"רשימות שהסתיימו"' : ch.offHome ? 'הרשימה הוסרה מהמסך ולא נמחקה' : 'הרשימה חזרה לפעילות', 3500,
+      ui.toast(ch.finished ? 'הרשימה הסתיימה ועברה ל"רשימות שהסתיימו"' : ch.offHome ? 'הרשימה עברה לארכיון הרשימות (לא נמחקה)' : 'הרשימה חזרה לשולחן הרשימות', 3500,
         ch.finished || ch.offHome ? 'בטל' : null, () => setState(l, { finished: null, offHome: null }));
-      renderLists();
+      again();
     }
     async function removeList(l) {
       if (!confirm(`למחוק את הרשימה "${l.name}"? הסקרים שנפתחו ממנה לא נמחקים.`)) return;
       const copy = JSON.parse(JSON.stringify(l));
       l.deleted = Date.now(); await save(l);
-      ui.toast('הרשימה נמחקה', 6000, 'בטל', async () => { Object.assign(l, copy); delete l.deleted; await save(l); renderLists(); });
-      renderLists();
+      ui.toast('הרשימה נמחקה', 6000, 'בטל', async () => { Object.assign(l, copy); delete l.deleted; await save(l); again(); });
+      again();
+    }
+    if (arch) {
+      // מסך הארכיון: רק הרשימות שהועברו לארכיון, עם חיפוש בתוכן
+      const words = () => norm(sq.value).split(' ').filter(Boolean);
+      const box = h('div', { class: 'stack' });
+      const draw = () => { const w = words(); const shown = hidden.filter(l => { const t = norm([l.name, l.project, l.file].join(' ') + ' ' + l.rows.filter(r => !r.deleted).map(r => Object.values(r.cells).join(' ')).join(' ')); return w.every(x => t.includes(x)); });
+        box.replaceChildren(h('div', { class: 'muted small' }, hidden.length ? `${shown.length} מתוך ${hidden.length} רשימות בארכיון` : 'אין רשימות בארכיון'), ...shown.map(card)); };
+      sq.value = '';
+      sq.placeholder = 'חיפוש בארכיון: שם, פרויקט, מוסד, סמל, עיר…';
+      sq.removeEventListener('input', doSearch); sq.addEventListener('input', draw);
+      ui.app().replaceChildren(ui.bar('ארכיון רשימות', '#/lists'),
+        h('main', { class: 'stack', style: 'max-width:820px;margin:0 auto' },
+          h('div', { class: 'muted small' }, 'רשימות שהעברת לארכיון. הן לא נמחקו: אפשר לפתוח אותן, והן ממשיכות להופיע כרשימה משנית במפה של רשימה אחרת. "↩ החזר לשולחן הרשימות" מחזיר רשימה למסך הרשימות.'),
+          hidden.length ? sq : null, box));
+      draw();
+      syncThen(again);
+      return;
     }
     ui.app().replaceChildren(ui.bar('עבודה לפי רשימה', '#/'),
       h('main', { class: 'stack', style: 'max-width:820px;margin:0 auto' },
@@ -1372,9 +1391,9 @@
         ));
     normal.append(...active.map(card),
       finished.length ? h('details', { class: 'wl-sec' }, h('summary', {}, `רשימות שהסתיימו (${finished.length})`), h('div', { class: 'stack' }, finished.map(card))) : '',
-      hidden.length ? h('details', { class: 'wl-sec' }, h('summary', {}, `הוסרו מהמסך (${hidden.length}), לא נמחקו`), h('div', { class: 'stack' }, hidden.map(card))) : '');
+      hidden.length ? h('button', { class: 'btn', style: 'align-self:flex-start', onclick: () => { listQuery = ''; ui.go('#/lists-archive'); } }, `📦 ארכיון רשימות (${hidden.length})`) : '');
     if (listQuery) doSearch();
-    syncThen(renderLists);
+    syncThen(again);
   }
 
   // (1.172, ori) רשימה זמנית: עבודות לא קשורות שרוצים לעשות באותו יום. רשימה ריקה עם עמודות בסיס משויכות,
@@ -2701,10 +2720,29 @@
     return out;
   }
 
-  async function renderRoute(l) {
+  async function renderRoute(host) {
     const ui = U(), { h } = ui;
-    const back = '#/lists/' + encodeURIComponent(l.id);
+    const back = '#/lists/' + encodeURIComponent(host.id);
     const local = new Map((await DB.allSurveys()).map(s => [s.id, s]));
+    // רשימות משניות (l.sides, 1.145 ori): רשימות נפרדות לגמרי שהמוסדות שלהן מוצגים במפה, כדי לראות מי מהם קרוב לתחנה במסלול.
+    // לכל רשימה מרחק "קרוב" וצבע סמנים משלה: [{ id, m, color }]. l.side / l.sideM נשארים = הראשונה, בשביל גרסאות ישנות במכשיר אחר
+    // ההגדרות האלה תמיד של הרשימה שפתחת (host), גם כשהמספרים על רשימה משנית
+    const SIDE_COLORS = ['#7a3fc4', '#d81b60', '#0097a7', '#3949ab', '#6d4c41', '#455a64', '#ef6c00'];
+    const okC = c => /^#[0-9a-f]{6}$/i.test(c || '') ? c : null;
+    if (!Array.isArray(host.sides)) host.sides = host.side ? [{ id: host.side, m: +host.sideM || 150 }] : [];
+    host.sides = host.sides.filter((c, i, a) => c && c.id && c.id !== host.id && a.findIndex(o => o && o.id === c.id) === i);
+    const freeColor = () => SIDE_COLORS.find(c => !host.sides.some(s => s.color === c)) || SIDE_COLORS[host.sides.length % SIDE_COLORS.length];
+    host.sides.forEach(c => { if (!okC(c.color)) c.color = freeColor(); });
+    const syncOld = () => { const f = host.sides[0]; if (f) { host.side = f.id; host.sideM = f.m; } else { delete host.side; delete host.sideM; } };
+    const allLists = (await all()).filter(x => !x.deleted);
+    // (1.194, ori) "מספרים על": רשימה ראשית עם משניות, בוחרים איזו רשימה מקבלת עכשיו את מספרי הסדר (host.numList).
+    // הרשימה שנבחרה (l) מקבלת מסלול, מספרים וסידור אוטומטי משלה, והרשימה הראשית מופיעה במפה כמו רשימה משנית
+    const numC = host.numList ? host.sides.find(c => c.id === host.numList) : null;
+    const numL = numC ? allLists.find(x => x.id === numC.id) : null;
+    if (host.numList && !numL) delete host.numList;
+    const l = numL || host;
+    // נקודת התחלה: רשימה משנית בלי נקודה משלה מקבלת את של הראשית
+    if (l !== host && host.start && (!l.start || l.start.mode === 'none') && host.start.mode !== 'none') l.start = JSON.parse(JSON.stringify(host.start));
     const live = () => l.rows.filter(r => !r.deleted);
     const done = r => { const s = r.sid && local.get(r.sid); return !!(s && (s.finished || s.finishPending)); };
     // (1.155) "לא קיים" לא במפה ולא במסלול. "לבדיקה" נשאר, בצהוב
@@ -2729,27 +2767,19 @@
     const typeCol = L => (L.cols || []).find(c => /^סוג(\s*(ה?מוסד|מסגרת))?$/.test(String(c.name || '').trim())) || null;
     const metaIn = (L, r) => { const v = valuesOf(L, r), tc = typeCol(L), t = tc ? clean(r.cells[tc.id]) : ''; return [t, v.code ? 'סמל ' + v.code : '', v.manager || ''].filter(Boolean).join(' · '); };
     const geo = new Map();
-    // רשימות משניות (l.sides, 1.145 ori): רשימות נפרדות לגמרי שהמוסדות שלהן מוצגים במפה, כדי לראות מי מהם קרוב לתחנה במסלול.
-    // לכל רשימה מרחק "קרוב" וצבע סמנים משלה: [{ id, m, color }]. l.side / l.sideM נשארים = הראשונה, בשביל גרסאות ישנות במכשיר אחר
-    const SIDE_COLORS = ['#7a3fc4', '#d81b60', '#0097a7', '#3949ab', '#6d4c41', '#455a64', '#ef6c00'];
-    const okC = c => /^#[0-9a-f]{6}$/i.test(c || '') ? c : null;
     const textOn = c => { const n = parseInt(c.slice(1), 16), y = (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255; return y > 0.62 ? '#111' : '#fff'; };
-    if (!Array.isArray(l.sides)) l.sides = l.side ? [{ id: l.side, m: +l.sideM || 150 }] : [];
-    l.sides = l.sides.filter((c, i, a) => c && c.id && c.id !== l.id && a.findIndex(o => o && o.id === c.id) === i);
-    const freeColor = () => SIDE_COLORS.find(c => !l.sides.some(s => s.color === c)) || SIDE_COLORS[l.sides.length % SIDE_COLORS.length];
-    l.sides.forEach(c => { if (!okC(c.color)) c.color = freeColor(); });
-    const syncOld = () => { const f = l.sides[0]; if (f) { l.side = f.id; l.sideM = f.m; } else { delete l.side; delete l.sideM; } };
-    const otherLists = (await all()).filter(x => !x.deleted && x.id !== l.id);
+    const otherLists = allLists.filter(x => x.id !== host.id && x.id !== l.id);
     const SIDES = [];
-    for (const c of l.sides) { const L2 = otherLists.find(x => x.id === c.id); if (L2) SIDES.push({ c, L: L2, geo: new Map(), pins: new Map() }); }
-    const mOf = S => S.self ? +l.selfM || 150 : +S.c.m || 150;
+    // home: הרשימה הראשית כשהמספרים על רשימה משנית (המרחק והצבע של השיוך של הרשימה שנבחרה)
+    if (l !== host) SIDES.push({ c: numC, L: host, home: true, geo: new Map(), pins: new Map() });
+    for (const c of host.sides) { if (c === numC) continue; const L2 = otherLists.find(x => x.id === c.id); if (L2) SIDES.push({ c, L: L2, geo: new Map(), pins: new Map() }); }
+    const mOf = S => S.self || S.other ? +l.selfM || 150 : +S.c.m || 150;
     // (1.174, ori) הצבע שייך לרשימה עצמה (L.mapColor): אותו צבע כשהיא ראשית וכשהיא משנית בכל מפה אחרת. צבע ישן של השיוך עובר לרשימה פעם אחת
     const MAIN_DEF = '#2e6b33';
-    for (const S of SIDES) if (!okC(S.L.mapColor) && okC(S.c.color)) { S.L.mapColor = S.c.color; save(S.L); }
+    for (const S of SIDES) if (!S.home && !okC(S.L.mapColor) && okC(S.c.color)) { S.L.mapColor = S.c.color; save(S.L); }
     const mainCol = () => okC(l.mapColor) || MAIN_DEF;
-    const colOf = S => S.self ? okC(S.c.color) : okC(S.L.mapColor) || okC(S.c.color) || SIDE_COLORS[0];
+    const colOf = S => S.self || S.other ? okC(S.c.color) : S.home ? okC(S.L.mapColor) || MAIN_DEF : okC(S.L.mapColor) || okC(S.c.color) || SIDE_COLORS[0];
     // (1.174, ori) צבע לפי קב"ט (L.kabatPins), הצבעים משותפים לכל הרשימות
-    const allLists = (await all()).filter(x => !x.deleted);
     let kix = kabatIndex(allLists);
     const kabCol = k => kix.colors.get(k) || null;
     // (1.184) בלי בחירה ברשימה: לפי הכישור (ירושלים כללי: דולק). כיבוי ברשימה נשמר כ-false וגובר על הכישור
@@ -2757,7 +2787,39 @@
     const kabOn = L => pinsWanted(L) && kabatCapable(L, kix);
     const pinKab = (L, r) => kabOn(L) ? rowKabatKey(L, r, kix) : '';
     const sideDone = r => { const s = r.sid && local.get(r.sid); return !!(s && (s.finished || s.finishPending)); };
-    const rowsOf = S => S.L.rows.filter(r => !r.deleted && !sideDone(r) && !gone(r));
+    // (1.194, ori) "מספרים על" קב"ט אחד (l.numKabat): רק התחנות שלו ממוספרות ומסודרות, שאר תחנות המסלול כנקודות + רגילות (OTH)
+    const NO_KAB = '∅';
+    const kabKeyOf = new Map();
+    const keyOfId = id => { if (!kabKeyOf.has(id)) { const r = l.rows.find(x => x.id === id); kabKeyOf.set(id, r ? rowKabatKey(l, r, kix) || NO_KAB : NO_KAB); } return kabKeyOf.get(id); };
+    // רק ברשימה שהכישור שלה מפעיל את זה (ירושלים כללי)
+    const kabFocusOk = !!skillRule(l, 'kabatNum') && kabatCapable(l, kix);
+    if (l.numKabat != null && !kabFocusOk) delete l.numKabat;
+    const fk = kabFocusOk && l.numKabat != null ? l.numKabat : null;
+    const inFocus = id => fk == null || keyOfId(id) === fk;
+    const seq = () => fk == null ? l.route : l.route.filter(inFocus);
+    const ix = id => seq().indexOf(id);
+    // הזזה במספרים של הקב"ט: התחנות שלו מתחלפות רק במקומות שלהן במסלול המלא
+    function moveInSeq(id, pos) {
+      if (fk == null) return moveInRoute(l, id, pos);
+      const sq = seq(), slots = sq.map(x => l.route.indexOf(x)), i = sq.indexOf(id);
+      if (i < 0 || !(pos >= 1)) return false;
+      pos = Math.min(Math.round(pos), sq.length);
+      if (pos - 1 === i) return false;
+      sq.splice(i, 1); sq.splice(pos - 1, 0, id);
+      slots.forEach((p, k) => { l.route[p] = sq[k]; });
+      return true;
+    }
+    const rnumHere = (id, onMove) => fk == null ? rnumInput(l, id, onMove) : h('input', { class: 'wl-rnum wl-rin', type: 'number', inputmode: 'numeric', min: 1, max: seq().length, value: ix(id) + 1,
+      title: 'המקום בסדר הנסיעה של ' + kabName(fk) + ': הקלד מספר אחר כדי להזיז', 'aria-label': 'מקום בסדר הנסיעה',
+      onclick: e => { e.stopPropagation(); e.target.select(); },
+      onchange: e => { if (moveInSeq(id, +e.target.value)) onMove(); else e.target.value = ix(id) + 1; },
+      onkeydown: e => { e.stopPropagation(); if (e.key === 'Enter') e.target.blur(); } });
+    const OTH = fk == null ? null : { other: true, c: { color: '#616161' }, L: l, geo, pins: new Map() };
+    const kabName = k => k === NO_KAB ? 'ללא קב"ט' : 'קב"ט ' + (kix.names.get(k) || k);
+    const rowsOf = S => S.other ? l.route.filter(id => !inFocus(id)).map(id => l.rows.find(r => r.id === id)).filter(r => r && !r.deleted && !done(r) && !gone(r))
+      : S.L.rows.filter(r => !r.deleted && !sideDone(r) && !gone(r));
+    const PLAIN = () => OTH ? [OTH, ...SIDES] : SIDES;
+    const openIn = (S, r) => S.other || S.home ? openRow(S.L, r) : openRow(S.L, r, true);
     // מוסדות מכל רשימה משנית שקרובים לתחנה (אותה כתובת או עד המרחק של אותה רשימה): [{ S, rs }]
     const nearIn = (S, id) => { const g = geo.get(id); return g ? rowsOf(S).filter(r => { const x = S.geo.get(r.id); return x && km(g, x) * 1000 <= mOf(S); }) : []; };
     // (1.164, ori) גם תחנות אחרות מאותה רשימה ראשית שקרובות (לא באותה נקודה בדיוק, אלה כבר מופיעות כ"באותה נקודה"): l.selfM מטר, 0 = כבוי
@@ -2767,14 +2829,14 @@
     const nearSelf = id => {
       const g = geo.get(id), m = +l.selfM || 0; if (!g || !m) return [];
       const k0 = pkOf(g);
-      return l.route.filter(x => x !== id).map(x => l.rows.find(r => r.id === x)).filter(r => { if (!r || r.deleted) return false; const x = geo.get(r.id); return x && pkOf(x) !== k0 && km(g, x) * 1000 <= m; });
+      return seq().filter(x => x !== id).map(x => l.rows.find(r => r.id === x)).filter(r => { if (!r || r.deleted) return false; const x = geo.get(r.id); return x && pkOf(x) !== k0 && km(g, x) * 1000 <= m; });
     };
-    const nearOf = id => { const out = SIDES.map(S => ({ S, rs: nearIn(S, id) })).filter(x => x.rs.length), me = nearSelf(id); return me.length ? [{ S: SELF, rs: me }, ...out] : out; };
+    const nearOf = id => { const out = PLAIN().map(S => ({ S, rs: nearIn(S, id) })).filter(x => x.rs.length), me = nearSelf(id); return me.length ? [{ S: SELF, rs: me }, ...out] : out; };
     const nearTxt = n => n === 1 ? '➕ מוסד קרוב אחד' : `➕ ${n} מוסדות קרובים`;
     const chipCss = S => `background:${colOf(S)};color:${textOn(colOf(S))};border-color:${colOf(S)}`;
     // כפתור לכל רשימה שיש בה מוסדות קרובים, בצבע שלה
-    const nearChips = (id, cls, after) => nearOf(id).map(({ S, rs }) => h('button', { class: cls, style: chipCss(S), title: S.self ? 'תחנות אחרות במסלול של הרשימה הזו שקרובות לתחנה הזו' : 'מוסדות מהרשימה "' + S.L.name + '" שקרובים לתחנה הזו',
-      onclick: e => { e.stopPropagation(); if (after) after(); showNear(id, S); } }, nearTxt(rs.length) + (S.self ? ' · מאותה רשימה' : SIDES.length > 1 || after ? ' · ' + (S.L.name || 'רשימה') : '')));
+    const nearChips = (id, cls, after) => nearOf(id).map(({ S, rs }) => h('button', { class: cls, style: chipCss(S), title: S.self ? 'תחנות אחרות במסלול של הרשימה הזו שקרובות לתחנה הזו' : S.other ? 'מוסדות מקב"טים אחרים ברשימה הזו שקרובים לתחנה הזו' : 'מוסדות מהרשימה "' + S.L.name + '" שקרובים לתחנה הזו',
+      onclick: e => { e.stopPropagation(); if (after) after(); showNear(id, S); } }, nearTxt(rs.length) + (S.self ? ' · מאותה רשימה' : S.other ? ' · קב"ט אחר' : SIDES.length > 1 || after ? ' · ' + (S.L.name || 'רשימה') : '')));
     // (1.144, ori) מעבר ל-50/150/300: "מרחק אחר…" = כל מספר מטרים. (1.145) לכל רשימה משנית בנפרד
     const PRESET_M = [50, 150, 300];
     // (1.174, ori) "צבע לפי קב"ט" לרשימה (נשמר ברשימה עצמה, אז גם כשהיא משנית במפה אחרת)
@@ -2832,17 +2894,17 @@
       const color = h('input', { type: 'color', class: 'wl-color', value: colOf(S), title: 'צבע הסמנים של הרשימה במפה', 'aria-label': 'צבע הסמנים של ' + S.L.name,
         oninput: () => { wrap.style.borderInlineStartColor = color.value; },
         onchange: () => { if (!okC(color.value)) return; c.color = color.value; S.L.mapColor = color.value; save(S.L); persist(); drawSideCtl(); redraw(); } });
-      const rm = h('button', { class: 'icon-btn', title: 'הסר את הרשימה המשנית מהמסלול (הרשימה עצמה לא נמחקת)', 'aria-label': 'הסר את ' + S.L.name, onclick: async () => {
-        l.sides = l.sides.filter(x => x !== c); syncOld(); await persist(); renderRoute(l); } }, '✕');
-      wrap.append(...[color, h('b', { class: 'small', style: 'max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap' }, S.L.name || 'רשימה'), sel, num, mu, kabToggle(S.L), rm].filter(Boolean));
+      const rm = S.home ? null : h('button', { class: 'icon-btn', title: 'הסר את הרשימה המשנית מהמסלול (הרשימה עצמה לא נמחקת)', 'aria-label': 'הסר את ' + S.L.name, onclick: async () => {
+        host.sides = host.sides.filter(x => x !== c); syncOld(); await persist(); renderRoute(host); } }, '✕');
+      wrap.append(...[color, h('b', { class: 'small', style: 'max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap' }, (S.home ? 'הרשימה הראשית: ' : '') + (S.L.name || 'רשימה')), sel, num, mu, kabToggle(S.L), rm].filter(Boolean));
       return wrap;
     }
     const sideCtl = h('div', { class: 'stack', style: 'gap:6px' });
     function drawSideCtl() {
-      const used = new Set(l.sides.map(c => c.id)), free = otherLists.filter(x => !used.has(x.id));
+      const used = new Set(host.sides.map(c => c.id)), free = otherLists.filter(x => !used.has(x.id));
       const add = h('select', { class: 'in', style: 'width:auto;min-height:40px;max-width:280px', 'aria-label': 'צרף רשימה משנית', onchange: async () => {
           if (!add.value) return; const L2 = otherLists.find(x => x.id === add.value);
-          l.sides.push({ id: add.value, m: 150, color: (L2 && okC(L2.mapColor)) || freeColor() }); syncOld(); await persist(); renderRoute(l); } },
+          host.sides.push({ id: add.value, m: 150, color: (L2 && okC(L2.mapColor)) || freeColor() }); syncOld(); await persist(); renderRoute(host); } },
         h('option', { value: '' }, SIDES.length ? '➕ צרף עוד רשימה משנית…' : 'בלי רשימה משנית (➕ צרף…)'), ...free.map(x => h('option', { value: x.id }, x.name || 'רשימה')));
       // (1.164, ori) קרובים מאותה רשימה ראשית
       const selfSel = h('select', { class: 'in', style: 'width:auto;min-height:40px', 'aria-label': 'מרחק שנחשב קרוב בתוך אותה רשימה', onchange: () => { l.selfM = +selfSel.value; persist(); redraw(); } },
@@ -2853,7 +2915,7 @@
       const mc = h('input', { type: 'color', class: 'wl-color', value: mainCol(), title: 'צבע הסמנים של הרשימה הזו במפה', 'aria-label': 'צבע הסמנים של ' + (l.name || 'הרשימה'),
         onchange: () => { if (!okC(mc.value)) return; l.mapColor = mc.value; persist(); drawSideCtl(); redraw(); } });
       const mainRow = h('div', { class: 'row wl-side-ctl', style: `gap:6px;align-items:center;flex-wrap:wrap;border-inline-start:6px solid ${mainCol()}` },
-        mc, h('b', { class: 'small' }, 'הרשימה הזו: ' + (l.name || 'רשימה')), okC(l.mapColor) ? h('button', { class: 'btn', style: 'min-height:36px', title: 'חזרה לירוק הרגיל', onclick: () => { delete l.mapColor; persist(); drawSideCtl(); redraw(); } }, '↺ רגיל') : null, kabToggle(l));
+        mc, h('b', { class: 'small' }, (l === host ? 'הרשימה הזו: ' : 'המספרים על: ') + (l.name || 'רשימה')), okC(l.mapColor) ? h('button', { class: 'btn', style: 'min-height:36px', title: 'חזרה לירוק הרגיל', onclick: () => { delete l.mapColor; persist(); drawSideCtl(); redraw(); } }, '↺ רגיל') : null, kabToggle(l));
       sideCtl.replaceChildren(...[mainRow, clashBox(), kabLegend()].filter(Boolean), selfRow, h('div', { class: 'small' }, SIDES.length > 1 ? `רשימות משניות (מוסדות קרובים, ${SIDES.length}):` : 'רשימה משנית (מוסדות קרובים):'),
         ...SIDES.map(sideRowCtl), ...(free.length ? [add] : []));
     }
@@ -2869,18 +2931,18 @@
           // (1.148, ori) קודם כל המוסדות של הרשימה הראשית שעל אותה נקודה במפה (אותו מספר), ואחריהם הקרובים מהרשימות המשניות
           h('div', { class: 'stack', style: 'gap:6px;border-inline-start:6px solid var(--accent);padding-inline-start:8px' },
             h('div', { class: 'muted small' }, here.length > 1 ? `ברשימה "${l.name || 'הראשית'}", ${here.length} מוסדות בנקודה הזו במפה` : `ברשימה "${l.name || 'הראשית'}"`),
-            ...here.map(r => { const lb = label(r), mt = metaIn(l, r), n = l.route.indexOf(r.id) + 1; return h('div', { class: 'wl-stop' },
+            ...here.map(r => { const lb = label(r), mt = metaIn(l, r), n = ix(r.id) + 1; return h('div', { class: 'wl-stop' },
               h('div', { style: 'flex:1;min-width:0' }, h('b', {}, (n ? n + '. ' : '') + lb.name + (done(r) ? ' ✓' : '')), srcTag(l.name || 'ראשית', 'background:var(--accent);color:var(--accent-ink)'), flagBadge(r, h), mt ? h('div', { class: 'small' }, mt) : null, h('div', { class: 'muted small' }, lb.addr)),
               flagBtn(l, r, close),
               h('button', { class: 'btn', onclick: () => { close(); jumpTo(r.id); } }, 'במפה'),
               h('button', { class: 'btn primary', onclick: () => { close(); openRow(l, r); } }, 'פתח סקר')); })),
           ...groups.map(({ S, rs }) => h('div', { class: 'stack', style: `gap:6px;border-inline-start:6px solid ${colOf(S)};padding-inline-start:8px` },
-            h('div', { class: 'muted small' }, S.self ? `תחנות קרובות מאותה רשימה "${l.name || 'הראשית'}", עד ${mOf(S)} מ' מהתחנה` : `מהרשימה "${S.L.name}", עד ${mOf(S)} מ' מהתחנה`),
-            ...rs.map(r => { const lb = labelIn(S.L, r), d = Math.round(km(geo.get(id), S.geo.get(r.id)) * 1000), n = S.self ? l.route.indexOf(r.id) + 1 : 0; return h('div', { class: 'wl-stop side', style: `border-color:${colOf(S)}` },
-              h('div', { style: 'flex:1;min-width:0' }, h('b', {}, (n ? n + '. ' : '') + lb.name + (S.self && done(r) ? ' ✓' : '')), srcTag(S.self ? (l.name || 'ראשית') : (S.L.name || 'רשימה'), S.self ? 'background:var(--accent);color:var(--accent-ink)' : chipCss(S)), flagBadge(r, h), metaIn(S.L, r) ? h('div', { class: 'small' }, metaIn(S.L, r)) : null, h('div', { class: 'muted small' }, lb.addr + (d < 15 ? ' · באותו מקום' : ` · ${d} מ'`))),
+            h('div', { class: 'muted small' }, S.self ? `תחנות קרובות מאותה רשימה "${l.name || 'הראשית'}", עד ${mOf(S)} מ' מהתחנה` : S.other ? `מקב"טים אחרים ברשימה "${l.name || 'הראשית'}" (בלי מספרים עכשיו), עד ${mOf(S)} מ' מהתחנה` : `מהרשימה "${S.L.name}", עד ${mOf(S)} מ' מהתחנה`),
+            ...rs.map(r => { const lb = labelIn(S.L, r), d = Math.round(km(geo.get(id), S.geo.get(r.id)) * 1000), n = S.self ? ix(r.id) + 1 : 0; return h('div', { class: 'wl-stop side', style: `border-color:${colOf(S)}` },
+              h('div', { style: 'flex:1;min-width:0' }, h('b', {}, (n ? n + '. ' : '') + lb.name + (S.self && done(r) ? ' ✓' : '')), srcTag(S.self ? (l.name || 'ראשית') : S.other ? kabName(keyOfId(r.id)) : (S.L.name || 'רשימה'), S.self ? 'background:var(--accent);color:var(--accent-ink)' : chipCss(S)), flagBadge(r, h), metaIn(S.L, r) ? h('div', { class: 'small' }, metaIn(S.L, r)) : null, h('div', { class: 'muted small' }, lb.addr + (d < 15 ? ' · באותו מקום' : ` · ${d} מ'`))),
               flagBtn(S.L, r, close),
               h('button', { class: 'btn', onclick: () => { close(); S.self ? jumpTo(r.id) : jumpSide(S, r.id); } }, 'במפה'),
-              h('button', { class: 'btn primary', onclick: () => { close(); S.self ? openRow(l, r) : openRow(S.L, r, true); } }, 'פתח סקר')); }))),
+              h('button', { class: 'btn primary', onclick: () => { close(); S.self ? openRow(l, r) : openIn(S, r); } }, 'פתח סקר')); }))),
           only && nearOf(id).length > 1 ? h('button', { class: 'btn', onclick: () => { close(); showNear(id); } }, 'הצג קרובים מכל הרשימות') : null,
           h('button', { class: 'btn', onclick: close }, 'סגור')));
       document.body.append(ov);
@@ -2888,7 +2950,7 @@
     function drawSide() {
       const opened = new Set([...sideBox.querySelectorAll('details[open]')].map(d => d.dataset.sid));
       const nearIds = new Map(SIDES.map(S => [S, new Set()]));
-      vis().forEach(id => nearOf(id).forEach(({ S, rs }) => { if (!S.self) rs.forEach(r => nearIds.get(S).add(r.id)); }));
+      vis().forEach(id => nearOf(id).forEach(({ S, rs }) => { const ns = nearIds.get(S); if (ns) rs.forEach(r => ns.add(r.id)); }));
       // (1.144) replaceChildren כותב null כטקסט: רק כשיש מה להציג
       sideBox.replaceChildren(...SIDES.map(S => {
         const rs = rowsOf(S), C = colOf(S), near = nearIds.get(S);
@@ -2898,9 +2960,9 @@
             h('div', { class: 'muted small' }, lb.addr + (g ? (g.manual ? ' · מיקום שתיקנת' : g.approx ? ' · ' + approxTxt(g) : '') : S.geo.has(r.id) ? ' · לא נמצא במפה, לחץ 📍' : ' · מאתר…'))),
           h('button', { class: 'icon-btn', title: 'תקן מיקום במפה', 'aria-label': 'תקן מיקום', onclick: () => fixLoc(r, S) }, '📍'),
           flagBtn(S.L, r),
-          h('button', { class: 'btn', onclick: () => openRow(S.L, r, true) }, 'פתח סקר')); };
+          h('button', { class: 'btn', onclick: () => openIn(S, r) }, 'פתח סקר')); };
         return h('div', { class: 'stack', style: `border-inline-start:6px solid ${C};padding-inline-start:10px` },
-          h('b', {}, `רשימה משנית: ${S.L.name} (${rs.length} מוסדות, ${near.size} קרובים לתחנות במסלול, עד ${mOf(S)} מ')`),
+          h('b', {}, `${S.home ? 'הרשימה הראשית' : 'רשימה משנית'}: ${S.L.name} (${rs.length} מוסדות, ${near.size} קרובים לתחנות במסלול, עד ${mOf(S)} מ')`),
           ...(bad.length ? [h('div', { class: 'small', style: 'color:#8a5200' }, `${bad.length} מוסדות לא אותרו או במיקום משוער. תקן אותם עם 📍:`)] : []),
           ...bad.map(row),
           h('details', { open: opened.has(S.L.id) ? true : null, 'data-sid': S.L.id }, h('summary', { class: 'small', style: 'cursor:pointer' }, 'כל המוסדות ברשימה ' + S.L.name), h('div', { class: 'stack', style: 'margin-top:8px' }, ...rs.filter(r => !bad.includes(r)).map(row))));
@@ -2913,7 +2975,7 @@
       map.setView(mk.getLatLng(), Math.max(map.getZoom(), 17)); mk.openPopup();
     }
     function drawSidePins() {
-      for (const S of SIDES) {
+      for (const S of PLAIN()) {
         S.pins.clear();
         if (!map) continue;
         const C0 = colOf(S);
@@ -2921,16 +2983,17 @@
           const g = S.geo.get(r.id); if (!g) continue;
           const lb = labelIn(S.L, r);
           // (1.174) צבע לפי קב"ט: המילוי בצבע הקב"ט והמסגרת בצבע הרשימה
-          const kk = pinKab(S.L, r), C = (kk && kabCol(kk)) || C0, bord = kk ? `border:2.5px solid ${C0};` : '';
+          // (1.194) תחנה מקב"ט אחר: צבע הרשימה / הקב"ט, מסגרת אפורה
+          const kk = pinKab(S.L, r), C = (kk && kabCol(kk)) || (S.other ? mainCol() : C0), bord = kk || S.other ? `border:2.5px solid ${C0};` : '';
           // מיקום משוער: מסגרת מקווקוות וסימן שאלה (הצבע נשאר של הרשימה)
           const ck = isCheck(r);
           const mk = L.marker([g.lat, g.lon], { zIndexOffset: ck ? 200 : -500, icon: L.divIcon({ className: 'wl-pin side' + (g.approx ? ' approx' : '') + (ck ? ' check' : ''), html: ck ? `<span class="wl-sp" style="border-color:${C}">!</span>` : `<span class="wl-sp" style="background:${C};color:${textOn(C)};${bord}">${g.approx ? '?' : '+'}</span>`, iconSize: [22, 22], iconAnchor: [11, 11] }) });
           if (g.src !== 'gps') holdDrag(mk);
           mk.addTo(layer);
           mk.bindPopup(() => h('div', { class: 'wl-popup', dir: 'rtl' },
-            h('b', {}, lb.name), h('div', {}, lb.addr), h('div', { class: 'small', style: `color:${C0};font-weight:700` }, 'רשימה משנית: ' + S.L.name + (kk ? ' · קב"ט ' + (kix.names.get(kk) || kk) : '')), flagBadge(r, h), g.approx ? h('i', {}, approxTxt(g)) : null,
+            h('b', {}, lb.name), h('div', {}, lb.addr), h('div', { class: 'small', style: `color:${C0};font-weight:700` }, S.other ? kabName(keyOfId(r.id)) + ' · בלי מספר עכשיו (המספרים על ' + kabName(fk) + ')' : (S.home ? 'הרשימה הראשית: ' : 'רשימה משנית: ') + S.L.name + (kk ? ' · קב"ט ' + (kix.names.get(kk) || kk) : '')), flagBadge(r, h), g.approx ? h('i', {}, approxTxt(g)) : null,
             h('div', { class: 'row', style: 'gap:8px;align-items:center;margin-top:6px;flex-wrap:wrap' },
-              h('button', { class: 'btn primary', onclick: () => { map.closePopup(); openRow(S.L, r, true); } }, 'פתח סקר'),
+              h('button', { class: 'btn primary', onclick: () => { map.closePopup(); openIn(S, r); } }, 'פתח סקר'),
               flagBtn(S.L, r, () => map.closePopup()), assignBtn(r, () => map.closePopup()),
               h('button', { class: 'btn', onclick: () => { map.closePopup(); fixLoc(r, S); } }, '📍 תקן מיקום'),
               h('a', { href: g.src === 'gps' || g.manual ? `https://waze.com/ul?ll=${g.lat},${g.lon}&navigate=yes` : 'https://waze.com/ul?q=' + encodeURIComponent(lb.addr) + '&navigate=yes', target: '_blank', rel: 'noopener' }, 'וייז')),
@@ -2939,6 +3002,34 @@
           S.pins.set(r.id, mk);
         }
       }
+    }
+    // (1.194, ori) "מספרים על": איזו רשימה (ראשית / משנית) ואיזה קב"ט מקבלים עכשיו את מספרי הסדר
+    function focusCtl() {
+      const parts = [];
+      const lists = [host, ...host.sides.map(c => allLists.find(x => x.id === c.id)).filter(Boolean)];
+      if (lists.length > 1) {
+        const sel = h('select', { class: 'in', style: 'width:auto;min-height:40px;max-width:280px', 'aria-label': 'איזו רשימה מקבלת את מספרי הסדר', onchange: async () => {
+            if (sel.value === host.id) delete host.numList; else host.numList = sel.value;
+            await save(host); renderRoute(host); } },
+          ...lists.map(L => h('option', { value: L.id, selected: L === l ? '' : null }, (L === host ? 'הרשימה הראשית: ' : 'משנית: ') + (L.name || 'רשימה'))));
+        parts.push(h('label', { class: 'row small', style: 'gap:6px;align-items:center;flex-wrap:wrap' }, h('b', {}, '🔢 מספרי סדר על:'), sel));
+      }
+      if (kabFocusOk) kabParts: {
+        const cnt = new Map();
+        for (const id of l.route) { const r = l.rows.find(x => x.id === id); if (!r || r.deleted || gone(r)) continue; const k = keyOfId(id); cnt.set(k, (cnt.get(k) || 0) + 1); }
+        const ks = [...cnt.keys()].filter(k => k !== NO_KAB).sort((a, b) => (kix.names.get(a) || a).localeCompare(kix.names.get(b) || b, 'he'));
+        if (cnt.has(NO_KAB)) ks.push(NO_KAB);
+        if (fk != null && !cnt.has(fk)) ks.push(fk);
+        if (!ks.some(k => k !== NO_KAB)) break kabParts;
+        const pick = async k => { if (k == null) delete l.numKabat; else l.numKabat = k; await save(l); renderRoute(host); };
+        parts.push(h('div', { class: 'row small', style: 'gap:6px;flex-wrap:wrap;align-items:center' }, h('b', {}, 'מספרים לפי קב"ט:'),
+          h('button', { class: 'chip' + (fk == null ? ' on' : ''), onclick: () => pick(null) }, `כל הרשימה (${l.route.length})`),
+          ...ks.map(k => h('button', { class: 'chip' + (fk === k ? ' on' : ''), style: k !== NO_KAB && kabCol(k) ? `border-inline-start:6px solid ${kabCol(k)}` : '', onclick: () => pick(k) },
+            `${k === NO_KAB ? 'ללא קב"ט' : kix.names.get(k) || k} (${cnt.get(k) || 0})`))));
+      }
+      if (l !== host) parts.push(h('div', { class: 'muted small' }, `המספרים והסידור האוטומטי עכשיו על "${l.name || 'רשימה'}". "${host.name || 'הרשימה הראשית'}" מופיעה במפה בנקודות + כמו רשימה משנית.`));
+      if (fk != null) parts.push(h('div', { class: 'muted small' }, `ממוספרות ומסודרות רק ${seq().length} התחנות של ${kabName(fk)}. שאר ${l.route.length - seq().length} התחנות ברשימה מופיעות בנקודות + בלי מספר, ותחנה שיש לידה כזו מקבלת טבעת אפורה ו"קב"ט אחר".`));
+      return parts.length ? h('div', { class: 'stack wl-focus', style: 'gap:6px;padding:8px 10px;border-radius:10px;border:1px solid var(--line, #ccc)' }, ...parts) : null;
     }
     const status = h('div', { class: 'muted small', role: 'status' });
     const listBox = h('div', { class: 'stack wl-route-list' });
@@ -2993,14 +3084,14 @@
     }
     const linksBox = h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' });
     let map = null, layer = null, pickAfter = null, userMoved = false, extras = null;
-    const persist = () => save(l);
+    const persist = () => l === host ? save(l) : Promise.all([save(l), save(host)]);
     // (1.157, ori) מי שפתח לה מפה משלה היא רשימה ראשית: כפתור המפה במסך הרשימות יופיע לה גם אם היא משויכת כמשנית לרשימה אחרת
-    if (!l.mapAt) { l.mapAt = Date.now(); persist(); }
+    if (!host.mapAt) { host.mapAt = Date.now(); save(host); }
     // יום עבודה שנבחר (עמודת "יום"): במפה, ברשימה ובקישורים רק התחנות שלו. המספרים נשארים לפי המסלול כולו
     const dc = dayCol(l), days = daysOf(l);
     let day = null;
     try { day = days.includes(sessionStorage.getItem('wlDay:' + l.id)) ? sessionStorage.getItem('wlDay:' + l.id) : null; } catch (_) {}
-    const vis = () => day && dc ? l.route.filter(id => { const r = l.rows.find(x => x.id === id); return r && clean(r.cells[dc.id]) === day; }) : l.route;
+    const vis = () => day && dc ? seq().filter(id => { const r = l.rows.find(x => x.id === id); return r && clean(r.cells[dc.id]) === day; }) : seq();
     const dayBox = h('div', { class: 'row', style: 'gap:6px;flex-wrap:wrap;align-items:center' });
     const drawDays = () => dayBox.replaceChildren(...(days.length > 1 ? [h('span', { class: 'small muted' }, 'יום:'),
       ...[null, ...days].map(d => h('button', { class: 'chip' + (day === d ? ' on' : ''), onclick: () => {
@@ -3135,20 +3226,20 @@
         if (!r || !g) return;
         const k = g.lat.toFixed(5) + ',' + g.lon.toFixed(5);
         if (!groups.has(k)) groups.set(k, []);
-        groups.get(k).push({ id, r, g, i: l.route.indexOf(id) });
+        groups.get(k).push({ id, r, g, i: ix(id) });
         ll.push([g.lat, g.lon]);
       });
       pinOf.clear(); pinDraws = [];
       const popOf = (m, mk) => {
         const { id, r, g, i } = m, lb = label(r);
-        const mv = pos => { if (moveInRoute(l, id, pos)) { persist(); map.closePopup(); redraw(); } };
+        const mv = pos => { if (moveInSeq(id, pos)) { persist(); map.closePopup(); redraw(); } };
         return h('div', { class: 'wl-popup', dir: 'rtl' },
           h('b', {}, `${i + 1}. ${lb.name}`), flagBadge(r, h), metaIn(l, r) ? h('div', { class: 'small' }, metaIn(l, r)) : null, h('div', {}, lb.addr), g.approx ? h('i', {}, approxTxt(g)) : null,
           h('div', { class: 'row', style: 'gap:6px;align-items:center;margin-top:6px' }, 'מקום בסדר:',
-            rnumInput(l, id, () => { persist(); map.closePopup(); redraw(); }),
+            rnumHere(id, () => { persist(); map.closePopup(); redraw(); }),
             h('button', { class: 'btn', title: 'מוקדם יותר', disabled: i === 0 ? true : null, onclick: () => mv(i) }, '↑'),
-            h('button', { class: 'btn', title: 'מאוחר יותר', disabled: i === l.route.length - 1 ? true : null, onclick: () => mv(i + 2) }, '↓'),
-            h('button', { class: 'btn', title: 'שים אחרי התחנה שנבחרה קודם', onclick: () => { if (pickAfter && pickAfter !== id) { const k = l.route.indexOf(pickAfter); mv(k + (k < i ? 2 : 1)); pickAfter = null; } else { pickAfter = id; ui.toast('עכשיו לחץ על התחנה שתבוא מיד אחרי זו, ובחר "שים אחרי…"', 3500); map.closePopup(); } } }, pickAfter && pickAfter !== id ? 'שים אחרי ' + label(l.rows.find(x => x.id === pickAfter)).name : '📌 מה בא אחרי זו?')),
+            h('button', { class: 'btn', title: 'מאוחר יותר', disabled: i === seq().length - 1 ? true : null, onclick: () => mv(i + 2) }, '↓'),
+            h('button', { class: 'btn', title: 'שים אחרי התחנה שנבחרה קודם', onclick: () => { if (pickAfter && pickAfter !== id) { const k = ix(pickAfter); if (k < 0) { pickAfter = null; return; } mv(k + (k < i ? 2 : 1)); pickAfter = null; } else { pickAfter = id; ui.toast('עכשיו לחץ על התחנה שתבוא מיד אחרי זו, ובחר "שים אחרי…"', 3500); map.closePopup(); } } }, pickAfter && pickAfter !== id ? 'שים אחרי ' + label(l.rows.find(x => x.id === pickAfter)).name : '📌 מה בא אחרי זו?')),
           h('div', { class: 'row', style: 'gap:10px;align-items:center;margin-top:6px;flex-wrap:wrap' },
             // (1.146, ori) פתיחת הסקר ישר מהנקודה במפה, כמו "פתח סקר" בטבלה
             h('button', { class: 'btn primary', onclick: () => { map.closePopup(); openRow(l, r); } }, done(r) ? 'פתח סקר ✓' : 'פתח סקר'),
@@ -3228,7 +3319,7 @@
         // למעלה / למטה: מחליף עם התחנה הסמוכה ברשימה המוצגת (באותו יום)
         const move = dlt => { const o = vs[k + dlt]; if (!o) return; const j = l.route.indexOf(o); [l.route[i], l.route[j]] = [l.route[j], l.route[i]]; persist(); redraw(); };
         return h('div', { class: 'wl-stop' + (done(r) ? ' done' : '') + (isCheck(r) ? ' check' : '') },
-          rnumInput(l, id, () => { persist(); redraw(); }),
+          rnumHere(id, () => { persist(); redraw(); }),
           h('div', { class: 'wl-stop-go', style: 'flex:1;min-width:0', role: 'button', tabindex: '0', title: 'הצג במפה', onclick: () => jumpTo(id), onkeydown: e => { if (e.key === 'Enter') jumpTo(id); } }, h('b', {}, lb.name), done(r) ? h('span', { class: 'wl-badge done', style: 'margin-inline-start:6px' }, '✓ הסתיים') : null, flagBadge(r, h),
             h('div', { class: 'muted small' }, lb.addr + (g ? (g.manual ? ' · מיקום שתיקנת' : g.approx ? ' · ' + approxTxt(g) : '') : geo.has(id) ? ' · לא נמצא במפה, לחץ 📍' : '')),
             nearOf(id).length ? h('div', { class: 'row', style: 'gap:6px;flex-wrap:wrap' }, ...nearChips(id, 'chip wl-near')) : null),
@@ -3268,7 +3359,7 @@
       const lines = [['מספר', 'שם', 'כתובת', 'Latitude', 'Longitude', 'סטטוס'].map(q).join(',')];
       vis().forEach(id => {
         const r = l.rows.find(x => x.id === id); if (!r) return;
-        const i = l.route.indexOf(id) + 1, lb = label(r), g = geo.get(id) || r.geo;
+        const i = ix(id) + 1, lb = label(r), g = geo.get(id) || r.geo;
         lines.push([i, `${i}. ${lb.name}`, lb.addr, g ? g.lat.toFixed(6) : '', g ? g.lon.toFixed(6) : '', done(r) ? 'הסתיים' : ''].map(q).join(','));
       });
       ui.downloadFile(new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' }), ui.safeName((l.name || 'רשימה') + ' - מסלול') + '.csv');
@@ -3309,7 +3400,7 @@
       }
       const ord = bestOrder(pts, start, cost);
       const neu = [...ord.map(i => ids[i]), ...rest];
-      if (day) { const r2 = l.route.slice(); slots.forEach((p, k) => { r2[p] = neu[k]; }); l.route = r2; } else l.route = neu;
+      if (day || fk != null) { const r2 = l.route.slice(); slots.forEach((p, k) => { r2[p] = neu[k]; }); l.route = r2; } else l.route = neu;
       persist(); redraw();
       ui.toast(cost ? 'המסלול סודר לפי זמן הנסיעה בכבישים' : 'שירות הניתוב לא זמין: המסלול סודר לפי קו אווירי', 3000);
     }
@@ -3351,6 +3442,7 @@
           h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap;align-items:center' },
             h('button', { class: 'btn primary', onclick: ev => { ev.currentTarget.disabled = true; auto().finally(() => { ev.target.disabled = false; }); } }, '⚡ סדר אוטומטי (הכי מהר בכבישים)'),
             h('label', { class: 'row small', style: 'gap:6px;align-items:center' }, 'התחלה:', startSel), startWrap, startPick),
+          ...[focusCtl()].filter(Boolean),
           geoCount,
           sideCtl,
           dayBox, linksBox, status, listBox,

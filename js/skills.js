@@ -34,7 +34,8 @@
         '• שכונה: מהעמודה, ואם אין לפי סמל המוסד או הכתובת ברשימות האחרות.\n' +
         '• שם הקובץ: סמל מוסד, שם מוסד ורחוב, בלי העיר.\n' +
         '• שורה שכתוב בה "אורנים": הסקר נפתח עם ריכוז אורנים.\n' +
-        '• במפת המסלול: הסיכות צבועות לפי קב"ט (צבע קבוע לכל קב"ט בכל הרשימות).',
+        '• במפת המסלול: הסיכות צבועות לפי קב"ט (צבע קבוע לכל קב"ט בכל הרשימות).\n' +
+        '• במפת המסלול: "מספרים לפי קב"ט": בוחרים קב"ט אחד, רק התחנות שלו ממוספרות ומסודרות, והשאר בנקודות + בלי מספר.',
       cols: [
         col('code', 'סמל מוסד', 'סמל', { req: true, uniq: true, num: true, why: 'לפיו מוצאים סקרים קודמים, שכונה וקב"ט, והוא בשם הקובץ' }),
         col('siteName', 'שם המוסד', 'שם מוסד / שם הגן / שם בית ספר / שם', { req: true, why: 'נכנס לדוח ולשם הקובץ' }),
@@ -42,7 +43,7 @@
         col('hood', 'שכונה', 'שכונ', { why: 'תיקייה בדרייב. בלי עמודה: לפי סמל המוסד ברשימות האחרות' }),
         col('kabat', 'קב"ט', 'קב"ט', { req: true, why: 'תיקייה לכל קב"ט בדרייב, מעל השכונה. אין בקובץ? ברשימה "➕ עמודה מקובץ" עם האקסל של הקב"טים' }),
       ],
-      rules: { hood: true, kabat: true, kabatPins: true, pines: true, pinesBtn: 'auto', fileName: 'jlm' },
+      rules: { hood: true, kabat: true, kabatPins: true, kabatNum: true, pines: true, pinesBtn: 'auto', fileName: 'jlm' },
     },
     {
       id: 'jlm-pines', name: 'ירושלים אורנים וחדשים', type: 'safety', builtin: true,
@@ -124,7 +125,14 @@
   // הכישור של הרשימה: רק מה שנבחר בה (l.skill). 'none' = בלי כישור
   const forList = l => l && l.skill && l.skill !== 'none' ? get(l.skill) : null;
   // כלל של כישור לרשימה: undefined כשאין כישור (ואז הקוד הישן מחליט)
-  function rule(l, k) { const sk = forList(l); return sk && sk.rules ? sk.rules[k] : undefined; }
+  // (1.194) כלל חדש שעוד לא נשמר בכישור מובנה: לפי הכישור המובנה
+  function rule(l, k) {
+    const sk = forList(l); if (!sk) return undefined;
+    const v = sk.rules ? sk.rules[k] : undefined;
+    if (v !== undefined) return v;
+    const seed = SEEDS.find(s => s.id === sk.id);
+    return seed ? seed.rules[k] : undefined;
+  }
 
   // ---------- בדיקת קובץ / רשימה מול הכישור ----------
   // עמודה של הכישור ברשימה: קודם לפי השיוך לשדה (אם יש), אחרת לפי מילה בכותרת
@@ -237,7 +245,7 @@
     const sk0 = get(id);
     if (!sk0) { ui.go('#/settings'); return; }
     const sk = JSON.parse(JSON.stringify(sk0));
-    sk.cols = sk.cols || []; sk.rules = Object.assign({ hood: false, kabat: false, pines: true, pinesBtn: 'auto', fileName: 'auto' }, sk.rules || {});
+    sk.cols = sk.cols || []; sk.rules = Object.assign({ hood: false, kabat: false, pines: true, pinesBtn: 'auto', fileName: 'auto' }, (SEEDS.find(s => s.id === sk.id) || {}).rules || {}, sk.rules || {});
     const field = (label, el, hint) => h('div', {}, h('label', { class: 'f' }, label), el, hint ? h('div', { class: 'muted small' }, hint) : null);
     const inp = (k, o = {}) => h('input', Object.assign({ class: 'in', value: sk[k] || '', oninput: e => { sk[k] = e.target.value; dirty(); } }, o));
     const sel = (opts, v, on) => h('select', { class: 'in', onchange: e => on(e.target.value) }, Object.entries(opts).map(([k, t]) => h('option', { value: k, selected: k === v ? true : null }, t)));
@@ -303,6 +311,7 @@
         sk.type === 'construction' ? null : chk('hood', '📁 תיקייה לפי שכונה בתוך תיקיית הפרויקט'),
         sk.type === 'construction' ? null : chk('kabat', '📁 תיקייה לפי קב"ט (הראשון) מעל השכונה', 'רק כשיש ברשימה עמודת קב"ט'),
         sk.type === 'construction' ? null : chk('kabatPins', '🎨 במפת המסלול: צבע סיכה לפי קב"ט', 'רק כשיש ברשימה עמודת קב"ט. סימון ברשימה גובר'),
+        sk.type === 'construction' ? null : chk('kabatNum', '🔢 במפת המסלול: מספרים לפי קב"ט', 'בוחרים קב"ט אחד שמקבל את מספרי הסדר, והשאר בנקודות + בלי מספר. רק כשיש ברשימה קב"ט'),
         sk.type === 'construction' ? null : chk('pines', '🌲 שורה שכתוב בה "אורנים" פותחת סקר עם ריכוז אורנים'),
         sk.type === 'construction' ? null : field('כפתור "🌲 אורנים ומפות" ברשימה', sel(PINES_BTN, sk.rules.pinesBtn || 'auto', v => { sk.rules.pinesBtn = v; dirty(); })),
         sk.type === 'construction' ? null : field('שם הקובץ של הסקר', sel(NAME_RULES, sk.rules.fileName || 'auto', v => { sk.rules.fileName = v; dirty(); })),
