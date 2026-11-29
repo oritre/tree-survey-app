@@ -376,13 +376,43 @@
   // שורה שכתוב בה "אורנים": סקר אורנים, אלא אם הכישור של הרשימה מכבה את זה (1.184)
   const pinesRow = (L, x) => L.type !== 'construction' && skillRule(L, 'pines') !== false && Object.values(x.cells || {}).some(v => PINES_RE.test(String(v || '')));
   const codeKeys = (L, r) => Core.codesOf(valuesOf(L, r).code).map(c => c.replace(/\D+/g, '')).filter(c => c.length >= 3);
+  // (1.195, ori) אותו סמל מוסד בשתי כתובות שונות באותה רשימה (למשל יסודי השלום, האייל 2 והאייל 72) = שני מוסדות נפרדים:
+  // לסמל כזה "אותו מוסד" (סימון, תיקון מיקום ותאים, שאלת התאומים) רק כשגם הכתובת דומה (אותו מספר בית ומילה משותפת ברחוב)
+  const addrParts = (L, r) => { const w = norm(valuesOf(L, r).street).split(' ').filter(Boolean); return { n: w.filter(x => /\d/.test(x)).map(x => x.replace(/\D+/g, '')).sort().join(','), w: w.filter(x => !/\d/.test(x) && x.length > 1) }; };
+  const sameAddr = (a, b) => a.n === b.n && (!a.w.length || !b.w.length || a.w.some(x => b.w.includes(x)));
+  let ambigMemo = null;
+  function ambigCodes() {
+    const lists = (cache || []).filter(L => !L.deleted);
+    const sig = lists.map(L => L.id + ':' + (L.updated || 0)).join('|');
+    if (ambigMemo && ambigMemo.sig === sig) return ambigMemo.set;
+    const set = new Set();
+    for (const L of lists) {
+      const by = new Map();
+      for (const x of L.rows) {
+        if (x.deleted) continue;
+        const a = addrParts(L, x);
+        if (!a.n && !a.w.length) continue;
+        for (const c of codeKeys(L, x)) { const prev = by.get(c); if (!prev) by.set(c, [a]); else { if (!prev.some(p => sameAddr(p, a))) set.add(c); prev.push(a); } }
+      }
+    }
+    ambigMemo = { sig, set };
+    return set;
+  }
+  // השורה x ברשימה L היא אותו מוסד כמו r ברשימה l לפי הסמל
+  function codeSame(L, x, l, r, keys) {
+    keys = keys || new Set(codeKeys(l, r));
+    const shared = codeKeys(L, x).filter(c => keys.has(c));
+    if (!shared.length) return false;
+    const amb = ambigCodes();
+    return !shared.every(c => amb.has(c)) || sameAddr(addrParts(L, x), addrParts(l, r));
+  }
   async function twinsOf(l, r) {
     const mine = new Set(codeKeys(l, r));
     if (!mine.size) return [];
     const out = [];
     for (const L of await live()) {
       if (L.id === l.id) continue;
-      for (const x of L.rows) if (!x.deleted && codeKeys(L, x).some(c => mine.has(c))) out.push({ L, r: x });
+      for (const x of L.rows) if (!x.deleted && codeSame(L, x, l, r, mine)) out.push({ L, r: x });
     }
     return out;
   }
@@ -777,7 +807,7 @@
     const out = [{ L: l, r }], keys = new Set(codeKeys(l, r));
     for (const L of await live()) for (const x of L.rows) {
       if (x.deleted || x === r) continue;
-      if ((r.sid && x.sid === r.sid) || codeKeys(L, x).some(c => keys.has(c))) out.push({ L, r: x });
+      if ((r.sid && x.sid === r.sid) || codeSame(L, x, l, r, keys)) out.push({ L, r: x });
     }
     return out;
   }
@@ -789,7 +819,7 @@
     if (!keys.size && !r.sid) return out;
     for (const L of await live()) {
       if (L.id === l.id) continue;
-      for (const x of L.rows) if (!x.deleted && ((r.sid && x.sid === r.sid) || codeKeys(L, x).some(c => keys.has(c)))) out.push({ L, r: x });
+      for (const x of L.rows) if (!x.deleted && ((r.sid && x.sid === r.sid) || codeSame(L, x, l, r, keys))) out.push({ L, r: x });
     }
     return out;
   }
@@ -939,7 +969,8 @@
     for (const L of lists) for (const x of L.rows) {
       if (x.deleted) continue;
       const it = { L, r: x };
-      codeKeys(L, x).forEach(c => add('c' + c, it));
+      const amb = ambigCodes(), a = addrParts(L, x);
+      codeKeys(L, x).forEach(c => add('c' + c + (amb.has(c) ? '|' + a.n : ''), it));
       if (x.sid) add('s' + x.sid, it);
     }
     for (const grp of byKey.values()) {
