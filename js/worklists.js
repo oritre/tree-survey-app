@@ -3183,7 +3183,7 @@
           h('button', { class: 'btn primary', onclick: () => { map.closePopup(); openIn(S, r); } }, 'פתח סקר'),
           flagBtn(S.L, r, () => map.closePopup()), assignBtn(r, () => map.closePopup()),
           h('button', { class: 'btn', onclick: () => { map.closePopup(); fixLoc(r, S); } }, '📍 תקן מיקום'),
-          h('a', { href: g.src === 'gps' || g.manual ? `https://waze.com/ul?ll=${g.lat},${g.lon}&navigate=yes` : 'https://waze.com/ul?q=' + encodeURIComponent(lb.addr) + '&navigate=yes', target: '_blank', rel: 'noopener' }, 'וייז')),
+          h('a', { class: 'btn', href: gNav(g, lb.addr), target: '_blank', rel: 'noopener' }, '🚗 נווט בגוגל מפות')),
         h('div', { class: 'muted small' }, g.manual ? 'מיקום שתיקנת ביד' : 'אפשר גם להזיז: לחיצה ארוכה על הנקודה ואז גרירה'),
         backAll(mk));
     }
@@ -3324,6 +3324,9 @@
         drawDays(); redraw();
       } }, d || 'כל הימים'))] : []));
     const navUrl = r => { const g = geo.get(r.id), lb = label(r); return g && (g.src === 'gps' || g.manual) ? `https://waze.com/ul?ll=${g.lat},${g.lon}&navigate=yes` : 'https://waze.com/ul?q=' + encodeURIComponent(lb.addr) + '&navigate=yes'; };
+    // ori (1.202): ניווט מהנקודה במפה פותח את גוגל מפות ישר בניווט (במקום וייז)
+    const gNav = (g, addr) => 'https://www.google.com/maps/dir/?api=1&travelmode=driving&dir_action=navigate&destination=' + (g && (g.src === 'gps' || g.manual) ? `${(+g.lat).toFixed(6)},${(+g.lon).toFixed(6)}` : encodeURIComponent(addr));
+    const gNavUrl = r => gNav(geo.get(r.id), label(r).addr);
     const stopOf = r => { const g = geo.get(r.id); return g && (g.src === 'gps' || g.manual) ? `${g.lat.toFixed(6)},${g.lon.toFixed(6)}` : label(r).addr; };
     // גוגל מפות: עד 10 תחנות בקישור, ולכן מסלול ארוך מתחלק לכמה קישורים (כל חלק מתחיל איפה שהקודם נגמר)
     function gmapsLinks() {
@@ -3479,7 +3482,7 @@
             h('button', { class: 'btn primary', onclick: () => { map.closePopup(); openRow(l, r); } }, done(r) ? 'פתח סקר ✓' : 'פתח סקר'),
             h('button', { class: 'btn', onclick: () => { map.closePopup(); fixLoc(r); } }, '📍 תקן מיקום'),
             flagBtn(l, r, () => map.closePopup()), assignBtn(r, () => map.closePopup()),
-            h('a', { href: navUrl(r), target: '_blank', rel: 'noopener' }, 'נווט בוויז')),
+            h('a', { class: 'btn', href: gNavUrl(r), target: '_blank', rel: 'noopener' }, '🚗 נווט בגוגל מפות')),
           h('div', { class: 'muted small' }, g.manual ? 'מיקום שתיקנת ביד' : 'אפשר גם להזיז: לחיצה ארוכה על הנקודה ואז גרירה'),
           ...nearChips(id, 'btn wl-near-btn', () => map.closePopup()),
           backAll(mk));
