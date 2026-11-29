@@ -1,7 +1,7 @@
 // אפליקציית סקר בטיחות עצים לטאבלט
 (function () {
   'use strict';
-  const APP_VERSION = '1.204.1';
+  const APP_VERSION = '1.205.0';
   // מצב דיבור מוסתר לבקשת ori (2026-11-03): הכפתור וכרטיס ההגדרות לא מוצגים. הקוד נשאר, true מחזיר אותם
   const VOICE_UI = false;
   const REF_SUFFIX = 'כולל לא להתייחסות';
@@ -3165,7 +3165,7 @@
       const drawTrunks = () => {
         if (!(p.trunks || []).length) p.trunks = [''];
         trunks.replaceChildren(...p.trunks.map((v, j) => h('span', { class: 'row', style: 'gap:2px;align-items:center' },
-          h('input', { class: 'in', type: 'text', inputmode: 'decimal', value: v == null ? '' : v, placeholder: p.trunks.length > 1 ? `גזע ${j + 1}` : 'ס"מ', style: 'width:86px',
+          h('input', { class: 'in', type: 'text', inputmode: 'decimal', value: v == null ? '' : v, placeholder: p.trunks.length > 1 ? `גזע ${j + 1}` : 'ס"מ', style: 'width:128px', // (1.205) רחב מספיק ל-3-4 ספרות גם כשה-X מוצג
             oninput: e => { p.trunks[j] = pineNum(e.target.value); ch(); } }),
           p.trunks.length > 1 ? h('button', { class: 'icon-btn', type: 'button', title: 'הסר גזע', style: 'font-size:22px', onclick: () => { p.trunks.splice(j, 1); drawTrunks(); ch(); } }, '×') : null)),
           h('button', { class: 'btn small', type: 'button', onclick: () => { p.trunks.push(''); drawTrunks(); ch(); const ins = trunks.querySelectorAll('input'); ins[ins.length - 1].focus(); } }, icon('plus'), 'גזע נוסף'));
