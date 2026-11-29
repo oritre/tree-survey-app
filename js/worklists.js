@@ -2059,13 +2059,28 @@
     const ix = await prevIndex(); ix[f.id] = { size: b.size, t: Date.now() }; await DB.setKV('wlPrevIdx', ix);
     return b;
   }
+  // (1.206) ה-PDF שליד האקסל (אותו שם): יורד מראש יחד איתו (KV wlPrevPdf:<id של האקסל>), כדי שסקר ישן שהתמונות שלו
+  // רק ב-PDF ייפתח עם התמונות גם בלי קליטה, ושכפתור "PDF" יעבוד בלי קליטה. ix[id].pdf: 1 = הורד, 'none' = אין PDF כזה
+  async function prevPdf(f) {
+    const ix = await prevIndex();
+    if (ix[f.id] && ix[f.id].pdf) return;
+    const base = f.name.replace(/\.xls[xm]?$/i, '');
+    let pf = null;
+    for (const par of f.parents || []) { pf = await OD.findFile(par, base + '.pdf'); if (pf) break; }
+    if (pf) {
+      const b = await OD.download(pf.id); if (!b) return; await DB.setKV('wlPrevPdf:' + f.id, b);
+      // קורא ה-PDF נשמר במטמון רק בשימוש הראשון: מביאים אותו עכשיו, כדי שקריאת התמונות תעבוד בלי קליטה
+      for (const n of ['pdf.min.mjs', 'pdf.worker.min.mjs']) fetch('vendor/pdfjs/' + n).catch(() => {});
+    }
+    ix[f.id] = Object.assign(ix[f.id] || {}, { pdf: pf ? 1 : 'none' }); await DB.setKV('wlPrevIdx', ix);
+  }
   // הורדה מראש שסומנה במכשיר אחר (r.prev.pre): מורידים ברקע את מה שחסר במכשיר הזה, לכל הרשימות, מיד כשהאפליקציה נפתחת (1.130)
   // קובץ אחרי קובץ, כדי לא להכביד. אפשר להשהות (נשמר במכשיר: KV wlPreOff) ולהמשיך
   const pre = { run: false, off: false, hide: false, i: 0, n: 0, bad: 0, el: null, done: null, loaded: false };
   const preTodo = async () => {
     const ix = await prevIndex(), seen = new Set(), out = [];
     for (const l of await live()) for (const r of l.rows || [])
-      if (!r.deleted && !r.sid && r.prev && r.prev.pre && r.prev.kind === 'file' && r.prev.f && !ix[r.prev.f.id] && !seen.has(r.prev.f.id)) { seen.add(r.prev.f.id); out.push(r.prev.f); }
+      if (!r.deleted && !r.sid && r.prev && r.prev.pre && r.prev.kind === 'file' && r.prev.f && !(ix[r.prev.f.id] && ix[r.prev.f.id].pdf) && !seen.has(r.prev.f.id)) { seen.add(r.prev.f.id); out.push(r.prev.f); }
     return out;
   };
   function prePill() {
@@ -2094,7 +2109,7 @@
       for (const f of fs) {
         if (pre.off || navigator.onLine === false) break;
         prePill();
-        try { await prevBlob(f); ok++; } catch (e) { pre.bad++; /* ננסה שוב בפתיחה הבאה */ }
+        try { await prevBlob(f); await prevPdf(f); ok++; } catch (e) { pre.bad++; /* ננסה שוב בפתיחה הבאה */ }
         pre.i++;
       }
       if (ok) { if (!pre.off) U().toast(`${ok} סקרים קודמים הורדו מראש` + (pre.bad ? `, ${pre.bad} נכשלו` : ''), 4000); if (pre.done) try { pre.done(); } catch (e) { /* המסך כבר נסגר */ } }
@@ -2113,6 +2128,8 @@
     try {
       if (mode === 'pdf') {
         const base = p.f.name.replace(/\.xls[xm]?$/i, ''), parent = (p.f.parents || [])[0];
+        const kept = await DB.getKV('wlPrevPdf:' + p.f.id, null); // הורד מראש: נפתח גם בלי קליטה
+        if (kept) { ui.downloadFile(kept, base + '.pdf'); return; }
         const pf = parent ? await OD.findFile(parent, base + '.pdf').catch(() => null) : null;
         if (!pf) { ui.toast('אין קובץ PDF באותו שם ליד האקסל בדרייב', 7000, 'הצג את האקסל בדרייב', () => window.open('https://drive.google.com/file/d/' + encodeURIComponent(p.f.id) + '/view', '_blank', 'noopener')); return; }
         ui.toast('מוריד את ה-PDF…', 2000);
@@ -2282,7 +2299,7 @@
       // הסימון נשמר בשורה ומסתנכרן: כל מכשיר אחר (הטאבלט) מוריד את הקבצים האלה לבד כשהרשימה נפתחת בו
       for (const r of fs) if (!r.prev.pre) { r.prev.pre = true; r.u = Date.now(); }
       await save(l);
-      for (const r of fs) { status.textContent = `מוריד… ${++i} מתוך ${fs.length}`; try { await prevBlob(r.prev.f); } catch (e) { bad++; } draw(); }
+      for (const r of fs) { status.textContent = `מוריד… ${++i} מתוך ${fs.length}`; try { await prevBlob(r.prev.f); await prevPdf(r.prev.f); } catch (e) { bad++; } draw(); }
       status.textContent = `הורדו ${fs.length - bad} קבצים למכשיר הזה. בטאבלט ובטלפון הם יורדו לבד בפעם הבאה שהרשימה תיפתח שם עם קליטה.` + (bad ? ` ${bad} נכשלו.` : '');
     }
     async function zip() {
