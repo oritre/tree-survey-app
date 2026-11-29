@@ -2791,7 +2791,8 @@
     const NO_KAB = '∅';
     const kabKeyOf = new Map();
     const keyOfId = id => { if (!kabKeyOf.has(id)) { const r = l.rows.find(x => x.id === id); kabKeyOf.set(id, r ? rowKabatKey(l, r, kix) || NO_KAB : NO_KAB); } return kabKeyOf.get(id); };
-    const kabFocusOk = kabatCapable(l, kix);
+    // רק ברשימה שהכישור שלה מפעיל את זה (ירושלים כללי)
+    const kabFocusOk = !!skillRule(l, 'kabatNum') && kabatCapable(l, kix);
     if (l.numKabat != null && !kabFocusOk) delete l.numKabat;
     const fk = kabFocusOk && l.numKabat != null ? l.numKabat : null;
     const inFocus = id => fk == null || keyOfId(id) === fk;
