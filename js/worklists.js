@@ -1978,13 +1978,13 @@
         h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' },
           h('button', { class: 'btn', onclick: () => ui.go('#/lists/' + encodeURIComponent(l.id) + '/setup') }, ui.icon('gear'), 'שיוך עמודות (כתובת, עיר, סמל…) והגדרות'),
           // (1.192, ori) הוספת מוסד ביד: טופס עם עמודות הרשימה. אחרי ההוספה מנקים חיפוש/סינון כדי שהשורה תיראה, ומדגישים אותה
-          h('button', { class: 'btn primary', title: 'מוסד שלא היה בקובץ: טופס עם כל העמודות של הרשימה', onclick: () => addRowDialog(l, (nr, more) => {
+          h('button', { class: 'btn', title: 'מוסד שלא היה בקובץ: טופס עם כל העמודות של הרשימה', onclick: () => addRowDialog(l, (nr, more) => {
             filter = 'all'; q.value = ''; view.filt = {}; saveView(); draw();
             if (more) return;
             const tr = table.querySelector(`tr[data-r="${nr.id}"]`);
             if (tr) { tr.classList.add('wl-new'); tr.scrollIntoView({ behavior: 'smooth', block: 'center' }); setTimeout(() => tr.classList.remove('wl-new'), 4000); }
           }) }, '➕ הוספת מוסד'),
-          h('button', { class: 'btn', onclick: () => ui.go('#/lists/' + encodeURIComponent(l.id) + '/route') }, '🗺 מסלול ומפה'),
+          h('button', { class: 'btn route', onclick: () => ui.go('#/lists/' + encodeURIComponent(l.id) + '/route') }, '🗺 מסלול ומפה'),
           h('button', { class: 'btn', title: 'הרשימה שהעלית, עם עמודת סטטוס בסוף: בוצע / בתהליך / לא בוצע', onclick: exportXlsx }, '⬇ הורד לאקסל עם סטטוס'),
           h('button', { class: 'btn', title: 'שיוך סקרים משנים קודמות לשורות, הצגת הקבצים והורדה מראש', onclick: () => prevManager(l, draw) }, '📎 סקרים קודמים'),
           h('button', { class: 'btn', onclick: ev => managersReport(l, ev.currentTarget) }, '📊 דוח מנהלים'),
@@ -3323,8 +3323,7 @@
         day = d; try { sessionStorage.setItem('wlDay:' + l.id, d || ''); } catch (_) {}
         drawDays(); redraw();
       } }, d || 'כל הימים'))] : []));
-    const navUrl = r => { const g = geo.get(r.id), lb = label(r); return g && (g.src === 'gps' || g.manual) ? `https://waze.com/ul?ll=${g.lat},${g.lon}&navigate=yes` : 'https://waze.com/ul?q=' + encodeURIComponent(lb.addr) + '&navigate=yes'; };
-    // ori (1.202): ניווט מהנקודה במפה פותח את גוגל מפות ישר בניווט (במקום וייז)
+        // ori (1.202): ניווט מהנקודה במפה פותח את גוגל מפות ישר בניווט (במקום וייז)
     const gNav = (g, addr) => 'https://www.google.com/maps/dir/?api=1&travelmode=driving&dir_action=navigate&destination=' + (g && (g.src === 'gps' || g.manual) ? `${(+g.lat).toFixed(6)},${(+g.lon).toFixed(6)}` : encodeURIComponent(addr));
     const gNavUrl = r => gNav(geo.get(r.id), label(r).addr);
     const stopOf = r => { const g = geo.get(r.id); return g && (g.src === 'gps' || g.manual) ? `${g.lat.toFixed(6)},${g.lon.toFixed(6)}` : label(r).addr; };
@@ -3566,7 +3565,7 @@
           h('button', { class: 'icon-btn', title: 'למעלה', 'aria-label': 'הזז למעלה', disabled: k === 0 ? true : null, onclick: () => move(-1) }, '↑'),
           h('button', { class: 'icon-btn', title: 'למטה', 'aria-label': 'הזז למטה', disabled: k === vs.length - 1 ? true : null, onclick: () => move(1) }, '↓'),
           h('button', { class: 'icon-btn', title: 'תקן מיקום במפה', 'aria-label': 'תקן מיקום', onclick: () => fixLoc(r) }, '📍'),
-          h('a', { class: 'btn', href: navUrl(r), target: '_blank', rel: 'noopener' }, 'וייז'),
+          h('a', { class: 'btn', href: gNavUrl(r), target: '_blank', rel: 'noopener' }, '🚗 גוגל מפות'),
           h('button', { class: 'icon-btn', title: 'לא קיים / לבדיקה', 'aria-label': 'סמן לא קיים או לבדיקה', onclick: () => flagIt(l, r) }, '⚑'),
           h('button', { class: 'icon-btn', title: 'הוצא מהמסלול', 'aria-label': 'הוצא מהמסלול', onclick: () => { l.route.splice(i, 1); persist(); redraw(); } }, '✕'));
       }));
