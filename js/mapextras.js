@@ -124,8 +124,7 @@
     ['keydown', 'keyup', 'keypress'].forEach(ev => box.addEventListener(ev, e => e.stopPropagation()));
 
     const navLinks = (lat, lon) => h('div', { class: 'row', style: 'gap:6px;margin-top:6px;flex-wrap:wrap' },
-      h('a', { class: 'btn', href: `https://waze.com/ul?ll=${lat},${lon}&navigate=yes`, target: '_blank', rel: 'noopener' }, '🚗 וייז'),
-      h('a', { class: 'btn', href: `https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=${lat},${lon}`, target: '_blank', rel: 'noopener' }, 'גוגל מפות'));
+      h('a', { class: 'btn', href: `https://www.google.com/maps/dir/?api=1&travelmode=driving&dir_action=navigate&destination=${lat},${lon}`, target: '_blank', rel: 'noopener' }, '🚗 נווט בגוגל מפות'));
     function showFound(p) {
       if (tmp) tmp.remove();
       tmp = L.marker([p.lat, p.lon], { icon: L.divIcon({ className: 'mx-found', html: '📍', iconSize: [30, 30], iconAnchor: [15, 28] }), zIndexOffset: 900 }).addTo(map);
