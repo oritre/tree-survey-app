@@ -1,7 +1,7 @@
 // אפליקציית סקר בטיחות עצים לטאבלט
 (function () {
   'use strict';
-  const APP_VERSION = '1.199.0';
+  const APP_VERSION = '1.200.0';
   // מצב דיבור מוסתר לבקשת ori (2026-11-03): הכפתור וכרטיס ההגדרות לא מוצגים. הקוד נשאר, true מחזיר אותם
   const VOICE_UI = false;
   const REF_SUFFIX = 'כולל לא להתייחסות';
@@ -89,6 +89,9 @@
   // ---------- מצב ----------
   let cur = null; // הסקר הפתוח
   let curTreeId = null;
+  // (1.200) העץ שנבחר לבד (העץ הראשון בפתיחת הסקר), לא בלחיצה של אורי. "עץ חדש" מתייחס אליו כאילו אין עץ פתוח
+  let autoTreeId = null;
+  const autoPickTree = () => { curTreeId = autoTreeId = (Core.sortTrees(cur.trees)[0] || {}).id || null; };
   let tab = 'trees';
   const thumbUrls = new Map();
   // שמירה בטאבלט שנכשלה (בדרך כלל: אין מקום בזיכרון) לא עוברת בשקט: הודעה בולטת, לכל היותר פעם בדקה
@@ -288,7 +291,7 @@
       tab = m[2] || 'trees';
       gpsWarm(true);
       if (m[3]) curTreeId = decodeURIComponent(m[3]);
-      if (!cur.trees.find(t => t.id === curTreeId)) curTreeId = (Core.sortTrees(cur.trees)[0] || {}).id || null;
+      if (!cur.trees.find(t => t.id === curTreeId)) autoPickTree();
       return renderSurvey();
     }
     gpsWarm(false);
@@ -399,7 +402,7 @@
       if (cur && cur.id === id) {
         if (deleted) { cur = null; toast('הסקר נמחק במכשיר אחר', 4000); go('#/'); return; }
         thumbUrls.clear();
-        if (!cur.trees.find(t => t.id === curTreeId)) curTreeId = (Core.sortTrees(cur.trees)[0] || {}).id || null;
+        if (!cur.trees.find(t => t.id === curTreeId)) autoPickTree();
         renderSurvey();
         toast(msg || 'הסקר עודכן ממכשיר אחר', 2500);
       } else if (!cur && /^#\/?$/.test(location.hash || '#/')) renderHome();
@@ -1010,7 +1013,7 @@
     // החלפת הקובץ הראשי מתוך מסך המדידה: נפתח מיד על הקובץ שנבחר
     if (openId && openId.switchTo) { await setMainPlan(openId.switchTo); return openPlan(focusId); }
     if (openId && treeById(openId)) { curTreeId = openId; go(`#/s/${cur.id}/trees/t/${encodeURIComponent(openId)}`); return; }
-    if (!treeById(curTreeId)) curTreeId = (Core.sortTrees(cur.trees)[0] || {}).id || null;
+    if (!treeById(curTreeId)) autoPickTree();
     if (before !== cur.trees.length || tab !== 'trees') { renderSurvey(); return; }
     renderTreeList(); renderEditor();
   }
@@ -2281,7 +2284,7 @@
 
   function selectTree(id) {
     saveNow();
-    curTreeId = id;
+    curTreeId = id; autoTreeId = null;
     history.replaceState(null, '', `#/s/${cur.id}/trees/t/${encodeURIComponent(id)}`);
     // ori (1.107.1): במחשב, מעבר לעץ אחר לא מזיז את המסך. אותו שדה שהיה בראש המסך נשאר באותו מקום,
     // גם כשלעץ החדש יש יותר או פחות תמונות. בלי זה הדף (והרשימה הצמודה) קפצו למעלה או למטה
@@ -2323,20 +2326,38 @@
     return others;
   }
 
-  function makeTree() {
+  function makeTree(after) {
     const t = { id: uid(), num: Core.nextNum(cur.trees), species: '', notes: '', urgency: '', pines: null, split: false, photos: [], created: Date.now() };
     defaultUrgency(t);
     // סקר לבנייה: מין העץ של העץ הקודם עובר לעץ החדש (מוצג באפור). בלי לגעת הוא נשאר; בלחיצה בוחרים מין אחר בלי למחוק
-    const prev = cur.trees[cur.trees.length - 1];
+    const prev = after || cur.trees[cur.trees.length - 1];
     if (Construction.isConstruction(cur) && prev && (prev.species || '').trim()) { t.species = prev.species; t.speciesAuto = true; }
     return t;
   }
   async function addTree() {
     refreshSuggestions();
-    const t = makeTree();
-    cur.trees.push(t);
+    // (1.200, ori) בתוך עץ פתוח בסקר בטיחות: העץ החדש נכנס מיד אחריו ברשימה, והעצים שאחריו עולים במספר אחד.
+    // בלי עץ פתוח (או בסקר לבנייה, שהמספרים בו מהמדידה): בסוף הרשימה כמו קודם
+    const open = !Construction.isConstruction(cur) && curTreeId !== autoTreeId ? treeById(curTreeId) : null;
+    const t = makeTree(open);
+    const shifted = open ? insertAfter(open, t) : (cur.trees.push(t), []);
+    for (const u of shifted) refreshRow(u);
     selectTree(t.id);
     await saveNow();
+    if (shifted.length) toast(`עץ ${t.num} נוסף אחרי ${open.num ? 'עץ ' + open.num : 'העץ הפתוח'}. מספרי ${shifted.length} העצים שאחריו עלו באחד`, 3000);
+  }
+  // מכניס את t מיד אחרי open: המספר שאחרי המספר האחרון עד open (כולל), ומקדם את העצים שמהמספר הזה והלאה
+  function insertAfter(open, t) {
+    const sorted = Core.sortTrees(cur.trees), at = sorted.indexOf(open);
+    let last = 0;
+    for (const u of sorted.slice(0, at + 1)) for (const n of Core.expandNum(u.num) || []) if (n > last) last = n;
+    const n = last + 1;
+    const used = new Set(cur.trees.flatMap(u => Core.expandNum(u.num) || []));
+    const shifted = used.has(n) ? Core.renumber(cur.trees, null, k => k >= n ? k + 1 : k) : [];
+    t.num = String(n);
+    cur.trees.splice(cur.trees.indexOf(open) + 1, 0, t); // עץ תקין שאחרי open נשאר אחרי העץ החדש
+    if (Core.manualOrder(cur.trees)) { sorted.splice(at + 1, 0, t); sorted.forEach((u, i) => { u.pos = i; }); }
+    return shifted;
   }
 
   // סקר בטיחות: "שכפל עץ" = עץ חדש במספר הבא עם אותו מין, הערות/טיפול מומלץ ודחיפות. בלי תמונות, נ"צ או שדות אחרים
