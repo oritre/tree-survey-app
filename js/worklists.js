@@ -357,7 +357,7 @@
       // (1.163) קב"ט: תיקייה מעל השכונה, רק בתיקיית הפרויקט של הרשימה הזו. בלי קב"ט: "ללא שיוך"
       if (kabatOn(l)) { s.kabatProj = clean(l.project); s.kabat = kabatOfRow(l, r); }
       // שורה שכתוב בה "אורנים" (למשל בהערות): הסקר נפתח כסקר אורנים (חלון פרטי אורנים, תזכורות, אקסל ריכוז)
-      if (pinesRow(l, r)) s.pinesMode = true;
+      if (pinesRow(l, r)) { s.pinesMode = true; delete s.pinesHold; }
       if ((l.repl || []).length) s.nameRepl = l.repl;
       // (1.184) שם הקובץ לפי הכישור של הרשימה
       { const nr = skillRule(l, 'fileName'); if (nr && nr !== 'auto') s.nameRule = nr; }
@@ -429,7 +429,7 @@
       if (x.sid !== s.id) continue;
       if (clean(L.project) && clean(L.project) !== clean(s.project)) projs.add(clean(L.project));
       // השורה השנייה היא שורת אורנים: גם הסקר המשותף הוא סקר אורנים
-      if (pinesRow(L, x)) s.pinesMode = true;
+      if (pinesRow(L, x)) { s.pinesMode = true; delete s.pinesHold; }
     }
     if (projs.size) s.extraProjects = [...projs]; else delete s.extraProjects;
   }
@@ -1276,7 +1276,7 @@
       } else delete s.listRef;
       const projs = [...new Set(rows.filter(x => x !== main).map(x => clean(x.L.project)).filter(p => p && p !== clean(s.project)))];
       if (projs.length) s.extraProjects = projs; else delete s.extraProjects;
-      if (rows.some(x => pinesRow(x.L, x.r))) s.pinesMode = true;
+      if (rows.some(x => pinesRow(x.L, x.r))) { s.pinesMode = true; delete s.pinesHold; }
       const hood = clean(hoodIn.value), rh = await rowHood();
       if (hood) s.hood = hood; else delete s.hood;
       if (hood !== rh) s.hoodManual = true; else delete s.hoodManual;
@@ -3776,6 +3776,17 @@
       if (s.listRef) add(lists.find(x => x.id === s.listRef.list));
       for (const L of lists) if (L.rows.some(r => !r.deleted && r.sid === s.id)) add(L);
       return out;
+    },
+    // (1.199.0, ori) מאיזה סוג רשימות הסקר: 'pines' = שייך לרשימת אורנים (רשימה שיש בה שורה שכתוב בה אורנים, או כישור "אורנים ומפות" דולק),
+    // 'other' = שייך רק לרשימות אחרות, 'none' = לא שייך לאף רשימה
+    pinesListKind: async s => {
+      if (!s) return 'none';
+      const lists = (await live()).filter(L => !L.deleted);
+      const rows = lists.flatMap(L => L.rows.filter(r => !r.deleted && r.sid === s.id).map(r => ({ L, r })));
+      if (s.listRef) { const L = lists.find(x => x.id === s.listRef.list), r = L && L.rows.find(x => x.id === s.listRef.row && !x.deleted); if (L) rows.unshift({ L, r }); }
+      if (!rows.length) return 'none';
+      const pinesList = L => L.type !== 'construction' && skillRule(L, 'pinesBtn') !== 'off' && (skillRule(L, 'pinesBtn') === 'on' || L.rows.some(x => !x.deleted && pinesRow(L, x)));
+      return rows.some(({ L }) => pinesList(L)) ? 'pines' : 'other';
     },
     // (1.155.1) הצעת שכונה לסקר: מהשורה ברשימה, ואם אין לפי סמל המוסד או הכתובת ברשימות שהשכונה דולקת בהן
     suggestHood: async s => {
