@@ -1,7 +1,7 @@
 // אפליקציית סקר בטיחות עצים לטאבלט
 (function () {
   'use strict';
-  const APP_VERSION = '1.205.0';
+  const APP_VERSION = '1.206.0';
   // מצב דיבור מוסתר לבקשת ori (2026-11-03): הכפתור וכרטיס ההגדרות לא מוצגים. הקוד נשאר, true מחזיר אותם
   const VOICE_UI = false;
   const REF_SUFFIX = 'כולל לא להתייחסות';
@@ -1208,10 +1208,14 @@
   // ה-PDF שליד האקסל בארכיון (אותו שם, סיומת pdf): הורדה מראש מהרשימה (wlPrev:<id>) או מגוגל דרייב
   async function photosFromPdf(f, r) {
     const base = f.name.replace(/\.xls[xm]?$/i, '');
-    let pf = null;
-    for (const par of f.parents || []) { pf = await OD.findFile(par, base + '.pdf'); if (pf) break; }
-    if (!pf) { r.warnings.push('אין תמונות באקסל ולא נמצא PDF באותו שם'); return 0; }
-    const b = (await DB.getKV('wlPrev:' + pf.id, null)) || await OD.download(pf.id);
+    // (1.206) ה-PDF שהורד מראש עם האקסל מרשימת עבודה: בלי לחפש בדרייב, כך שזה עובד גם בלי קליטה
+    let b = await DB.getKV('wlPrevPdf:' + f.id, null);
+    if (!b) {
+      let pf = null;
+      for (const par of f.parents || []) { pf = await OD.findFile(par, base + '.pdf'); if (pf) break; }
+      if (!pf) { r.warnings.push('אין תמונות באקסל ולא נמצא PDF באותו שם'); return 0; }
+      b = (await DB.getKV('wlPrev:' + pf.id, null)) || await OD.download(pf.id);
+    }
     if (!b) return 0;
     const n = await Importer.attachPdfPhotos(await b.arrayBuffer(), r.trees, r.warnings);
     if (!n) r.warnings.push('ב-PDF לא נמצאו תמונות של עצים');
@@ -4928,7 +4932,25 @@
     } catch (_) {} // בדפדפן רגיל (לא אפליקציה מותקנת) אי אפשר לנעול
   }
   applyOrientation();
-  if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
+  let swReg = null;
+  if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').then(r => { swReg = r; }).catch(() => {});
+  // (1.206) האפליקציה נפתחת מהעותק שבטלפון, והגרסה החדשה יורדת ברקע. כשהיא מוכנה (controllerchange) טוענים מחדש לבד
+  // ברגע שקט: כשהאפליקציה ברקע, כשחוזרים אליה, או אחרי 20 שניות בלי מגע. לא בזמן צילום, דיבור, חלון פתוח או הקלדה
+  const hadSw = !!(navigator.serviceWorker && navigator.serviceWorker.controller);
+  let swReady = false, touchedAt = Date.now();
+  const quietNow = () => !document.querySelector('.cam, .annot, .modal')
+    && !(document.activeElement && document.activeElement.matches('input, textarea, select, [contenteditable]'));
+  async function applySw() { swReady = false; try { await saveNow(); } catch (_) {} location.reload(); }
+  const trySw = force => { if (swReady && quietNow() && (force || Date.now() - touchedAt > 20000)) applySw(); };
+  for (const ev of ['pointerdown', 'keydown']) document.addEventListener(ev, () => { touchedAt = Date.now(); }, true);
+  if (navigator.serviceWorker && location.protocol !== 'file:') navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadSw || swReady) return; // התקנה ראשונה: הקבצים כבר מהרשת, אין מה לטעון
+    swReady = true;
+    if (document.visibilityState === 'hidden') return trySw(true);
+    toast('גרסה חדשה של האפליקציה מוכנה', 10000, 'טען עכשיו', applySw);
+  });
+  setInterval(() => trySw(false), 5000);
+  document.addEventListener('visibilitychange', () => trySw(true));
   // גרסה חדשה באתר: האפליקציה בטאבלט פתוחה לפעמים כל היום ולא מתעדכנת עד שפותחים אותה מחדש.
   // כשחוזרים אליה (ולכל היותר פעם ב-10 דקות) בודקים את מספר הגרסה באתר, ומציעים לעדכן בלחיצה
   let verCheckedAt = 0;
@@ -4941,7 +4963,9 @@
       const txt = await (await fetch('sw.js', { cache: 'no-store' })).text();
       const m = /tree-survey-v(\d+\.\d+\.\d+)/.exec(txt);
       if (!m || !newer(m[1], APP_VERSION)) return;
-      toast(`יש גרסה חדשה של האפליקציה (${m[1]})`, 15000, 'עדכן עכשיו', async () => { await saveNow(); location.reload(); });
+      // מבקשים מהדפדפן להוריד את הגרסה החדשה ברקע. כשהיא מוכנה היא נטענת לבד ברגע שקט (למעלה)
+      if (swReg) swReg.update().catch(() => {});
+      else toast(`יש גרסה חדשה של האפליקציה (${m[1]})`, 15000, 'עדכן עכשיו', async () => { await saveNow(); location.reload(); });
     } catch (_) {}
   }
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkUpdate(); });

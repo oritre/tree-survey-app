@@ -1,5 +1,5 @@
 // עבודה בלי קליטה: שומר את קבצי האפליקציה במטמון
-const CACHE = 'tree-survey-v1.205.0';
+const CACHE = 'tree-survey-v1.206.0';
 const FILES = ['./', 'index.html', 'style.css', 'manifest.webmanifest', 'vendor/jszip.min.js', 'js/core.js', 'js/excel.js',
   'js/db.js', 'js/telegram.js', 'js/gis.js', 'js/geo.js', 'js/gdrive.js', 'js/sync.js', 'js/annotate.js', 'js/print.js', 'js/camera.js', 'js/voice.js', 'js/gemini.js', 'js/reports.js', 'js/importer.js', 'js/construction-data.js', 'js/construction.js', 'js/construction-pdf.js', 'js/dwgplan.js', 'js/planformats.js', 'js/planview.js', 'template/construction.xltm', 'template/yaala.xlsx', 'js/pdfvec.js', 'vendor/pdf-lib.min.js', 'vendor/fontkit.umd.min.js', 'js/quotes.js', 'js/quote-print.js', 'js/quotes-ui.js', 'template/quotes/construction.dotx', 'template/quotes/construction-tlv.dotx', 'template/quotes/stability.dotx', 'js/cadlink.js', 'js/listdocs.js', 'js/mapextras.js', 'js/skills.js', 'js/worklists.js', 'js/app.js', 'vendor/leaflet/leaflet.js', 'vendor/leaflet/leaflet.css', 'vendor/proj4.min.js', 'template/survey.xltm', 'template/layout.json', 'template/letterhead.png', 'template/footer.png', 'template/build-logo.png', 'template/build-footer.png', 'js/signature.js', 'fonts/arimo-hebrew-400.ttf', 'fonts/arimo-hebrew-700.ttf', 'fonts/arimo-latin-400.ttf', 'fonts/arimo-latin-700.ttf', 'fonts/arimo-hebrew-400-normal.woff2', 'fonts/arimo-hebrew-700-normal.woff2', 'fonts/arimo-latin-400-normal.woff2', 'fonts/arimo-latin-700-normal.woff2', 'icons/icon-192.png', 'icons/icon-512.png'];
 
@@ -34,8 +34,20 @@ self.addEventListener('fetch', e => {
     }))));
     return;
   }
-  e.respondWith(fromNetOrCache(e.request));
+  e.respondWith(fromCacheFirst(e.request));
 });
+// (1.206) פתיחה מיידית: קבצי האפליקציה מוגשים קודם מהעותק שבטלפון, בלי לחכות לרשת בכלל (גם בקליטה חלשה).
+// העדכונים לא נתקעים: הדפדפן בודק את sw.js ברקע בכל פתיחה, גרסה חדשה מורידה את כל הקבצים למטמון חדש,
+// והאפליקציה נטענת מחדש לבד ברגע שקט (js/app.js, controllerchange). כך אף פעם לא מתערבבים קבצים משתי גרסאות.
+// קובץ שלא במטמון של הגרסה (לא ברשימה FILES): כמו קודם, מהרשת עם המתנה קצרה
+async function fromCacheFirst(req) {
+  try {
+    const c = await caches.open(CACHE);
+    const hit = (await c.match(req, { ignoreSearch: true })) || (req.mode === 'navigate' ? await c.match('index.html') : undefined);
+    if (hit) return hit;
+  } catch (_) {}
+  return fromNetOrCache(req);
+}
 // קודם מהרשת (כדי לקבל עדכונים), ואם אין קליטה מהמטמון.
 // קליטה חלשה: הבקשה לרשת יכולה להיתקע דקות בלי להיכשל, והאפליקציה לא נפתחת. לכן אם אין תשובה תוך 2.5 שניות
 // (או שהמכשיר יודע שאין רשת) מגישים מיד מהמטמון, והתשובה מהרשת אם תגיע מאוחר יותר רק מעדכנת את המטמון
