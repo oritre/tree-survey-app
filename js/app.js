@@ -1,7 +1,7 @@
 // אפליקציית סקר בטיחות עצים לטאבלט
 (function () {
   'use strict';
-  const APP_VERSION = '1.204.0';
+  const APP_VERSION = '1.204.1';
   // מצב דיבור מוסתר לבקשת ori (2026-11-03): הכפתור וכרטיס ההגדרות לא מוצגים. הקוד נשאר, true מחזיר אותם
   const VOICE_UI = false;
   const REF_SUFFIX = 'כולל לא להתייחסות';
@@ -555,26 +555,6 @@
   }
 
   // חלון בחירה: מחזיר את value של הכפתור שנלחץ
-  // (1.204) פרטי הסקר: שמירת מספרי העצים (סקר חוזר) ואיך ממספרים עצים חדשים
-  function keepNumsBox() {
-    const s = cur, box = h('div', { class: 'stack', style: 'gap:6px' });
-    const draw = () => {
-      const on = keepNums(s);
-      const mode = (v, label) => h('label', { class: 'row small', style: 'gap:6px;margin-inline-start:28px' },
-        h('input', { type: 'radio', name: 'numMode', checked: (s.numMode || 'after') === v, onchange: () => { s.numMode = v; saveSoon(); } }), label);
-      box.replaceChildren(
-        h('label', { class: 'set-row' },
-          h('input', { type: 'checkbox', checked: on, onchange: e => { s.keepNums = e.target.checked; saveSoon(); draw(); } }),
-          h('span', {}, h('b', {}, 'לשמור את מספרי העצים (סקר חוזר)'), h('div', { class: 'muted small' }, 'המספרים כבר כתובים על הגזעים: מחיקת עץ, "תקין" או עץ חדש לא משנים מספרים של עצים אחרים. נדלק לבד בסקר שנפתח מסקר קודם או מהארכיון.'))),
-        on ? h('div', { class: 'stack', style: 'gap:4px' },
-          h('div', { class: 'small', style: 'margin-inline-start:28px' }, 'עצים חדשים:'),
-          mode('after', `ממשיכים אחרי המספר האחרון (מ-${Core.nextNum(s.trees, true)})`),
-          mode('fill', `מתחילים מהמספר הפנוי הראשון (מ-${Core.freeNum(s.trees)}) וממלאים מספרים פנויים`)) : null);
-    };
-    draw();
-    return box;
-  }
-
   function askChoice(title, sub, options) {
     return new Promise(resolve => {
       const ov = h('div', { class: 'modal' },
@@ -1852,7 +1832,6 @@
         } }),
         h('span', {}, h('b', {}, '🌲 ריכוז אורנים'), h('div', { class: 'muted small' }, 'רק לסקר הזה: כשבוחרים אורן נפתח חלון לפרטי כל אורן (מיקום, גובה, גזעים, נ"צ), יש תזכורות למה שחסר, ובסוף יוצא גם אקסל ריכוז אורנים. נדלק לבד בסקר שנפתח משורה ברשימה שכתוב בה "אורנים".'),
           cur.pinesMode && cur.pinesHold ? h('div', { class: 'small', style: 'color:var(--danger)' }, '🔒 הסקר מרשימה שאינה רשימת האורנים: פרטי האורנים נשמרים, אבל לא ייכנסו לריכוז האורנים הכללי ולא יעלו ב"סיום סקר", עד שתפיק ריכוז אורנים מהסקר הזה (בלשונית "הפקה").') : null)),
-      Construction.isConstruction(cur) ? null : keepNumsBox(),
       // התראה על עצים בלי נ"צ בבדיקה לפני הפקה: לפי סקר, כבויה כברירת מחדל
       h('label', { class: 'set-row' },
         h('input', { type: 'checkbox', checked: !!cur.warnGps, onchange: e => { cur.warnGps = e.target.checked; saveSoon(); } }),
@@ -2367,11 +2346,9 @@
   }
 
   // (1.204, ori) סקר חוזר (נפתח מסקר קודם או מהארכיון): המספרים כבר כתובים על הגזעים בשטח, אז מחיקה, "תקין"
-  // ועץ חדש לא משנים מספרים של עצים אחרים (מותרים חורים כמו 4, 7, 13). אפשר לכבות/להדליק בפרטי הסקר
-  const isRepeat = s => !!(s && (s.prev || s.source || s.imported));
+  // ועץ חדש לא משנים מספרים של עצים אחרים (מותרים חורים כמו 4, 7, 13). תמיד בסקר חוזר, בלי תיבה (ori, 1.204.1). תיקונים ידנית
   function keepNums(s = cur) {
-    if (!s || Construction.isConstruction(s)) return false;
-    return s.keepNums != null ? !!s.keepNums : isRepeat(s);
+    return !!(s && !Construction.isConstruction(s) && (s.prev || s.source || s.imported));
   }
   // המספר לעץ חדש: בסקר חוזר לפי מה שאורי בחר (אחרי המספר האחרון, או המספר הפנוי הראשון מ-1)
   function newNum() {
