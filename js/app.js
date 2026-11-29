@@ -1,7 +1,7 @@
 // אפליקציית סקר בטיחות עצים לטאבלט
 (function () {
   'use strict';
-  const APP_VERSION = '1.200.0';
+  const APP_VERSION = '1.201.0';
   // מצב דיבור מוסתר לבקשת ori (2026-11-03): הכפתור וכרטיס ההגדרות לא מוצגים. הקוד נשאר, true מחזיר אותם
   const VOICE_UI = false;
   const REF_SUFFIX = 'כולל לא להתייחסות';
@@ -91,6 +91,8 @@
   let curTreeId = null;
   // (1.200) העץ שנבחר לבד (העץ הראשון בפתיחת הסקר), לא בלחיצה של אורי. "עץ חדש" מתייחס אליו כאילו אין עץ פתוח
   let autoTreeId = null;
+  // ori (1.201): העץ האחרון שנפתח ונסגר (החלקה למטה) נשאר מסומן ברקע ירוק בהיר ברשימה, כדי לדעת איפה הייתי
+  let lastTreeId = null, lastFor = null;
   const autoPickTree = () => { curTreeId = autoTreeId = (Core.sortTrees(cur.trees)[0] || {}).id || null; };
   let tab = 'trees';
   const thumbUrls = new Map();
@@ -2019,7 +2021,8 @@
     const urgCls = v => v === Core.OK ? 'ok' : v;
     const urg = !Construction.isConstruction(cur) && t.urgency ? ' u-' + urgCls(t.urgency) : '';
     const picked = selMode && selIds.has(t.id);
-    return h('button', { class: 'tree-row' + (!selMode && t.id === curTreeId ? ' on' : '') + (selMode ? ' pick' : '') + (picked ? ' picked' : '') + urg, 'data-id': t.id, 'data-search': `${t.num || ''} ${t.species || ''} ${t.notes || ''}`.toLowerCase(), 'data-nums': ' ' + (Core.expandNum(t.num) || []).join(' ') + ' ',
+    const last = !selMode && !curTreeId && lastFor === cur.id && t.id === lastTreeId;
+    return h('button', { class: 'tree-row' + (!selMode && t.id === curTreeId ? ' on' : '') + (last ? ' last' : '') + (selMode ? ' pick' : '') + (picked ? ' picked' : '') + urg, 'data-id': t.id, 'data-search': `${t.num || ''} ${t.species || ''} ${t.notes || ''}`.toLowerCase(), 'data-nums': ' ' + (Core.expandNum(t.num) || []).join(' ') + ' ',
       'aria-pressed': selMode ? String(picked) : null, onclick: () => selMode ? togglePick(t.id) : selectTree(t.id),
       ondblclick: () => { if (!selMode && cadOk()) cadGo(t); } },
       h('span', { class: 'n' }, selMode ? h('span', { class: 'pick-box' }, picked ? icon('check') : null) : null, t.num || '—'),
@@ -2275,11 +2278,27 @@
     if (!id) return;
     saveNow();
     curTreeId = null;
+    lastTreeId = id; lastFor = cur.id;
     history.replaceState(null, '', `#/s/${cur.id}/trees`);
     renderTreeList();
     renderEditor();
     const row = $(`.tree-row[data-id="${CSS.escape(id)}"]`);
-    if (row) row.scrollIntoView({ block: 'center' });
+    if (!row) return;
+    centerRowOnPage(row);
+    // אחרי שהפריסה מתייצבת (הרשימה נפתחת לכל הגובה) מוודאים שוב שהעץ באמצע
+    requestAnimationFrame(() => { if (row.isConnected && !curTreeId) centerRowOnPage(row); });
+  }
+  // ori (1.201): השורה באמצע האזור הנראה במסך, בין הפס העליון לפס הלשוניות שבתחתית (בטלפון), בלי אנימציה
+  function centerRowOnPage(row) {
+    const bar = $('.bar'), tabs = $('.tabs');
+    let top = bar ? bar.getBoundingClientRect().bottom : 0, bottom = window.innerHeight;
+    if (tabs) {
+      const tr = tabs.getBoundingClientRect();
+      if (tr.top > window.innerHeight / 2) bottom = Math.min(bottom, tr.top); else top = Math.max(top, tr.bottom);
+    }
+    const rr = row.getBoundingClientRect();
+    const dy = (rr.top + rr.height / 2) - (top + bottom) / 2;
+    if (Math.abs(dy) > 2) window.scrollTo({ top: window.scrollY + dy, behavior: 'instant' });
   }
 
   function selectTree(id) {

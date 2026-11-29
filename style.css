@@ -217,6 +217,8 @@ input[type="checkbox"] { accent-color: var(--accent); }
   .split.no-tree .editor { display: none; }
   .split:not(.no-tree) .editor::before { content: ''; display: block; width: 48px; height: 5px; border-radius: 3px; background: var(--border); margin: 0 auto 8px; }
   .editor.dragging { will-change: transform; }
+  /* (1.201) פתיחת עץ מהרשימה גוללת את הכרטיס אל מתחת לפס העליון (לא מוסתר מתחתיו), כך שאפשר מיד להחליק למטה */
+  .editor { scroll-margin-top: calc(var(--bar-h) + 6px); }
 }
 .tree-row {
   display: grid; grid-template-columns: 48px 1fr auto; gap: 10px; align-items: center; text-align: start;
@@ -231,6 +233,12 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .tree-row.on { border-color: var(--accent); background: var(--accent-soft-2); box-shadow: 0 0 0 1px var(--accent) inset; }
 .tree-row .n { font-weight: 800; font-size: 17px; text-align: center; min-height: 40px; display: flex; align-items: center; justify-content: center; border-radius: 10px; background: var(--surface-2); color: var(--text); padding: 0 4px; font-variant-numeric: tabular-nums; }
 .tree-row.on .n { background: var(--accent); color: var(--accent-ink); }
+/* ori (1.201): העץ האחרון שנפתח ונסגר, רקע ירוק בהיר */
+.tree-row.last { background: #d4edcf; border-color: #7fbf78; }
+.tree-row.last .n { background: #a9d9a1; }
+:root[data-theme="dark"] .tree-row.last { background: #2a4a25; border-color: #4f8a48; }
+:root[data-theme="dark"] .tree-row.last .n { background: #3b6634; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .tree-row.last { background: #2a4a25; border-color: #4f8a48; } :root:not([data-theme="light"]) .tree-row.last .n { background: #3b6634; } }
 .tree-row .sp { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tree-row .sp:has(.dims) { white-space: normal; }
 .tree-row .sp .dims { font-weight: 400; color: var(--muted); font-size: 14px; }
