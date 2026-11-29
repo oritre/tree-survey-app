@@ -196,11 +196,24 @@
   }
 
   // המספר הבא לעץ חדש
-  function nextNum(trees) {
+  // withOk (סקר חוזר): גם המספר הישן של עץ תקין תפוס, כי הוא עדיין כתוב על הגזע
+  function nextNum(trees, withOk) {
     let max = 0;
     // כל מספר שכתוב בשדה, גם סוף של טווח ארוך ("1-100") ורשימה ארוכה, ש-expandNum חותך (מוגבל למספר התמונות)
-    for (const t of trees) for (const m of normNum(t.num).match(/\d+/g) || []) if (+m > max) max = +m;
+    for (const t of trees) for (const m of normNum(t.num + (withOk && t.okNum ? ',' + t.okNum : '')).match(/\d+/g) || []) if (+m > max) max = +m;
     return String(max + 1);
+  }
+  // (1.204, ori) סקר חוזר: המספרים שתפוסים על הגזעים (גם המספר הישן של עץ תקין), והמספר הפנוי הראשון מ-1
+  function usedNums(trees) {
+    const used = new Set();
+    for (const t of trees) for (const v of [t.num, t.okNum]) for (const n of expandNum(v || '') || []) used.add(n);
+    return used;
+  }
+  function freeNum(trees) {
+    const used = usedNums(trees);
+    let n = 1;
+    while (used.has(n)) n++;
+    return String(n);
   }
 
   // דחיפות "תקין": העץ בלי מספר (בדוח, בתמונות ובנספח מופיע מין העץ), והספירה של העצים האחרים ממשיכה בלעדיו
@@ -232,7 +245,8 @@
 
   // משנה דחיפות. מעבר ל"תקין" מוריד את מספר העץ ומקדם את העצים שאחריו, ויציאה מ"תקין" מחזירה את המספר למקומו.
   // מחזיר את העצים האחרים שהמספר שלהם השתנה
-  function setUrgency(trees, t, v) {
+  // keep (סקר חוזר, 1.204): בלי לשנות מספרים של עצים אחרים. next = המספר לעץ שיוצא מתקין כשהמספר הישן שלו נתפס
+  function setUrgency(trees, t, v, keep, next) {
     const was = isOk(t);
     t.urgency = v;
     delete t.urgencyAuto;
@@ -248,6 +262,7 @@
       t.okNum = num; t.num = '';
       if (t.split) t.split = false;
       for (const p of t.photos || []) p.sub = null;
+      if (keep) return [];
       const used = otherNums(trees, t);
       const drop = (expandNum(num) || []).filter(n => !used.has(n));
       return drop.length ? renumber(trees, t, n => n - drop.filter(r => r < n).length) : [];
@@ -255,9 +270,11 @@
     if (!isOk(t) && was && !String(t.num || '').trim()) {
       const ins = expandNum(t.okNum || '');
       delete t.okNum;
-      if (!ins || !ins.length) { t.num = nextNum(trees); return []; }
       const used = otherNums(trees, t);
+      if (keep && ins && ins.length && ins.some(n => used.has(n))) { t.num = next ? next() : nextNum(trees, true); return []; }
+      if (!ins || !ins.length) { t.num = next ? next() : nextNum(trees); return []; }
       const num = ins.length === 1 ? String(ins[0]) : ins[0] + '-' + ins[ins.length - 1];
+      if (keep) { t.num = num; return []; }
       const changed = ins.some(n => used.has(n)) ? renumber(trees, t, n => n >= ins[0] ? n + ins.length : n) : [];
       t.num = num;
       return changed;
@@ -315,6 +332,6 @@
 
   const api = { placeOf, codesOf, pinesOn, pineRef, isJerusalem, TREE_ROWS, MAX_TREES, MAX_SLOTS, MAX_PRINTED, BASE_PRINTED, PER_EXTRA_PAGE, normNum, expandNum, firstNum, isPine, pinePlural, pineCount, pineMissing, jValue, hasContent,
     sortTrees, sortByNum, manualOrder, splitActive, slotsOf, photoForSlot, groupKey, photoSub, normalizePhotos, ensureReportPhoto, reportSlots, photoLabel,
-    nextNum, renumber, warnings, OK, DEFAULT_URGENCY, isOk, urgencyCell, notesCell, setUrgency };
+    nextNum, freeNum, usedNums, renumber, warnings, OK, DEFAULT_URGENCY, isOk, urgencyCell, notesCell, setUrgency };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Core = api;
 })(typeof self !== 'undefined' ? self : this);

@@ -1,7 +1,7 @@
 // אפליקציית סקר בטיחות עצים לטאבלט
 (function () {
   'use strict';
-  const APP_VERSION = '1.203.2';
+  const APP_VERSION = '1.204.0';
   // מצב דיבור מוסתר לבקשת ori (2026-11-03): הכפתור וכרטיס ההגדרות לא מוצגים. הקוד נשאר, true מחזיר אותם
   const VOICE_UI = false;
   const REF_SUFFIX = 'כולל לא להתייחסות';
@@ -555,6 +555,26 @@
   }
 
   // חלון בחירה: מחזיר את value של הכפתור שנלחץ
+  // (1.204) פרטי הסקר: שמירת מספרי העצים (סקר חוזר) ואיך ממספרים עצים חדשים
+  function keepNumsBox() {
+    const s = cur, box = h('div', { class: 'stack', style: 'gap:6px' });
+    const draw = () => {
+      const on = keepNums(s);
+      const mode = (v, label) => h('label', { class: 'row small', style: 'gap:6px;margin-inline-start:28px' },
+        h('input', { type: 'radio', name: 'numMode', checked: (s.numMode || 'after') === v, onchange: () => { s.numMode = v; saveSoon(); } }), label);
+      box.replaceChildren(
+        h('label', { class: 'set-row' },
+          h('input', { type: 'checkbox', checked: on, onchange: e => { s.keepNums = e.target.checked; saveSoon(); draw(); } }),
+          h('span', {}, h('b', {}, 'לשמור את מספרי העצים (סקר חוזר)'), h('div', { class: 'muted small' }, 'המספרים כבר כתובים על הגזעים: מחיקת עץ, "תקין" או עץ חדש לא משנים מספרים של עצים אחרים. נדלק לבד בסקר שנפתח מסקר קודם או מהארכיון.'))),
+        on ? h('div', { class: 'stack', style: 'gap:4px' },
+          h('div', { class: 'small', style: 'margin-inline-start:28px' }, 'עצים חדשים:'),
+          mode('after', `ממשיכים אחרי המספר האחרון (מ-${Core.nextNum(s.trees, true)})`),
+          mode('fill', `מתחילים מהמספר הפנוי הראשון (מ-${Core.freeNum(s.trees)}) וממלאים מספרים פנויים`)) : null);
+    };
+    draw();
+    return box;
+  }
+
   function askChoice(title, sub, options) {
     return new Promise(resolve => {
       const ov = h('div', { class: 'modal' },
@@ -1832,6 +1852,7 @@
         } }),
         h('span', {}, h('b', {}, '🌲 ריכוז אורנים'), h('div', { class: 'muted small' }, 'רק לסקר הזה: כשבוחרים אורן נפתח חלון לפרטי כל אורן (מיקום, גובה, גזעים, נ"צ), יש תזכורות למה שחסר, ובסוף יוצא גם אקסל ריכוז אורנים. נדלק לבד בסקר שנפתח משורה ברשימה שכתוב בה "אורנים".'),
           cur.pinesMode && cur.pinesHold ? h('div', { class: 'small', style: 'color:var(--danger)' }, '🔒 הסקר מרשימה שאינה רשימת האורנים: פרטי האורנים נשמרים, אבל לא ייכנסו לריכוז האורנים הכללי ולא יעלו ב"סיום סקר", עד שתפיק ריכוז אורנים מהסקר הזה (בלשונית "הפקה").') : null)),
+      Construction.isConstruction(cur) ? null : keepNumsBox(),
       // התראה על עצים בלי נ"צ בבדיקה לפני הפקה: לפי סקר, כבויה כברירת מחדל
       h('label', { class: 'set-row' },
         h('input', { type: 'checkbox', checked: !!cur.warnGps, onchange: e => { cur.warnGps = e.target.checked; saveSoon(); } }),
@@ -2340,13 +2361,38 @@
 
   // שינוי דחיפות. "תקין" מוריד את מספר העץ, ומספרי העצים שאחריו מתעדכנים
   function applyUrgency(t, v) {
-    const others = Core.setUrgency(cur.trees, t, v);
+    const others = Core.setUrgency(cur.trees, t, v, keepNums(), newNum);
     for (const u of others) refreshRow(u);
     return others;
   }
 
+  // (1.204, ori) סקר חוזר (נפתח מסקר קודם או מהארכיון): המספרים כבר כתובים על הגזעים בשטח, אז מחיקה, "תקין"
+  // ועץ חדש לא משנים מספרים של עצים אחרים (מותרים חורים כמו 4, 7, 13). אפשר לכבות/להדליק בפרטי הסקר
+  const isRepeat = s => !!(s && (s.prev || s.source || s.imported));
+  function keepNums(s = cur) {
+    if (!s || Construction.isConstruction(s)) return false;
+    return s.keepNums != null ? !!s.keepNums : isRepeat(s);
+  }
+  // המספר לעץ חדש: בסקר חוזר לפי מה שאורי בחר (אחרי המספר האחרון, או המספר הפנוי הראשון מ-1)
+  function newNum() {
+    if (!keepNums()) return Core.nextNum(cur.trees);
+    return cur.numMode === 'fill' ? Core.freeNum(cur.trees) : Core.nextNum(cur.trees, true);
+  }
+  // שואלים פעם אחת בסקר חוזר, כשיש מספרים פנויים לפני המספר האחרון
+  async function pickNumMode() {
+    if (!keepNums() || cur.numMode) return;
+    const last = +Core.nextNum(cur.trees, true) - 1, free = +Core.freeNum(cur.trees);
+    if (!last || free > last) return;
+    const s = cur;
+    const v = await askChoice('מאיזה מספר להמשיך?', `בסקר הזה העצים נשארים עם המספרים שעל הגזעים. המספר האחרון הוא ${last}, ויש מספרים פנויים לפניו.`, [
+      { value: 'after', primary: true, label: `להמשיך מ-${last + 1}`, hint: `העצים החדשים יקבלו ${last + 1}, ${last + 2}…` },
+      { value: 'fill', label: `להתחיל מ-${free}`, hint: 'העצים החדשים יקבלו את המספרים הפנויים לפי הסדר, ואחרי שייגמרו ממשיכים אחרי האחרון' },
+    ]);
+    s.numMode = v; saveSoon();
+  }
+
   function makeTree(after) {
-    const t = { id: uid(), num: Core.nextNum(cur.trees), species: '', notes: '', urgency: '', pines: null, split: false, photos: [], created: Date.now() };
+    const t = { id: uid(), num: newNum(), species: '', notes: '', urgency: '', pines: null, split: false, photos: [], created: Date.now() };
     defaultUrgency(t);
     // סקר לבנייה: מין העץ של העץ הקודם עובר לעץ החדש (מוצג באפור). בלי לגעת הוא נשאר; בלחיצה בוחרים מין אחר בלי למחוק
     const prev = after || cur.trees[cur.trees.length - 1];
@@ -2355,9 +2401,11 @@
   }
   async function addTree() {
     refreshSuggestions();
+    await pickNumMode();
     // (1.200, ori) בתוך עץ פתוח בסקר בטיחות: העץ החדש נכנס מיד אחריו ברשימה, והעצים שאחריו עולים במספר אחד.
     // בלי עץ פתוח (או בסקר לבנייה, שהמספרים בו מהמדידה): בסוף הרשימה כמו קודם
-    const open = !Construction.isConstruction(cur) && curTreeId !== autoTreeId ? treeById(curTreeId) : null;
+    // בסקר חוזר לא מזיזים מספרים, אז העץ החדש מקבל את המספר הבא ונכנס לפי המספר שלו
+    const open = !Construction.isConstruction(cur) && !keepNums() && curTreeId !== autoTreeId ? treeById(curTreeId) : null;
     const t = makeTree(open);
     const shifted = open ? insertAfter(open, t) : (cur.trees.push(t), []);
     for (const u of shifted) refreshRow(u);
@@ -2382,6 +2430,7 @@
   // סקר בטיחות: "שכפל עץ" = עץ חדש במספר הבא עם אותו מין, הערות/טיפול מומלץ ודחיפות. בלי תמונות, נ"צ או שדות אחרים
   async function duplicateTree(src) {
     refreshSuggestions();
+    await pickNumMode();
     const t = makeTree();
     t.species = src.species || '';
     t.notes = src.notes || '';
@@ -3489,7 +3538,7 @@
       // צילמו קודם ודיברו אחר כך: העץ הנוכחי נוצר מהצילום ועוד אין בו כלום, אז הדיבור ממלא אותו ולא פותח עץ נוסף
       const photoOnly = t && !(t.species || '').trim() && !(t.notes || '').trim() && t.photos.length && t.byShot;
       if (p.num != null || p.newTree) {
-        const num = p.num != null ? p.num : Core.nextNum(cur.trees);
+        const num = p.num != null ? p.num : newNum();
         const shot = photoOnly ? treeById(curTreeId) : null;
         t = (p.num != null && findTree(num)) || null;
         if (t && shot && t !== shot) moveShot(shot, t); // צילם ואמר מספר של עץ שכבר רשום: התמונות עוברות אליו
@@ -3502,7 +3551,7 @@
       const known = p.species || p.matched || p.urgency || p.pines != null || p.split || p.free;
       if (!created && p.num == null && !known) return { card: ['לא הבנתי: «' + p.raw + '»', 'אפשר להתחיל ב"עץ" ומספר, או "הערה" ואז הטקסט'], warn: true };
       // מין אחר בלי מספר ("תאנה בחניה ..." אחרי "וושינגטוניה ...") = העץ הבא, כדי לא לדרוס את העץ הקודם
-      if (!t || (!created && p.num == null && p.species && (t.species || '').trim() && t.species.trim() !== p.species)) { t = newTree(Core.nextNum(cur.trees)); created = true; }
+      if (!t || (!created && p.num == null && p.species && (t.species || '').trim() && t.species.trim() !== p.species)) { t = newTree(newNum()); created = true; }
       // עץ שכבר רשום בסקר: אומרים מה היה בו, כדי שלא יתעדכן בטעות (אפשר "בטל")
       const existed = !created && p.num != null && Core.hasContent(t) && (t.species || t.notes || t.photos.length)
         ? [t.species, t.notes].filter(Boolean).join(', ') || `${t.photos.length} תמונות` : null;
@@ -3540,7 +3589,7 @@
       const blob = await shoot();
       if (!blob) return { card: ['התמונה יצאה שחורה, צלם שוב'], warn: true };
       let t = treeById(curTreeId), created = false;
-      if (!t || (!t.byShot && described(t))) { t = newTree(Core.nextNum(cur.trees)); created = true; t.byShot = true; }
+      if (!t || (!t.byShot && described(t))) { t = newTree(newNum()); created = true; t.byShot = true; }
       const annotate = await DB.getKV('annotateAfter', true);
       const r = await addPhoto(t, blob, annotate, annotate);
       if (r === 'retake' || r === 'cancel' || !r) {
