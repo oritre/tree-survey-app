@@ -3768,6 +3768,15 @@
   const api = root.WorkLists = { render, sync, setSkill, previewFile, allLists: () => live(),
     // (1.155) מתוך מסך הסקר: שיוך לרשימות/תיקייה, וסימון המוסד ברשימה
     assign: (s, after) => assignDialog(s, after),
+    // (1.196.0, ori) הרשימות של הסקר (שורה משויכת או הרשימה שממנה נפתח) שיש בהן מסמכים, לכפתור "מסמכים" בפרטי הסקר
+    docLists: async s => {
+      if (!s || !root.ListDocs) return [];
+      const lists = await live(), out = [];
+      const add = L => { if (L && !out.includes(L) && ListDocs.count(L)) out.push(L); };
+      if (s.listRef) add(lists.find(x => x.id === s.listRef.list));
+      for (const L of lists) if (L.rows.some(r => !r.deleted && r.sid === s.id)) add(L);
+      return out;
+    },
     // (1.155.1) הצעת שכונה לסקר: מהשורה ברשימה, ואם אין לפי סמל המוסד או הכתובת ברשימות שהשכונה דולקת בהן
     suggestHood: async s => {
       if (!s || Construction.isConstruction(s)) return null;
