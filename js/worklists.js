@@ -1281,7 +1281,7 @@
       if (l.mapV < 3) { for (const r of l.rows) if (r.prev && !r.prev.manual) { delete r.prev; r.u = Date.now(); } l.mapV = 3; await save(l); }
       return parts[3] === 'setup' ? renderSetup(l) : parts[3] === 'route' ? renderRoute(l) : renderList(l);
     }
-    return renderLists();
+    return renderLists(parts[1] === 'lists-archive');
   }
   // אחרי משיכה מהענן שמשנה משהו: מציירים מחדש, אם לא באמצע הקלדה
   function syncThen(redraw) {
@@ -1289,8 +1289,10 @@
   }
 
   let listQuery = '';
-  async function renderLists() {
+  // (1.194, ori) arch: מסך "ארכיון רשימות" (#/lists-archive). רשימה בארכיון (l.offHome) לא מוצגת במסך הרשימות, אבל נשארת זמינה (גם כרשימה משנית במפה של רשימה אחרת)
+  async function renderLists(arch) {
     const ui = U(), { h } = ui;
+    const again = () => renderLists(arch);
     const lists = (await live()).sort((a, b) => (b.updated || 0) - (a.updated || 0));
     const pick = h('input', { type: 'file', accept: '.xlsx,.xlsm,.csv,.xls', style: 'display:none' });
     pick.onchange = async () => {
@@ -1339,25 +1341,42 @@
           h('div', { class: 'row', style: 'gap:6px;margin-top:8px;flex-wrap:wrap' },
             isMain(l) && !l.finished ? act('🗺 מפה', 'מסלול ומפה של הרשימה', () => ui.go('#/lists/' + encodeURIComponent(l.id) + '/route'), 'primary') : null,
             l.finished || l.offHome
-              ? act('↩ החזר לפעילות', 'החזר לרשימות הפעילות', () => setState(l, { finished: null, offHome: null }), 'primary')
+              ? act(l.offHome && !l.finished ? '↩ החזר לשולחן הרשימות' : '↩ החזר לפעילות', 'החזר לרשימות הפעילות', () => setState(l, { finished: null, offHome: null }), 'primary')
               : [act('✓ סיום רשימה', 'הרשימה עוברת ל"רשימות שהסתיימו"', () => setState(l, { finished: Date.now() }), allDone ? 'primary' : ''),
-                act('הסר מהמסך', 'הרשימה נשמרת ואפשר להחזיר אותה', () => setState(l, { offHome: Date.now() }))],
+                act('📦 לארכיון', 'הרשימה עוברת למסך "ארכיון רשימות". היא לא נמחקת ונשארת זמינה, גם כרשימה משנית במפה של רשימה אחרת', () => setState(l, { offHome: Date.now() }))],
             act('🗑 מחק', 'מחיקת הרשימה (הסקרים לא נמחקים)', () => removeList(l), 'danger'))),
         h('span', { class: 'arrow', 'aria-hidden': 'true' }, '‹'));
     };
     async function setState(l, ch) {
       for (const [k, v] of Object.entries(ch)) { if (v == null) delete l[k]; else l[k] = v; }
       await save(l);
-      ui.toast(ch.finished ? 'הרשימה הסתיימה ועברה ל"רשימות שהסתיימו"' : ch.offHome ? 'הרשימה הוסרה מהמסך ולא נמחקה' : 'הרשימה חזרה לפעילות', 3500,
+      ui.toast(ch.finished ? 'הרשימה הסתיימה ועברה ל"רשימות שהסתיימו"' : ch.offHome ? 'הרשימה עברה לארכיון הרשימות (לא נמחקה)' : 'הרשימה חזרה לשולחן הרשימות', 3500,
         ch.finished || ch.offHome ? 'בטל' : null, () => setState(l, { finished: null, offHome: null }));
-      renderLists();
+      again();
     }
     async function removeList(l) {
       if (!confirm(`למחוק את הרשימה "${l.name}"? הסקרים שנפתחו ממנה לא נמחקים.`)) return;
       const copy = JSON.parse(JSON.stringify(l));
       l.deleted = Date.now(); await save(l);
-      ui.toast('הרשימה נמחקה', 6000, 'בטל', async () => { Object.assign(l, copy); delete l.deleted; await save(l); renderLists(); });
-      renderLists();
+      ui.toast('הרשימה נמחקה', 6000, 'בטל', async () => { Object.assign(l, copy); delete l.deleted; await save(l); again(); });
+      again();
+    }
+    if (arch) {
+      // מסך הארכיון: רק הרשימות שהועברו לארכיון, עם חיפוש בתוכן
+      const words = () => norm(sq.value).split(' ').filter(Boolean);
+      const box = h('div', { class: 'stack' });
+      const draw = () => { const w = words(); const shown = hidden.filter(l => { const t = norm([l.name, l.project, l.file].join(' ') + ' ' + l.rows.filter(r => !r.deleted).map(r => Object.values(r.cells).join(' ')).join(' ')); return w.every(x => t.includes(x)); });
+        box.replaceChildren(h('div', { class: 'muted small' }, hidden.length ? `${shown.length} מתוך ${hidden.length} רשימות בארכיון` : 'אין רשימות בארכיון'), ...shown.map(card)); };
+      sq.value = '';
+      sq.placeholder = 'חיפוש בארכיון: שם, פרויקט, מוסד, סמל, עיר…';
+      sq.removeEventListener('input', doSearch); sq.addEventListener('input', draw);
+      ui.app().replaceChildren(ui.bar('ארכיון רשימות', '#/lists'),
+        h('main', { class: 'stack', style: 'max-width:820px;margin:0 auto' },
+          h('div', { class: 'muted small' }, 'רשימות שהעברת לארכיון. הן לא נמחקו: אפשר לפתוח אותן, והן ממשיכות להופיע כרשימה משנית במפה של רשימה אחרת. "↩ החזר לשולחן הרשימות" מחזיר רשימה למסך הרשימות.'),
+          hidden.length ? sq : null, box));
+      draw();
+      syncThen(again);
+      return;
     }
     ui.app().replaceChildren(ui.bar('עבודה לפי רשימה', '#/'),
       h('main', { class: 'stack', style: 'max-width:820px;margin:0 auto' },
@@ -1372,9 +1391,9 @@
         ));
     normal.append(...active.map(card),
       finished.length ? h('details', { class: 'wl-sec' }, h('summary', {}, `רשימות שהסתיימו (${finished.length})`), h('div', { class: 'stack' }, finished.map(card))) : '',
-      hidden.length ? h('details', { class: 'wl-sec' }, h('summary', {}, `הוסרו מהמסך (${hidden.length}), לא נמחקו`), h('div', { class: 'stack' }, hidden.map(card))) : '');
+      hidden.length ? h('button', { class: 'btn', style: 'align-self:flex-start', onclick: () => { listQuery = ''; ui.go('#/lists-archive'); } }, `📦 ארכיון רשימות (${hidden.length})`) : '');
     if (listQuery) doSearch();
-    syncThen(renderLists);
+    syncThen(again);
   }
 
   // (1.172, ori) רשימה זמנית: עבודות לא קשורות שרוצים לעשות באותו יום. רשימה ריקה עם עמודות בסיס משויכות,
