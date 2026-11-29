@@ -15,6 +15,28 @@
 <input type="file" id="camInput" accept="image/*" capture="environment" class="hidden">
 <input type="file" id="galInput" accept="image/*" multiple class="hidden">
 <input type="file" id="restoreInput" accept=".zip,application/zip" class="hidden">
+<script>
+// בדיקת פתיחה: אם אחרי 10 שניות המסך עדיין ריק (שגיאה או משהו שנתקע), מציגים מה קרה וכפתורים, במקום מסך לבן
+(function () {
+  var errs = [];
+  window.addEventListener('error', function (e) { errs.push((e.message || 'שגיאה') + (e.filename ? ' (' + e.filename.split('/').pop() + ':' + e.lineno + ')' : '')); });
+  window.addEventListener('unhandledrejection', function (e) { var r = e.reason; errs.push('Promise: ' + (r && (r.message || r.name) || String(r))); });
+  window.__bootErrs = errs;
+  setTimeout(function () {
+    var app = document.getElementById('app');
+    if (!app || app.children.length) return;
+    var esc = function (t) { return String(t).replace(/[&<>]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]; }); };
+    app.innerHTML = '<div style="padding:24px;font:16px system-ui;direction:rtl;text-align:right">' +
+      '<h2 style="margin:0 0 12px">האפליקציה לא נפתחה</h2>' +
+      '<p>הנתונים שמורים בטלפון ולא נמחקו.</p>' +
+      '<p style="font-size:13px;color:#555;white-space:pre-wrap;word-break:break-all">' + (errs.length ? esc(errs.slice(0, 6).join('\n')) : 'אין הודעת שגיאה (משהו נתקע בפתיחה)') + '\nכתובת: ' + esc(location.hash || '#/') + (navigator.onLine === false ? '\nאין רשת' : '') + '</p>' +
+      '<button id="bootHome" style="font-size:18px;padding:12px 18px;margin:6px 0">פתח את מסך הבית</button><br>' +
+      '<button id="bootReload" style="font-size:18px;padding:12px 18px;margin:6px 0">נסה שוב</button></div>';
+    document.getElementById('bootHome').onclick = function () { location.replace(location.pathname + '#/'); location.reload(); };
+    document.getElementById('bootReload').onclick = function () { location.reload(); };
+  }, 10000);
+})();
+</script>
 <script src="vendor/jszip.min.js"></script>
 <script src="js/core.js"></script>
 <script src="js/excel.js"></script>

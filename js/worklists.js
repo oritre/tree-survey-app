@@ -2416,7 +2416,7 @@
     if (!each.length) return { share: files, zip: null };
     say(`אורז ${each.length} קבצי PDF לקובץ ZIP אחד…`);
     const zip = new JSZip(), used = new Set();
-    for (const f of each) { let n = f.name, k = 2; while (used.has(n)) n = f.name.replace(/\.pdf$/i, ` (${k++}).pdf`); used.add(n); zip.file(n, f); }
+    for (const f of each) { let n = f.name, k = 2; while (used.has(n)) n = f.name.replace(/(\.pdf)?$/i, ` (${k++}).pdf`); used.add(n); zip.file(n, f); }
     const blob = await zip.generateAsync({ type: 'blob', compression: 'STORE' });
     return { share: keep, zip: new File([blob], 'דוחות לפי סקר.zip', { type: 'application/zip' }) };
   }
@@ -2862,6 +2862,7 @@
       while (left.size) {
         let bi = -1, bd = Infinity;
         for (const j of left) { const x = d(cur, j); if (x < bd) { bd = x; bi = j; } }
+        if (bi < 0) bi = left.values().next().value; // מרחק לא תקין (NaN): לא להיתקע בלולאה
         o.push(bi); left.delete(bi); cur = bi;
       }
       const im = improve(o);
