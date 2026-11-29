@@ -1,7 +1,7 @@
 // אפליקציית סקר בטיחות עצים לטאבלט
 (function () {
   'use strict';
-  const APP_VERSION = '1.198.0';
+  const APP_VERSION = '1.199.0';
   // מצב דיבור מוסתר לבקשת ori (2026-11-03): הכפתור וכרטיס ההגדרות לא מוצגים. הקוד נשאר, true מחזיר אותם
   const VOICE_UI = false;
   const REF_SUFFIX = 'כולל לא להתייחסות';
@@ -594,7 +594,7 @@
     const keep = ['num', 'okNum', 'species', 'notes', 'urgency', 'pines', 'pineList', 'split', 'lat', 'lon', 'acc', 'gpsTime', 'gpsSrc', ...Construction.FIELDS,
       'px', 'py', 'pref', 'pname', 'polyId'];
     const s = { id: uid(), type: Construction.typeOf(old), project: old.project || '', siteName: old.siteName != null ? old.siteName : (old.site || ''), street: old.street || '', city: old.city || '',
-      code: old.code || '', manager: old.manager || '', gush: old.gush || '', helka: old.helka || '', purpose: old.purpose || undefined, planNo: old.planNo || undefined, cset: old.cset ? Object.assign({}, old.cset) : undefined, warnGps: !!old.warnGps, pinesMode: old.pinesMode || undefined, date: today(), created: Date.now(), prev: { id: old.id, date: old.date }, odLayout: 2, trees: [] };
+      code: old.code || '', manager: old.manager || '', gush: old.gush || '', helka: old.helka || '', purpose: old.purpose || undefined, planNo: old.planNo || undefined, cset: old.cset ? Object.assign({}, old.cset) : undefined, warnGps: !!old.warnGps, pinesMode: old.pinesMode || undefined, pinesHold: old.pinesHold || undefined, date: today(), created: Date.now(), prev: { id: old.id, date: old.date }, odLayout: 2, trees: [] };
     for (const t of old.trees || []) {
       const nt = Object.assign({ id: uid(), photos: [], created: Date.now() }, Object.fromEntries(keep.filter(k => t[k] !== undefined).map(k => [k, k === 'pineList' ? JSON.parse(JSON.stringify(t[k])) : t[k]])));
       if (withPhotos) for (const p of t.photos || []) {
@@ -1614,7 +1614,8 @@
     entries = [...byId.values()].filter(e => {
       const s = mine.get(e.id);
       if (!(sids.has(e.id) || (e.listRef && e.listRef.list === wl.id) || (s && s.listRef && s.listRef.list === wl.id))) return false;
-      return s ? Core.pinesOn(s) : true;
+      // (1.199) סקר מרשימה אחרת שהאורנים בו עוד לא הופקו מהסקר עצמו: לא נכנס לריכוז
+      return s ? Core.pinesOn(s) && !s.pinesHold : true;
     });
     for (const e of entries) sel.add(key(e));
     if (!entries.length) msg.textContent = 'עוד אין ברשימה הזו סקרי אורנים. סקר נכנס לכאן כשהוא נפתח משורה ברשימה ו"ריכוז אורנים" דולק בו.';
@@ -1626,7 +1627,7 @@
       for (const e of entries.filter(e => sel.has(key(e)))) {
         status.textContent = `טוען סקרים… ${++i} מתוך ${sel.size}`;
         const s = await Sync.loadSurvey(e);
-        if (s) out.push(s);
+        if (s && !s.pinesHold) out.push(s);
       }
       return latest.checked ? Reports.latestPerPlace(out) : out;
     }
@@ -1816,8 +1817,16 @@
         h('div', { style: 'flex:1;min-width:200px' }, field('תאריך הסקר', inp('date', { type: 'date' })))),
       build ? constructionDetails(inp) : field('מנהל/ת', inp('manager')),
       build ? null : h('label', { class: 'set-row' },
-        h('input', { type: 'checkbox', checked: !!cur.pinesMode, onchange: e => { cur.pinesMode = e.target.checked || undefined; saveSoon(); } }),
-        h('span', {}, h('b', {}, '🌲 ריכוז אורנים'), h('div', { class: 'muted small' }, 'רק לסקר הזה: כשבוחרים אורן נפתח חלון לפרטי כל אורן (מיקום, גובה, גזעים, נ"צ), יש תזכורות למה שחסר, ובסוף יוצא גם אקסל ריכוז אורנים. נדלק לבד בסקר שנפתח משורה ברשימה שכתוב בה "אורנים".'))),
+        h('input', { type: 'checkbox', checked: !!cur.pinesMode, onchange: async e => {
+          const s = cur, on = e.target.checked;
+          s.pinesMode = on || undefined;
+          // (1.199.0, ori) סקר מרשימה אחרת (לא רשימת האורנים): האורנים נשמרים, אבל לא נכנסים לריכוז האורנים של רשימה
+          // ולא עולים ב"סיום סקר", עד שמפיקים ריכוז אורנים מהסקר הזה (בלשונית ההפקה)
+          if (on && window.WorkLists) { const k = await WorkLists.pinesListKind(s).catch(() => 'none'); if (k === 'other') s.pinesHold = true; else delete s.pinesHold; }
+          saveSoon(); if (s === cur) renderSurvey();
+        } }),
+        h('span', {}, h('b', {}, '🌲 ריכוז אורנים'), h('div', { class: 'muted small' }, 'רק לסקר הזה: כשבוחרים אורן נפתח חלון לפרטי כל אורן (מיקום, גובה, גזעים, נ"צ), יש תזכורות למה שחסר, ובסוף יוצא גם אקסל ריכוז אורנים. נדלק לבד בסקר שנפתח משורה ברשימה שכתוב בה "אורנים".'),
+          cur.pinesMode && cur.pinesHold ? h('div', { class: 'small', style: 'color:var(--danger)' }, '🔒 הסקר מרשימה שאינה רשימת האורנים: פרטי האורנים נשמרים, אבל לא ייכנסו לריכוז האורנים הכללי ולא יעלו ב"סיום סקר", עד שתפיק ריכוז אורנים מהסקר הזה (בלשונית "הפקה").') : null)),
       // התראה על עצים בלי נ"צ בבדיקה לפני הפקה: לפי סקר, כבויה כברירת מחדל
       h('label', { class: 'set-row' },
         h('input', { type: 'checkbox', checked: !!cur.warnGps, onchange: e => { cur.warnGps = e.target.checked; saveSoon(); } }),
@@ -3775,11 +3784,12 @@
   // סקר אורנים (הודלק בפרטי הסקר / מהרשימה), או סקר שכבר הוזנו בו פרטי אורנים
   function hasPines(s) { return !Construction.isConstruction(s) && (Core.pinesOn(s) || (s.trees || []).some(t => (t.pineList || []).length)) && Reports.pineTrees(s).length > 0; }
   // ריכוז אורנים אחד לכל המוסדות (1.160): כל סקרי האורנים מאותה רשימת עבודה (או מאותו פרויקט כשאין רשימה), האחרון לכל מוסד
+  // (1.199) סקר עם s.pinesHold (מרשימה אחרת, עוד לא הופק ממנו ריכוז אורנים) לא נכנס לריכוז של אף סקר אחר
   async function pinesGroup(s) {
     const ref = s.listRef && s.listRef.list;
     const same = x => ref ? !!(x.listRef && x.listRef.list === ref) : !x.listRef && (x.project || '') === (s.project || '');
-    const g = (await DB.allSurveys()).filter(x => x.id !== s.id && same(x) && hasPines(x));
-    if (hasPines(s)) g.push(s);
+    const g = (await DB.allSurveys()).filter(x => x.id !== s.id && same(x) && hasPines(x) && !x.pinesHold);
+    if (hasPines(s) && !s.pinesHold) g.push(s);
     return { title: ref ? (s.listRef.name || 'רשימת עבודה') : (s.project || 'ללא פרויקט'), list: Reports.latestPerPlace(g) };
   }
   async function pinesFile(s) {
@@ -3789,6 +3799,7 @@
   }
   // נשמר בתיקיית הפרויקט בגוגל דרייב ודורס את הגרסה הקודמת, כך שיש תמיד קובץ אחד מעודכן
   async function uploadPines(s) {
+    if (s.pinesHold) return ''; // (1.199) עוד לא הופק ריכוז אורנים מהסקר הזה: "סיום סקר" לא מעלה ריכוז אורנים
     const f = await pinesFile(s);
     if (!f) return '';
     return saveSummaryToCloud(f.list, f.name, f.blob);
@@ -3801,6 +3812,8 @@
     const run = (drive) => async e => {
       const btn = e.currentTarget; btn.disabled = true;
       try {
+        // (1.199) הפקה מהסקר עצמו: מכאן והלאה האורנים שלו נכנסים לריכוז כרגיל
+        if (s.pinesHold) { delete s.pinesHold; s.updated = Date.now(); }
         await saveNow();
         const f = await pinesFile(s);
         if (!drive) { await deliver(f.blob, f.name); status.textContent = `✓ ריכוז האורנים הורד: ${f.name} (${f.list.length} מוסדות)`; return; }
@@ -3814,6 +3827,7 @@
     return h('div', { class: 'card stack' },
       h('h2', { style: 'margin:0;font-size:20px' }, '🌲 ריכוז אורנים'),
       h('div', { class: 'muted small' }, `במוסד הזה ${n} אורנים ב-${rows.length} שורות. ריכוז האורנים הוא אקסל אחד לכל המוסדות ${s.listRef ? 'של הרשימה "' + (s.listRef.name || '') + '"' : 'של הפרויקט'}: גיליון "מוסדות" (סמלים, שם, כתובת, מספר אורנים, גובה וקוטר ממוצעים) וגיליון "כל האורנים" (מיקום, גובה, גזעים, נ"צ וקישור לגוגל מפות). מתעדכן לבד בגוגל דרייב בכל "סיום סקר", בקובץ אחד בתיקיית הפרויקט.`),
+      s.pinesHold ? h('div', { class: 'small', style: 'color:var(--danger)' }, '🔒 הסקר מרשימה שאינה רשימת האורנים, ולכן האורנים שלו עוד לא נכנסים לריכוז האורנים הכללי ולא עולים ב"סיום סקר". לחיצה על אחד הכפתורים כאן מפיקה את הריכוז, ומאז הסקר נכנס לריכוז כרגיל.') : null,
       miss ? h('div', { class: 'small', style: 'color:var(--danger)' }, `ב-${miss} אורנים חסרים פרטים (ראה "בדיקה לפני הפקה").`) : null,
       h('div', { class: 'row' },
         h('button', { class: 'btn primary big', onclick: run(false) }, 'הורד ריכוז אורנים של כל המוסדות'),
