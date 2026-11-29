@@ -801,7 +801,9 @@
       code: s.code || '', manager: s.manager || '', date: s.date || '', trees: n, photos: s.trees.reduce((a, t) => a + (t.photos || []).length, 0),
       folderId: s.odFolderId, dataId: s.odDataId || null, finished: !!s.finished, upd: dayKey(s.updated || s.created), deleted: s.deleted ? true : undefined,
       // לתוכנת מעקב ביקורות (בפאי): סקר חדש פותח שם כרטיס עבודה מתוכננת, וסקר שנמחק מוחק אותו
-      type: Construction.typeOf(s), created: s.created || undefined, jobId: s.jobId || undefined };
+      type: Construction.typeOf(s), created: s.created || undefined, jobId: s.jobId || undefined,
+      // סקר מ"עבודה לפי רשימה" (הרבה מוסדות, חשבונית אחת): התוכנה לא פותחת לו עבודה
+      list: s.listRef ? (s.listRef.name || s.listRef.list || 'רשימה') : undefined };
   }
 
   const BACKUP_ROOT = 'גיבוי אפליקציית סקרי עצים';
