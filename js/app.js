@@ -1,7 +1,7 @@
 // אפליקציית סקר בטיחות עצים לטאבלט
 (function () {
   'use strict';
-  const APP_VERSION = '1.197.0';
+  const APP_VERSION = '1.198.0';
   // מצב דיבור מוסתר לבקשת ori (2026-11-03): הכפתור וכרטיס ההגדרות לא מוצגים. הקוד נשאר, true מחזיר אותם
   const VOICE_UI = false;
   const REF_SUFFIX = 'כולל לא להתייחסות';
@@ -1785,6 +1785,14 @@
     DB.allSurveys().then(all => { all = all.filter(x => x.id !== cur.id); for (const k in used) used[k] = usedValues(all, k); });
     projectsRecent(cur.id).then(v => { used.projectRecent = v; });
     const sugg = (key, attrs) => key === 'project' ? suggestCombo(inp(key, attrs), () => used.projectRecent || used.project, { arrow: true }) : suggestCombo(inp(key, attrs), () => used[key]);
+    // (1.196.0, ori) מסמכי הרשימות שהסקר שייך אליהן (אישורי כניסה וכו'): נפתחים כאן, וסגירה חוזרת לפרטי הסקר
+    const docsBtn = h('span', { class: 'survey-docs', style: 'display:contents' });
+    if (window.WorkLists && WorkLists.docLists) WorkLists.docLists(cur).then(ls => {
+      if (!ls.length) return;
+      const n = ls.reduce((a, L) => a + ListDocs.count(L), 0);
+      docsBtn.append(h('button', { class: 'btn', title: 'המסמכים של ' + (ls.length > 1 ? 'הרשימות' : 'הרשימה') + ': ' + ls.map(L => L.name || 'רשימה').join(', '),
+        onclick: () => ListDocs.popup(ls, ls.length === 1 ? '#/lists/' + encodeURIComponent(ls[0].id) : null) }, `📁 מסמכים (${n})`));
+    }).catch(() => {});
     body.append(h('div', { class: 'card stack', style: 'max-width:720px;margin:0 auto' },
       field('סוג הסקר', h('select', { class: 'in', onchange: e => { cur.type = e.target.value; cur.site = composeSite(cur); saveSoon(); renderSurvey(); } },
         Object.entries(Construction.TYPES).map(([k, v]) => h('option', { value: k, selected: Construction.typeOf(cur) === k ? '' : null }, v)))),
@@ -1794,9 +1802,10 @@
       // (1.155, ori) שכונה = תיקייה בתוך תיקיית הפרויקט בדרייב. שיוך לרשימות וסטטוס המוסד (לא קיים / לבדיקה)
       build ? null : field('שכונה (תיקייה בדרייב בתוך הפרויקט, לא מופיע בדוח)', inp('hood', { id: 'hoodIn', placeholder: 'ללא שיוך (אפשר לכתוב, למשל: גונן)', oninput: e => { cur.hood = e.target.value; cur.hoodManual = true; saveSoon(); hoodHint(); } })),
       build ? null : h('div', { id: 'hoodSug', class: 'small' }),
-      build || !window.WorkLists ? null : h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' },
+      !window.WorkLists ? null : build ? h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' }, docsBtn) : h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' },
         h('button', { class: 'btn', title: 'לאיזו רשימה הסקר שייך (אפשר כמה), שכונה ותיקייה בדרייב. קבצים שכבר עלו עוברים לתיקייה החדשה', onclick: async () => { await DB.putSurvey(cur); WorkLists.assign(cur, () => renderSurvey()); } }, '📁 שיוך לרשימות ותיקייה'),
-        cur.listRef ? h('button', { class: 'btn', title: 'סימון המוסד ברשימה: לא קיים / לבדיקה', onclick: () => WorkLists.flagRow(cur.listRef.list, cur.listRef.row, () => renderSurvey()) }, '⚑ לא קיים / לבדיקה') : null),
+        cur.listRef ? h('button', { class: 'btn', title: 'סימון המוסד ברשימה: לא קיים / לבדיקה', onclick: () => WorkLists.flagRow(cur.listRef.list, cur.listRef.row, () => renderSurvey()) }, '⚑ לא קיים / לבדיקה') : null,
+        docsBtn),
       build ? null : field('שם המוסד / האתר', inp('siteName', { placeholder: 'למשל: גן חצב' })),
       h('div', { class: 'row', style: 'align-items:stretch' },
         h('div', { style: 'flex:2;min-width:200px' }, field('רחוב ומספר', sugg('street', { placeholder: 'למשל: הנרקיס 5' }))),

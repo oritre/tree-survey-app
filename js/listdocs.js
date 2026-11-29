@@ -428,29 +428,38 @@
   }
 
   // חלון מסמכים קטן (1.166.0): ממסך המפה. פותחים מסמך, וסגירתו מחזירה לחלון ולמפה
+  // (1.196.0, ori) גם מפרטי הסקר: l יכול להיות מערך רשימות, ואז המסמכים מקובצים לפי רשימה
   function popup(l, listHref) {
     const ui = U(), { h } = ui;
+    const ls = (Array.isArray(l) ? l : [l]).filter(Boolean);
+    const many = ls.length > 1;
     const close = () => { ov.remove(); window.removeEventListener('hashchange', close); };
-    const ds = live(l);
-    const list = h('div', { class: 'wl-doc-list', style: 'max-height:60vh;overflow:auto' }, ds.map(d => {
+    const item = d => {
       const k = kindOf(d);
       return h('div', { class: 'wl-doc' },
         h('button', { class: 'wl-doc-open', title: 'פתח', onclick: ev => { const b = ev.currentTarget; b.disabled = true; open(d).finally(() => { b.disabled = false; }); } },
           h('span', { class: 'wl-doc-ic', 'aria-hidden': 'true' }, ICON[k]),
           h('span', { class: 'wl-doc-name', dir: 'auto' }, d.name),
           h('span', { class: 'muted small' }, sizeText(d.size || 0))));
+    };
+    const all = ls.flatMap(x => live(x));
+    const list = h('div', { class: 'wl-doc-list', style: 'max-height:60vh;overflow:auto' }, ls.flatMap(x => {
+      const ds = live(x);
+      if (!many) return ds.map(item);
+      return ds.length ? [h('h3', { class: 'wl-docs-group', style: 'margin:8px 0 2px;font-size:16px' }, '📋 ' + (x.name || 'רשימה') + ` (${ds.length})`), ...ds.map(item)] : [];
     }));
+    const href = many ? null : listHref;
     const ov = h('div', { class: 'modal wl-docs-pop', onclick: e => { if (e.target === ov) close(); } },
       h('div', { class: 'card stack', style: 'max-width:640px;width:96%' },
-        h('h2', { style: 'margin:0;font-size:20px' }, '📁 מסמכים · ' + (l.name || 'רשימה')),
-        ds.length ? list : h('div', { class: 'muted' }, 'אין מסמכים ברשימה הזו. מוסיפים אותם בדף הרשימה.'),
+        h('h2', { style: 'margin:0;font-size:20px' }, '📁 מסמכים · ' + (many ? `${ls.length} רשימות` : (ls[0] && ls[0].name) || 'רשימה')),
+        all.length ? list : h('div', { class: 'muted' }, 'אין מסמכים ברשימה הזו. מוסיפים אותם בדף הרשימה.'),
         h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' },
           h('button', { class: 'btn primary', onclick: close }, 'סגור'),
-          listHref ? h('button', { class: 'btn', onclick: () => ui.go(listHref) }, '➕ הוספה בדף הרשימה') : '')));
+          href ? h('button', { class: 'btn', onclick: () => ui.go(href) }, '➕ הוספה בדף הרשימה') : '')));
     window.addEventListener('hashchange', close);
     document.body.append(ov);
     // שאר המסמכים יורדים ברקע, ו-PDF נטען מראש כדי שייפתח גם בלי קליטה
-    if (ds.some(d => kindOf(d) === 'pdf') && navigator.onLine !== false) pdfjs().catch(() => {});
+    if (all.some(d => kindOf(d) === 'pdf') && navigator.onLine !== false) pdfjs().catch(() => {});
   }
   const count = l => live(l).length;
 
