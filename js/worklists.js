@@ -617,7 +617,7 @@
     for (const L of await live()) if (hoodOn(L)) { await ensureHood(L).catch(() => {}); await hoodToSurveys(L, local).catch(() => {}); }
     await kabatToSurveys(local).catch(e => console.warn('kabat', e));
   }
-  setTimeout(() => { sync(false).catch(() => {}).then(() => splitAll().catch(e => console.warn('split', e))).then(() => mirrorGeoAll().catch(e => console.warn('mirror', e))).then(autoHoods).catch(() => {}); }, 6000);
+  setTimeout(() => { sync(false).catch(() => {}).then(() => splitAll().catch(e => console.warn('split', e))).then(() => mirrorGeoAll().catch(e => console.warn('mirror', e))).then(autoHoods).catch(() => {}).then(srcAll); }, 6000);
 
   // ---------- תיקייה לפי קב"ט (1.163, ori) ----------
   // ירושלים כללי: סקרי עצים / ירושלים / <קב"ט ראשון> / <שכונה>. שורה בלי קב"ט ודאי: "ללא שיוך" / <שכונה>.
@@ -900,6 +900,11 @@
       n++;
     }
     return n;
+  }
+  // (1.203) בהפעלה: לרשימות שנוצרו לפני שאקסל המקור נשמר במסמכים, בונים אקסל מהרשימה
+  async function srcAll() {
+    if (!root.ListDocs) return;
+    for (const l of await live()) await ListDocs.backfillSource(l, save).catch(() => {});
   }
   // בהפעלה (אחרי סנכרון הרשימות): פיצול בכל הרשימות הקיימות, ונשמר רק מה שהשתנה
   async function splitAll() {
@@ -1633,6 +1638,8 @@
       // (1.195) כמה סמלי מוסד בתא אחד: שורה לכל סמל
       sameCodeFill(l); closedMark(l);
       { const sp = splitMulti(l); if (sp.length) ui.toast(`✂ ${sp.length} שורות עם כמה סמלי מוסד פוצלו לשורה לכל סמל (${sp.reduce((a, x) => a + x.codes.length, 0)} שורות)`, 5000); }
+      // (1.203) קובץ האקסל עצמו נכנס למסמכים של הרשימה, ומגובה לדרייב כמו שאר המסמכים
+      if (root.ListDocs) await ListDocs.addSource(l, f).catch(e => console.warn('אקסל מקור', e));
       await save(l);
       ui.go('#/lists/' + encodeURIComponent(l.id) + '/setup');
     } catch (e) { ui.toast('הייבוא נכשל: ' + e.message, 5000); }
@@ -2034,7 +2041,7 @@
 
     // סקרים שנפתחו במכשיר אחר: הסטטוס מהאינדקס בענן
     if (navigator.onLine !== false && await OD.connected()) Sync.cloudIndex().then(list => { idx = new Map(list.map(e => [e.id, e])); if (!table.contains(document.activeElement)) draw(); }).catch(() => {});
-    syncThen(async () => { const n = await byId(l.id); if (n) { Object.assign(l, n); draw(); docs.redraw(); ListDocs.syncDocs(l, save, docs.redraw); prevAuto(l, draw); } else ui.go('#/lists'); });
+    syncThen(async () => { const n = await byId(l.id); if (n) { Object.assign(l, n); draw(); docs.redraw(); ListDocs.syncDocs(l, save, docs.redraw); ListDocs.backfillSource(l, save).then(ok => ok && docs.redraw()).catch(() => {}); prevAuto(l, draw); } else ui.go('#/lists'); });
   }
 
 

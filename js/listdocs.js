@@ -90,6 +90,40 @@
     await save(l);
   }
 
+  // (1.203) אקסל המקור: הקובץ שממנו נוצרה הרשימה נשמר אוטומטית במסמכים שלה (מזהה קבוע לכל רשימה, כדי ששני מכשירים לא יוסיפו אותו פעמיים)
+  const SRC_ID = l => 'src-' + l.id;
+  const srcDoc = l => (l.docs || []).find(d => d.source);
+  const xlType = n => /\.csv$/i.test(n) ? 'text/csv' : /\.xls$/i.test(n) ? 'application/vnd.ms-excel' : /\.xlsm$/i.test(n) ? 'application/vnd.ms-excel.sheet.macroEnabled.12' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+  // f: הקובץ שהועלה. לא שומר את הרשימה (מי שקורא שומר)
+  async function addSource(l, f) {
+    l.docs = (l.docs || []).filter(d => d.id !== SRC_ID(l));
+    const type = f.type || xlType(f.name || '');
+    const d = { id: SRC_ID(l), name: f.name || (l.file || 'רשימה.xlsx'), type, size: f.size, added: Date.now(), u: Date.now(), source: true };
+    const b = f.slice(0, f.size, type);
+    await DB.setKV(KEY(d.id), b);
+    blobs.set(d.id, b);
+    l.docs.unshift(d);
+    return d;
+  }
+  // רשימות שנוצרו לפני 1.203 (הקובץ המקורי לא נשמר באפליקציה): בונים אקסל מהרשימה עצמה, שורה לכל מוסד, עם העמודות של הרשימה.
+  // רץ אחרי סנכרון הרשימות ורק עם חיבור לדרייב, כדי שמכשיר אחר שכבר בנה אותו לא יבנה שוב. מסמך מקור שנמחק ביד לא חוזר.
+  async function backfillSource(l, save) {
+    if (!l || !l.file || l.temp || l.deleted || srcDoc(l) || !root.Reports) return false;
+    if (navigator.onLine === false || !(await OD.connected().catch(() => false))) return false;
+    const rs = (l.rows || []).filter(r => !r.deleted);
+    const cols = l.cols || [];
+    if (!cols.length || !rs.length) return false;
+    const rows = [cols.map(c => c.name), ...rs.map(r => cols.map(c => { const v = (r.cells || {})[c.id]; const t = v == null ? '' : String(v); return /^[1-9]\d{0,8}$/.test(t) ? +t : t; }))];
+    const blob = await Reports.xlsx(rows, { sheet: 'רשימה', widths: cols.map(() => 20) });
+    const name = String(l.file).replace(/\.(xlsm|xls|csv|xltx|xltm)$/i, '').replace(/\.xlsx$/i, '') + '.xlsx';
+    if (srcDoc(l)) return false;
+    await addSource(l, new File([blob], name, { type: xlType(name) }));
+    srcDoc(l).built = true;
+    await save(l);
+    syncDocs(l, save).catch(() => {});
+    return true;
+  }
+
   // מוסיף לרשימה עותק של מסמכים מרשימות אחרות (1.165.0). הקובץ מועתק במכשיר ומגובה לתיקיית הרשימה הזו בדרייב
   async function copyDocs(l, picks, save) {
     l.docs = l.docs || [];
@@ -493,7 +527,7 @@
           h('button', { class: 'wl-doc-open', title: 'פתח', onclick: ev => { ev.currentTarget.disabled = true; open(d).finally(() => { ev.currentTarget && (ev.currentTarget.disabled = false); }); } },
             h('span', { class: 'wl-doc-ic', 'aria-hidden': 'true' }, ICON[k]),
             h('span', { class: 'wl-doc-name', dir: 'auto' }, d.name),
-            h('span', { class: 'muted small' }, sizeText(d.size || 0) + (d.from ? ' · מהרשימה ' + d.from : '') + (pending ? ' · ממתין לגיבוי בדרייב' : ''))),
+            h('span', { class: 'muted small' }, sizeText(d.size || 0) + (d.source ? (d.built ? ' · אקסל הרשימה (נבנה מהשורות ברשימה)' : ' · האקסל שממנו נוצרה הרשימה') : '') + (d.from ? ' · מהרשימה ' + d.from : '') + (pending ? ' · ממתין לגיבוי בדרייב' : ''))),
           h('button', { class: 'icon-btn', title: 'שנה שם', 'aria-label': 'שנה שם: ' + d.name, onclick: async () => {
             const e = extOf(d.name);
             const n = prompt('שם המסמך', e ? d.name.slice(0, -(e.length + 1)) : d.name);
@@ -527,5 +561,5 @@
     return { el: box, redraw: draw, add };
   }
 
-  root.ListDocs = { section, merge, open, syncDocs, popup, count, showPdf, _t: { kindOf, merge, copyDocs, sameDoc } };
+  root.ListDocs = { section, merge, open, syncDocs, popup, count, showPdf, addSource, backfillSource, _t: { kindOf, merge, copyDocs, sameDoc, SRC_ID } };
 })(window);
