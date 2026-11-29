@@ -587,7 +587,7 @@
     for (const L of await live()) if (hoodOn(L)) { await ensureHood(L).catch(() => {}); await hoodToSurveys(L, local).catch(() => {}); }
     await kabatToSurveys(local).catch(e => console.warn('kabat', e));
   }
-  setTimeout(() => { sync(false).catch(() => {}).then(() => mirrorGeoAll().catch(e => console.warn('mirror', e))).then(autoHoods).catch(() => {}); }, 6000);
+  setTimeout(() => { sync(false).catch(() => {}).then(() => splitAll().catch(e => console.warn('split', e))).then(() => mirrorGeoAll().catch(e => console.warn('mirror', e))).then(autoHoods).catch(() => {}); }, 6000);
 
   // ---------- תיקייה לפי קב"ט (1.163, ori) ----------
   // ירושלים כללי: סקרי עצים / ירושלים / <קב"ט ראשון> / <שכונה>. שורה בלי קב"ט ודאי: "ללא שיוך" / <שכונה>.
@@ -794,6 +794,116 @@
     return out;
   }
   const oneCol = (L, key) => { const cs = colsOf((L.map || {})[key]); return cs.length === 1 ? cs[0] : null; };
+
+  // ---------- כמה סמלי מוסד בתא אחד (1.195, ori): שורה לכל סמל ----------
+  // "629477 406512" / "629477, 406512" / "629477 ו-406512": כל סמל בשורה משלו, עם אותו שם, כתובת ושאר התאים.
+  // השורה המקורית נשארת עם הסמל הראשון (אותו id: הסקר, הסדר במסלול, המיקום והסימון נשארים), והחדשות מקבלות עותק של כל אלה.
+  // id קבוע לשורה החדשה (id המקורי + ~1, ~2…) כדי שפיצול בשני מכשירים לפני הסנכרון לא יוצר כפילויות
+  function splitCodes(v) {
+    const t = clean(v);
+    if (!t || !/^[\d\s,;/\\|+&.\-–ו]+$/.test(t)) return null;
+    const parts = t.match(/\d+/g) || [];
+    if (parts.length < 2 || parts.some(x => x.length < 3)) return null;
+    const out = parts.filter((x, i) => parts.indexOf(x) === i);
+    return out.length > 1 ? out : null;
+  }
+  // מחזיר את השורות המקוריות שפוצלו ({ r, codes, added })
+  function splitMulti(l) {
+    if (!l || l.deleted || l.type === 'construction') return [];
+    const col = oneCol(l, 'code');
+    if (!col) return [];
+    const out = [], now = Date.now(), ids = new Set(l.rows.map(r => r.id));
+    for (let i = 0; i < l.rows.length; i++) {
+      const r = l.rows[i];
+      if (r.deleted) continue;
+      const codes = splitCodes(r.cells[col]);
+      if (!codes) continue;
+      const base = JSON.parse(JSON.stringify(r)), added = [];
+      r.cells[col] = codes[0];
+      r.split = { codes, at: now }; r.u = now;
+      let k = 1;
+      // שורה שכבר פוצלה ממנה (למשל מכשיר אחר החזיר את התא המקורי): לא נוצרת שוב
+      const have = new Set(l.rows.filter(x => !x.deleted && x.split && x.split.from === r.id).map(x => clean(x.cells[col])));
+      for (const c of codes.slice(1)) {
+        if (have.has(c)) continue;
+        while (ids.has(r.id + '~' + k)) k++;
+        const n = JSON.parse(JSON.stringify(base));
+        n.id = r.id + '~' + k; ids.add(n.id);
+        n.cells[col] = c; n.split = { from: r.id, codes, at: now }; n.u = now;
+        added.push(n);
+      }
+      l.rows.splice(i + 1, 0, ...added);
+      i += added.length;
+      if (Array.isArray(l.route)) { const p = l.route.indexOf(r.id); if (p >= 0) l.route.splice(p + 1, 0, ...added.map(n => n.id)); }
+      out.push({ r, codes, added });
+    }
+    return out;
+  }
+  // בהפעלה (אחרי סנכרון הרשימות): פיצול בכל הרשימות הקיימות, ונשמר רק מה שהשתנה
+  async function splitAll() {
+    let n = 0;
+    for (const l of await live()) { const res = splitMulti(l); if (res.length) { n += res.length; await save(l); } }
+    if (n && /^#\/lists\/?$/.test(location.hash)) renderLists(false).catch(() => {});
+    if (n) U().toast(`✂ ${n} שורות עם כמה סמלי מוסד פוצלו לשורה לכל סמל. פירוט במסך "עבודה לפי רשימה"`, 6000);
+    return n;
+  }
+  // סטטוס לשורה (כמו בטבלת הרשימה): סימון ידני, ואז הסקר המשויך (בטאבלט או באינדקס בענן)
+  function rowStatus(r, local, idx) {
+    if (r.flag === 'gone') return { k: 'gone', t: '⛔ לא קיים' };
+    if (r.flag === 'check') return { k: 'check', t: '🟡 לבדיקה' };
+    if (!r.sid) return { k: 'todo', t: 'טרם בוצע' };
+    const a = local.get(r.sid), c = idx.get(r.sid), s = a || c;
+    if (!s || s.deleted) return { k: 'todo', t: 'טרם בוצע (הסקר נמחק)' };
+    if ((a && a.finished) || (c && c.finished)) return { k: 'done', t: '✓ בוצע' };
+    if (a && a.finishPending) return { k: 'done', t: '✓ בוצע (ממתין להעלאה)' };
+    return { k: 'open', t: 'בעבודה' };
+  }
+  // כל השורות שפוצלו, מקובצות לפי השורה המקורית
+  function splitGroups(lists) {
+    const out = [];
+    for (const L of lists) {
+      if (L.deleted) continue;
+      const by = new Map();
+      for (const r of L.rows) {
+        if (r.deleted || !r.split) continue;
+        const k = r.split.from || r.id;
+        if (!by.has(k)) by.set(k, []);
+        by.get(k)[r.split.from ? 'push' : 'unshift'](r);
+      }
+      for (const [k, rs] of by) out.push({ L, key: L.id + ':' + k, rows: rs, codes: (rs[0].split || {}).codes || [], at: (rs[0].split || {}).at || 0 });
+    }
+    return out.sort((a, b) => b.at - a.at);
+  }
+  const SPLIT_SEEN = 'wlSplitSeen';
+  async function splitReport(only) {
+    const ui = U(), { h } = ui;
+    const lists = only ? [only] : await live();
+    const groups = splitGroups(lists);
+    const local = new Map((await DB.allSurveys()).map(s => [s.id, s]));
+    let idx = new Map();
+    try { if (navigator.onLine !== false && await OD.connected()) idx = new Map((await Sync.cloudIndex()).map(e => [e.id, e])); } catch (_) {}
+    const close = () => ov.remove();
+    const box = h('div', { class: 'stack', style: 'max-height:60vh;overflow:auto' });
+    for (const g of groups) {
+      const v = valuesOf(g.L, g.rows[0]), sts = g.rows.map(r => rowStatus(r, local, idx));
+      const sids = new Set(g.rows.map(r => r.sid).filter(Boolean));
+      const col = oneCol(g.L, 'code');
+      box.append(h('div', { class: 'card stack', style: 'gap:4px' },
+        h('b', {}, [v.siteName, v.street, v.city].filter(Boolean).join(', ') || 'שורה'),
+        only ? null : h('div', { class: 'muted small' }, 'רשימה: ' + (g.L.name || 'רשימה')),
+        h('div', { class: 'small' }, `היה בתא אחד: ${g.codes.join(', ')} → ${g.rows.length} שורות` + (g.at ? ` (פוצל ${new Date(g.at).toLocaleDateString('he-IL')})` : '')),
+        ...g.rows.map((r, i) => h('div', { class: 'small', style: 'font-weight:' + (sts[i].k === 'done' ? '700;color:var(--accent)' : '400') }, `סמל ${col ? clean(r.cells[col]) : g.codes[i] || ''}: ${sts[i].t}`)),
+        sids.size === 1 && g.rows.every(r => r.sid) ? h('div', { class: 'muted small' }, 'כל השורות מחוברות לאותו סקר שכבר נפתח (סקר אחד לכל הסמלים, כמו שהיה). אם צריך סקר נפרד לסמל מסוים: "📁 שיוך" בשורה שלו.') : null,
+        only ? null : h('button', { class: 'btn', style: 'align-self:flex-start', onclick: () => { close(); ui.go('#/lists/' + encodeURIComponent(g.L.id)); } }, 'פתח את הרשימה')));
+    }
+    const ov = h('div', { class: 'modal', onclick: e => { if (e.target === ov) close(); } },
+      h('div', { class: 'card stack', style: 'max-width:620px;width:96%' },
+        h('h2', { style: 'margin:0;font-size:20px' }, '✂ שורות עם כמה סמלי מוסד'),
+        h('div', { class: 'muted small' }, groups.length ? 'שורות שהיו בהן כמה סמלי מוסד בתא אחד פוצלו לשורה לכל סמל, עם אותו שם, כתובת ושאר הפרטים. השורות החדשות קיבלו את הסקר המשויך, המיקום במפה, הסימון והמקום במסלול של השורה המקורית.' : 'אין ברשימות שורות עם כמה סמלי מוסד בתא אחד.'),
+        box, h('button', { class: 'btn', onclick: close }, 'סגור')));
+    document.body.append(ov);
+    try { const seen = new Set((await DB.getKV(SPLIT_SEEN, [])) || []); groups.forEach(g => seen.add(g.key)); await DB.setKV(SPLIT_SEEN, [...seen]); } catch (_) {}
+  }
   // מיקום ידני של r לכל השורות של אותו מוסד ברשימות האחרות. מחזיר את השורות שעודכנו ({ L, r })
   async function mirrorGeo(l, r) {
     if (!r.geo || !r.geo.manual) return [];
@@ -1378,6 +1488,15 @@
       syncThen(again);
       return;
     }
+    // (1.195) שורות שפוצלו (כמה סמלי מוסד בתא אחד): הודעה עד שפותחים את הפירוט, ואחר כך כפתור קטן
+    const splitBox = h('div', {});
+    (async () => {
+      const gs = splitGroups(lists); if (!gs.length) return;
+      const seen = new Set((await DB.getKV(SPLIT_SEEN, []).catch(() => [])) || []), fresh = gs.filter(g => !seen.has(g.key)).length;
+      splitBox.replaceChildren(fresh
+        ? h('div', { class: 'card stack', style: 'background:#fff2cc;color:#5a4300' }, h('div', { class: 'small' }, `✂ ${fresh} שורות שהיו בהן כמה סמלי מוסד בתא אחד פוצלו לשורה לכל סמל.`), h('button', { class: 'btn', style: 'align-self:flex-start', onclick: async () => { await splitReport(); again(); } }, 'הצג אילו, ואם בוצעו'))
+        : h('button', { class: 'link-btn small', onclick: () => splitReport() }, `✂ שורות שפוצלו לפי סמל מוסד (${gs.length})`));
+    })().catch(() => {});
     ui.app().replaceChildren(ui.bar('עבודה לפי רשימה', '#/'),
       h('main', { class: 'stack', style: 'max-width:820px;margin:0 auto' },
         h('div', { class: 'card stack' },
@@ -1385,6 +1504,7 @@
           h('button', { class: 'btn primary big', onclick: () => pick.click() }, '📥 ייבוא רשימה מאקסל'), pick,
           h('button', { class: 'btn big', title: 'רשימה ריקה בלי קובץ, לעבודות שונות באותו יום. יש לה טבלה, מפה ומסלול כמו לכל רשימה', onclick: () => newTempList() }, '➕ רשימה זמנית (בלי קובץ)'),
           h('div', { class: 'muted small', style: 'text-align:center' }, 'במחשב אפשר גם לגרור את קובץ האקסל לכאן')),
+        splitBox,
         lists.length ? sq : h('div', { class: 'empty' }, ui.icon('list'), 'עוד אין רשימות. ייבא קובץ אקסל של רשימת מוסדות.'),
         found,
         h('div', { class: 'stack' }, normal),
@@ -1445,6 +1565,8 @@
           ui.toast(`כישור "${sk.name}": ${Skills.LEVEL[res.level]}` + (res.level === 'ok' ? '' : ' (פרטים במסך הרשימה)'), 5000);
         }
       }
+      // (1.195) כמה סמלי מוסד בתא אחד: שורה לכל סמל
+      { const sp = splitMulti(l); if (sp.length) ui.toast(`✂ ${sp.length} שורות עם כמה סמלי מוסד פוצלו לשורה לכל סמל (${sp.reduce((a, x) => a + x.codes.length, 0)} שורות)`, 5000); }
       await save(l);
       ui.go('#/lists/' + encodeURIComponent(l.id) + '/setup');
     } catch (e) { ui.toast('הייבוא נכשל: ' + e.message, 5000); }
@@ -1561,6 +1683,8 @@
 
   async function renderList(l) {
     const ui = U(), { h } = ui;
+    // (1.195) כמה סמלי מוסד בתא אחד (גם אחרי עריכת תא, שיוך עמודה או הוספת מוסד): שורה לכל סמל
+    { const sp = splitMulti(l); if (sp.length) { await save(l); ui.toast(`✂ ${sp.length} שורות עם כמה סמלי מוסד פוצלו לשורה לכל סמל`, 4000); } }
     const local = new Map((await DB.allSurveys()).map(s => [s.id, s]));
     // (1.155) עמודת שכונה (גם מהרשימות האחרות), והשכונה לסקרים שכבר נפתחו מהרשימה
     await ensureHood(l).catch(() => {});
@@ -1835,6 +1959,7 @@
         missing.length ? h('div', { class: 'card small', style: 'background:#fff2cc;color:#5a4300' }, `⚠ עוד לא נבחרה עמודה ל: ${missing.join(', ')}. לחץ על החץ ▾ בכותרת של העמודה ובחר "העמודה הזו היא", או ב"שיוך עמודות".`) : null,
         dayBox, chipsBox,
         h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap;align-items:center' }, q, qInfo, widthBox),
+        l.rows.some(r => !r.deleted && r.split) ? h('button', { class: 'link-btn small', style: 'align-self:flex-start', onclick: () => splitReport(l) }, `✂ ${splitGroups([l]).length} שורות עם כמה סמלי מוסד פוצלו לשורה לכל סמל (פירוט וסטטוס)`) : null,
         counts, table));
     draw();
     prevAuto(l, draw);
@@ -3545,5 +3670,5 @@
       return null;
     },
     flagRow: async (lid, rid, after) => { const L = await byId(lid), r = L && L.rows.find(x => x.id === rid && !x.deleted); if (!r) { U().toast('השורה לא נמצאה ברשימה', 3000); return; } flagDialog(L, r, after); },
-    _t: { mirrorGeo, mirrorCell, mirrorGeoAll, peersOf, kabatFirst, kabatKey, kabatOn, kabatOfRow, kabatSpell, kabatToSurveys, colPlan, ensureHood, hoodIndex, hoodLookup, hoodMatch, addrKey, codeKeys, setFlag, searchAll, geoStreet, streetWords, bestOrder, norm, streetKey, scoreOf, guessHeader, buildFromRaw, valuesOf, mergeList, parseCsv } };
+    _t: { splitCodes, splitMulti, splitGroups, rowStatus, mirrorGeo, mirrorCell, mirrorGeoAll, peersOf, kabatFirst, kabatKey, kabatOn, kabatOfRow, kabatSpell, kabatToSurveys, colPlan, ensureHood, hoodIndex, hoodLookup, hoodMatch, addrKey, codeKeys, setFlag, searchAll, geoStreet, streetWords, bestOrder, norm, streetKey, scoreOf, guessHeader, buildFromRaw, valuesOf, mergeList, parseCsv } };
 })(window);
