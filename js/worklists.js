@@ -807,7 +807,8 @@
     const out = [{ L: l, r }], keys = new Set(codeKeys(l, r));
     for (const L of await live()) for (const x of L.rows) {
       if (x.deleted || x === r) continue;
-      if ((r.sid && x.sid === r.sid) || codeSame(L, x, l, r, keys)) out.push({ L, r: x });
+      // (1.195, ori) באותה רשימה שתי שורות עם אותו סמל הן שני מוסדות (למשל תיכון וחטיבה באותו מבנה): סימון רק לשורה עצמה
+      if ((r.sid && x.sid === r.sid) || (L.id !== l.id && codeSame(L, x, l, r, keys))) out.push({ L, r: x });
     }
     return out;
   }
@@ -874,6 +875,20 @@
   // כך שאם החזרת אותה לרגיל היא לא תסומן שוב. שורה שכבר נפתח לה סקר לא מסומנת
   const CLOSED_RE = /^גנ?\S*(\s+\S+){0,3}\s+סגור$/;
   const isClosedRow = r => Object.values(r.cells || {}).some(v => { const t = clean(v); return t.length <= 30 && CLOSED_RE.test(t); });
+  // (1.195, ori) בתא הסמל כתוב "אותו סמל מוסד" / כנ"ל: הסמל מהשורה שמעליה (למשל יסודי השלום א-ד וה-ו, האייל 72 והאייל 2)
+  const SAME_RE = /^(אותו\s*(ה?סמל|מוסד)|כנ["״']?ל|כמו\s*(למעלה|מעל))/;
+  function sameCodeFill(l) {
+    if (!l || l.deleted || l.type === 'construction') return 0;
+    const col = oneCol(l, 'code'); if (!col) return 0;
+    let n = 0, prev = null;
+    for (const r of l.rows) {
+      if (r.deleted) continue;
+      const t = clean(r.cells[col]);
+      if (SAME_RE.test(t) && prev && /\d{3,}/.test(clean(prev.cells[col]))) { r.cells[col] = clean(prev.cells[col]); r.u = Date.now(); n++; }
+      prev = r;
+    }
+    return n;
+  }
   function closedMark(l) {
     if (!l || l.deleted || l.type === 'construction') return 0;
     let n = 0;
@@ -890,7 +905,7 @@
   async function splitAll() {
     let n = 0;
     let closed = 0;
-    for (const l of await live()) { const res = splitMulti(l), c = closedMark(l); closed += c; if (res.length || c) { n += res.length; await save(l); } }
+    for (const l of await live()) { const f = sameCodeFill(l), res = splitMulti(l), c = closedMark(l); if (f) await save(l); closed += c; if (res.length || c) { n += res.length; await save(l); } }
     const msg = [n ? `✂ ${n} שורות עם כמה סמלי מוסד פוצלו לשורה לכל סמל` : '', closed ? `⛔ ${closed} שורות של "גן סגור" ירדו מהרשימה, מהמפה ומהמסלול (בצ'יפ "לא קיים")` : ''].filter(Boolean).join('. ');
     if (msg) U().toast(msg, 7000);
     if (msg && /^#\/lists/.test(location.hash) && !/\/(route|setup)$/.test(location.hash)) render(location.hash).catch(() => {});
@@ -1616,7 +1631,7 @@
         }
       }
       // (1.195) כמה סמלי מוסד בתא אחד: שורה לכל סמל
-      closedMark(l);
+      sameCodeFill(l); closedMark(l);
       { const sp = splitMulti(l); if (sp.length) ui.toast(`✂ ${sp.length} שורות עם כמה סמלי מוסד פוצלו לשורה לכל סמל (${sp.reduce((a, x) => a + x.codes.length, 0)} שורות)`, 5000); }
       await save(l);
       ui.go('#/lists/' + encodeURIComponent(l.id) + '/setup');
@@ -1735,6 +1750,7 @@
   async function renderList(l) {
     const ui = U(), { h } = ui;
     // (1.195) כמה סמלי מוסד בתא אחד (גם אחרי עריכת תא, שיוך עמודה או הוספת מוסד): שורה לכל סמל
+    if (sameCodeFill(l)) await save(l);
     { const c = closedMark(l); if (c) { await save(l); ui.toast(`⛔ ${c} שורות של "גן סגור" ירדו מהרשימה ומהמסלול (בצ'יפ "לא קיים")`, 4000); } }
     { const sp = splitMulti(l); if (sp.length) { await save(l); ui.toast(`✂ ${sp.length} שורות עם כמה סמלי מוסד פוצלו לשורה לכל סמל`, 4000); } }
     const local = new Map((await DB.allSurveys()).map(s => [s.id, s]));
@@ -3722,5 +3738,5 @@
       return null;
     },
     flagRow: async (lid, rid, after) => { const L = await byId(lid), r = L && L.rows.find(x => x.id === rid && !x.deleted); if (!r) { U().toast('השורה לא נמצאה ברשימה', 3000); return; } flagDialog(L, r, after); },
-    _t: { closedMark, isClosedRow, splitCodes, splitMulti, splitGroups, rowStatus, mirrorGeo, mirrorCell, mirrorGeoAll, peersOf, kabatFirst, kabatKey, kabatOn, kabatOfRow, kabatSpell, kabatToSurveys, colPlan, ensureHood, hoodIndex, hoodLookup, hoodMatch, addrKey, codeKeys, setFlag, searchAll, geoStreet, streetWords, bestOrder, norm, streetKey, scoreOf, guessHeader, buildFromRaw, valuesOf, mergeList, parseCsv } };
+    _t: { sameCodeFill, sameInst, closedMark, isClosedRow, splitCodes, splitMulti, splitGroups, rowStatus, mirrorGeo, mirrorCell, mirrorGeoAll, peersOf, kabatFirst, kabatKey, kabatOn, kabatOfRow, kabatSpell, kabatToSurveys, colPlan, ensureHood, hoodIndex, hoodLookup, hoodMatch, addrKey, codeKeys, setFlag, searchAll, geoStreet, streetWords, bestOrder, norm, streetKey, scoreOf, guessHeader, buildFromRaw, valuesOf, mergeList, parseCsv } };
 })(window);
