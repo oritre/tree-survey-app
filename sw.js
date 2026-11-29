@@ -1,5 +1,5 @@
 // עבודה בלי קליטה: שומר את קבצי האפליקציה במטמון
-const CACHE = 'tree-survey-v1.203.0';
+const CACHE = 'tree-survey-v1.203.1';
 const FILES = ['./', 'index.html', 'style.css', 'manifest.webmanifest', 'vendor/jszip.min.js', 'js/core.js', 'js/excel.js',
   'js/db.js', 'js/telegram.js', 'js/gis.js', 'js/geo.js', 'js/gdrive.js', 'js/sync.js', 'js/annotate.js', 'js/print.js', 'js/camera.js', 'js/voice.js', 'js/gemini.js', 'js/reports.js', 'js/importer.js', 'js/construction-data.js', 'js/construction.js', 'js/construction-pdf.js', 'js/dwgplan.js', 'js/planformats.js', 'js/planview.js', 'template/construction.xltm', 'template/yaala.xlsx', 'js/pdfvec.js', 'vendor/pdf-lib.min.js', 'vendor/fontkit.umd.min.js', 'js/quotes.js', 'js/quote-print.js', 'js/quotes-ui.js', 'template/quotes/construction.dotx', 'template/quotes/construction-tlv.dotx', 'template/quotes/stability.dotx', 'js/cadlink.js', 'js/listdocs.js', 'js/mapextras.js', 'js/skills.js', 'js/worklists.js', 'js/app.js', 'vendor/leaflet/leaflet.js', 'vendor/leaflet/leaflet.css', 'vendor/proj4.min.js', 'template/survey.xltm', 'template/layout.json', 'template/letterhead.png', 'template/footer.png', 'template/build-logo.png', 'template/build-footer.png', 'js/signature.js', 'fonts/arimo-hebrew-400.ttf', 'fonts/arimo-hebrew-700.ttf', 'fonts/arimo-latin-400.ttf', 'fonts/arimo-latin-700.ttf', 'fonts/arimo-hebrew-400-normal.woff2', 'fonts/arimo-hebrew-700-normal.woff2', 'fonts/arimo-latin-400-normal.woff2', 'fonts/arimo-latin-700-normal.woff2', 'icons/icon-192.png', 'icons/icon-512.png'];
 
@@ -34,11 +34,28 @@ self.addEventListener('fetch', e => {
     }))));
     return;
   }
-  e.respondWith(
-    // no-cache: לא להשתמש בעותק הישן שהדפדפן שומר 10 דקות, כדי שעדכון יגיע מיד
-    fetch(e.request, { cache: 'no-cache' }).then(res => {
-      if (res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); }
-      return res;
-    }).catch(() => caches.match(e.request, { ignoreSearch: true }).then(r => r || caches.match('index.html')))
-  );
+  e.respondWith(fromNetOrCache(e.request));
 });
+// קודם מהרשת (כדי לקבל עדכונים), ואם אין קליטה מהמטמון.
+// קליטה חלשה: הבקשה לרשת יכולה להיתקע דקות בלי להיכשל, והאפליקציה לא נפתחת. לכן אם אין תשובה תוך 2.5 שניות
+// (או שהמכשיר יודע שאין רשת) מגישים מיד מהמטמון, והתשובה מהרשת אם תגיע מאוחר יותר רק מעדכנת את המטמון
+const NET_WAIT = 2500;
+// אחרי בקשה אחת שנתקעה, ב-30 השניות הבאות שאר הקבצים מוגשים מיד מהמטמון (בלי לחכות 2.5 שניות לכל אחד)
+let slowUntil = 0;
+async function fromNetOrCache(req) {
+  const cached = () => caches.match(req, { ignoreSearch: true });
+  const save = res => { if (res && res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(req, copy)).catch(() => {}); } return res; };
+  // no-cache: לא להשתמש בעותק הישן שהדפדפן שומר 10 דקות, כדי שעדכון יגיע מיד
+  const net = fetch(req, { cache: 'no-cache' }).then(save);
+  net.catch(() => {});
+  const fallback = async () => (await cached()) || (req.mode === 'navigate' ? await caches.match('index.html') : undefined);
+  if ((self.navigator && self.navigator.onLine === false) || Date.now() < slowUntil) { const r = await fallback(); if (r) return r; }
+  const timer = new Promise(res => setTimeout(() => res('slow'), NET_WAIT));
+  const first = await Promise.race([net.then(r => r, () => 'fail'), timer]);
+  if (first !== 'slow' && first !== 'fail') return first;
+  slowUntil = Date.now() + 30000;
+  const r = await fallback();
+  if (r) return r;
+  if (first === 'slow') return net.catch(() => Response.error()); // אין עותק במטמון: ממשיכים לחכות לרשת
+  return Response.error();
+}
