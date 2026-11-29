@@ -869,12 +869,31 @@
     }
     return out;
   }
+  // (1.195, ori) "גן סגור" (בעמודת סוג המוסד וכו'): הגן עבר למקום אחר, והשורה לא רלוונטית. מסומנת "⛔ לא קיים" (רק השורה הזו,
+  // לא אותו סמל בשורות אחרות), יורדת מהמפה ומהמסלול ולא מוצגת ב"הכל" (רק בצ'יפ "לא קיים"). פעם אחת לשורה (r.closedSeen),
+  // כך שאם החזרת אותה לרגיל היא לא תסומן שוב. שורה שכבר נפתח לה סקר לא מסומנת
+  const CLOSED_RE = /^גנ?\S*(\s+\S+){0,3}\s+סגור$/;
+  const isClosedRow = r => Object.values(r.cells || {}).some(v => { const t = clean(v); return t.length <= 30 && CLOSED_RE.test(t); });
+  function closedMark(l) {
+    if (!l || l.deleted || l.type === 'construction') return 0;
+    let n = 0;
+    for (const r of l.rows) {
+      if (r.deleted || r.closedSeen || r.sid || r.flag || !isClosedRow(r)) continue;
+      r.closedSeen = true; r.closedAuto = true;
+      r.flag = 'gone'; r.flagNote = 'גן סגור'; r.flagAt = Date.now(); r.u = Date.now();
+      if (Array.isArray(l.route)) l.route = l.route.filter(id => id !== r.id);
+      n++;
+    }
+    return n;
+  }
   // בהפעלה (אחרי סנכרון הרשימות): פיצול בכל הרשימות הקיימות, ונשמר רק מה שהשתנה
   async function splitAll() {
     let n = 0;
-    for (const l of await live()) { const res = splitMulti(l); if (res.length) { n += res.length; await save(l); } }
-    if (n && /^#\/lists\/?$/.test(location.hash)) renderLists(false).catch(() => {});
-    if (n) U().toast(`✂ ${n} שורות עם כמה סמלי מוסד פוצלו לשורה לכל סמל. פירוט במסך "עבודה לפי רשימה"`, 6000);
+    let closed = 0;
+    for (const l of await live()) { const res = splitMulti(l), c = closedMark(l); closed += c; if (res.length || c) { n += res.length; await save(l); } }
+    const msg = [n ? `✂ ${n} שורות עם כמה סמלי מוסד פוצלו לשורה לכל סמל` : '', closed ? `⛔ ${closed} שורות של "גן סגור" ירדו מהרשימה, מהמפה ומהמסלול (בצ'יפ "לא קיים")` : ''].filter(Boolean).join('. ');
+    if (msg) U().toast(msg, 7000);
+    if (msg && /^#\/lists/.test(location.hash) && !/\/(route|setup)$/.test(location.hash)) render(location.hash).catch(() => {});
     return n;
   }
   // סטטוס לשורה (כמו בטבלת הרשימה): סימון ידני, ואז הסקר המשויך (בטאבלט או באינדקס בענן)
@@ -1597,6 +1616,7 @@
         }
       }
       // (1.195) כמה סמלי מוסד בתא אחד: שורה לכל סמל
+      closedMark(l);
       { const sp = splitMulti(l); if (sp.length) ui.toast(`✂ ${sp.length} שורות עם כמה סמלי מוסד פוצלו לשורה לכל סמל (${sp.reduce((a, x) => a + x.codes.length, 0)} שורות)`, 5000); }
       await save(l);
       ui.go('#/lists/' + encodeURIComponent(l.id) + '/setup');
@@ -1715,6 +1735,7 @@
   async function renderList(l) {
     const ui = U(), { h } = ui;
     // (1.195) כמה סמלי מוסד בתא אחד (גם אחרי עריכת תא, שיוך עמודה או הוספת מוסד): שורה לכל סמל
+    { const c = closedMark(l); if (c) { await save(l); ui.toast(`⛔ ${c} שורות של "גן סגור" ירדו מהרשימה ומהמסלול (בצ'יפ "לא קיים")`, 4000); } }
     { const sp = splitMulti(l); if (sp.length) { await save(l); ui.toast(`✂ ${sp.length} שורות עם כמה סמלי מוסד פוצלו לשורה לכל סמל`, 4000); } }
     const local = new Map((await DB.allSurveys()).map(s => [s.id, s]));
     // (1.155) עמודת שכונה (גם מהרשימות האחרות), והשכונה לסקרים שכבר נפתחו מהרשימה
@@ -1851,13 +1872,13 @@
     const saveSoon = ui.debounce(() => save(l), 600);
     const draw = () => {
       const rs = l.rows.filter(r => !r.deleted);
-      const n = { all: rs.length, todo: 0, open: 0, done: 0, check: 0, gone: 0 };
+      const n = { all: rs.filter(r => !(r.closedAuto && r.flag === 'gone')).length, todo: 0, open: 0, done: 0, check: 0, gone: 0 };
       for (const r of rs) n[stateOf(r).k]++;
       chipsBox.replaceChildren(...[['all', 'הכל'], ['todo', 'טרם נפתחו'], ['open', 'בעבודה'], ['done', 'הסתיימו'], ['check', '🟡 לבדיקה'], ['gone', '⛔ לא קיים']].filter(([k]) => !['check', 'gone'].includes(k) || n[k] || filter === k).map(([k, t]) =>
         h('button', { class: 'chip' + (filter === k ? ' on' : ''), onclick: () => { filter = k; draw(); } }, `${t} (${n[k]})`)));
       const words = norm(q.value).split(' ').filter(Boolean);
       const hay = r => norm([...Object.values(r.cells), stateOf(r).t, valOf(r, '_route')].join(' '));
-      const shown = rs.filter(r => (filter === 'all' || stateOf(r).k === filter) && (!words.length || ((t) => words.every(w => t.includes(w)))(hay(r)))
+      const shown = rs.filter(r => (filter === 'all' ? !(r.closedAuto && r.flag === 'gone') : stateOf(r).k === filter) && (!words.length || ((t) => words.every(w => t.includes(w)))(hay(r)))
         && Object.entries(view.filt).every(([cid, set]) => (cid !== '_st' && !l.cols.some(c => c.id === cid)) || set.has(valOf(r, cid))));
       if (view.sort && (view.sort.col === '_st' || view.sort.col === '_route' || l.cols.some(c => c.id === view.sort.col))) {
         const { col, dir } = view.sort;
@@ -3701,5 +3722,5 @@
       return null;
     },
     flagRow: async (lid, rid, after) => { const L = await byId(lid), r = L && L.rows.find(x => x.id === rid && !x.deleted); if (!r) { U().toast('השורה לא נמצאה ברשימה', 3000); return; } flagDialog(L, r, after); },
-    _t: { splitCodes, splitMulti, splitGroups, rowStatus, mirrorGeo, mirrorCell, mirrorGeoAll, peersOf, kabatFirst, kabatKey, kabatOn, kabatOfRow, kabatSpell, kabatToSurveys, colPlan, ensureHood, hoodIndex, hoodLookup, hoodMatch, addrKey, codeKeys, setFlag, searchAll, geoStreet, streetWords, bestOrder, norm, streetKey, scoreOf, guessHeader, buildFromRaw, valuesOf, mergeList, parseCsv } };
+    _t: { closedMark, isClosedRow, splitCodes, splitMulti, splitGroups, rowStatus, mirrorGeo, mirrorCell, mirrorGeoAll, peersOf, kabatFirst, kabatKey, kabatOn, kabatOfRow, kabatSpell, kabatToSurveys, colPlan, ensureHood, hoodIndex, hoodLookup, hoodMatch, addrKey, codeKeys, setFlag, searchAll, geoStreet, streetWords, bestOrder, norm, streetKey, scoreOf, guessHeader, buildFromRaw, valuesOf, mergeList, parseCsv } };
 })(window);
