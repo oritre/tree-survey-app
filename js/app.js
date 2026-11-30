@@ -1,7 +1,7 @@
 // אפליקציית סקר בטיחות עצים לטאבלט
 (function () {
   'use strict';
-  const APP_VERSION = '1.214.0';
+  const APP_VERSION = '1.215.0';
   const REF_SUFFIX = 'כולל לא להתייחסות';
   // כמה עצים נכנסים לקובץ: סקר יציבות לפי התבנית (72), סקר לבנייה מוסיף עמודים לפי הצורך
   const maxTrees = s => Construction.isConstruction(s) ? Construction.MAX_TREES : Core.MAX_TREES;
@@ -4303,7 +4303,14 @@
   // מתוך רשימת עבודה: הסקרים שנבחרו, אחד אחרי השני, בקובץ PDF אחד. גם סקר שלא נעשה לו "סיום סקר".
   // לכל סקר: ה-PDF השמור אם הסקר לא השתנה, אחרת מגוגל דרייב, אחרת מופק מחדש (כמו בשליחה). סקר לבנייה: ה-PDF המלא
   // ה-PDF של סקר אחד לשליחה / לאיחוד: סקר לבנייה = ה-PDF המלא
-  function surveyPdf(s, say) { return Construction.isConstruction(s) ? buildFullPdf(s, say) : pdfForSend(s, say); }
+  // (1.215) PDF ישן (מהטאבלט / מהדרייב) עם תמונות גדולות מוקטן לפני השליחה
+  async function surveyPdf(s, say) {
+    const pdf = await (Construction.isConstruction(s) ? buildFullPdf(s, say) : pdfForSend(s, say));
+    if (!pdf || !pdf.blob) return pdf;
+    (say || (() => {}))('מקטין את הקובץ…');
+    const blob = await PdfVec.compactBlob(pdf.blob);
+    return blob === pdf.blob ? pdf : Object.assign({}, pdf, { blob });
+  }
   async function combinedPdf(surveys, name, say) {
     say = say || (() => {});
     await PdfVec.loadLibs();
@@ -4327,6 +4334,8 @@
     }
     if (!used.length) return { failed };
     say('מאחד לקובץ אחד…');
+    // פס התחתית, הלוגו ורקע העמוד של כל סקר נשמרים פעם אחת בקובץ המאוחד
+    await PdfVec.compact(out);
     const bytes = await out.save();
     return { blob: new Blob([bytes], { type: 'application/pdf' }), name: safeName(name || 'סקרי עצים') + '.pdf', pages: out.getPageCount(), html: allHtml ? html : null, surveys: used, failed };
   }
