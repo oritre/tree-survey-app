@@ -1,7 +1,7 @@
 // אפליקציית סקר בטיחות עצים לטאבלט
 (function () {
   'use strict';
-  const APP_VERSION = '1.208.0';
+  const APP_VERSION = '1.209.0';
   // מצב דיבור מוסתר לבקשת ori (2026-11-03): הכפתור וכרטיס ההגדרות לא מוצגים. הקוד נשאר, true מחזיר אותם
   const VOICE_UI = false;
   const REF_SUFFIX = 'כולל לא להתייחסות';
@@ -2429,11 +2429,23 @@
     t.notes = src.notes || '';
     t.urgency = src.urgency || '';
     if (src.urgencyAuto) t.urgencyAuto = true; else delete t.urgencyAuto;
-    if (Core.isOk(t)) t.num = ''; // עץ תקין בלי מספר, כמו המקור
-    cur.trees.push(t);
+    // (1.209, ori) כמו "עץ חדש" (1.200): השכפול נכנס מיד אחרי העץ המקורי, והעצים שאחריו עולים במספר אחד.
+    // בסקר חוזר לא מזיזים מספרים (1.204), אז השכפול מקבל את המספר הבא כמו קודם
+    const inPlace = !keepNums() && cur.trees.includes(src);
+    let shifted = [];
+    if (Core.isOk(t)) { // עץ תקין בלי מספר, כמו המקור. נכנס מיד אחריו בלי לשנות מספרים
+      t.num = '';
+      if (inPlace) {
+        const sorted = Core.sortTrees(cur.trees), at = sorted.indexOf(src);
+        cur.trees.splice(cur.trees.indexOf(src) + 1, 0, t);
+        if (Core.manualOrder(cur.trees)) { sorted.splice(at + 1, 0, t); sorted.forEach((u, i) => { u.pos = i; }); }
+      } else cur.trees.push(t);
+    } else if (inPlace) shifted = insertAfter(src, t);
+    else cur.trees.push(t);
+    for (const u of shifted) refreshRow(u);
     selectTree(t.id);
     await saveNow();
-    toast(t.num ? `שוכפל לעץ ${t.num}` : 'העץ שוכפל');
+    toast(t.num ? `שוכפל לעץ ${t.num}` + (shifted.length ? `. מספרי ${shifted.length} העצים שאחריו עלו באחד` : '') : 'העץ שוכפל', shifted.length ? 3000 : undefined);
   }
 
   // מין העץ בסקר בטיחות: כל המינים מרשימת סקר הבנייה, רק המילה הראשונה ובלי כפילויות
