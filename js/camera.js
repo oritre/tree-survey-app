@@ -321,5 +321,5 @@
     });
   }
 
-  root.Camera = { open, start, grab };
+  root.Camera = { open };
 })(self);

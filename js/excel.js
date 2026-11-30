@@ -23,7 +23,6 @@
     [116, 118, 119, 120, 121], [140, 142, 143, 144, 145]].map(([label, num, path, copy, img]) => ({ label, num, path, copy, img }));
   const COL_K = 10; // אינדקס 0 של עמודה K
   const COL_PX = 164; // רוחב 22.75 תווים
-  const EMU_PX = 9525, EMU_PT = 12700;
 
   // איפה כל משבצת יושבת בגיליון: [בלוק, קבוצת עמודות (0=K:N, 1=O:R, 2=S:V), משבצת ראשונה]
   // מחקה את נוסחאות התוויות בשורות 10/32/62/85/116/140.
@@ -185,60 +184,6 @@
   function dateSerial(iso) {
     const [y, m, d] = iso.split('-').map(Number);
     return Math.round((Date.UTC(y, m - 1, d) - Date.UTC(1899, 11, 30)) / 86400000);
-  }
-
-  // מיקום תמונה בתוך משבצת, שומר על יחס גובה-רוחב וממרכז
-  function anchorFor(cell, w, h) {
-    const row0 = IMG_ROW0[cell.block];
-    const heights = BLOCK_HEIGHTS[row0];
-    const boxW = COL_PX * EMU_PX, boxH = heights.reduce((a, b) => a + b, 0) * EMU_PT;
-    const pad = 3 * EMU_PX;
-    const scale = Math.min((boxW - 2 * pad) / w, (boxH - 2 * pad) / h);
-    const cx = Math.round(w * scale), cy = Math.round(h * scale);
-    const offX = Math.round((boxW - cx) / 2), offY = Math.round((boxH - cy) / 2);
-    const locate = (y) => {
-      let acc = 0;
-      for (let i = 0; i < heights.length; i++) {
-        const hh = heights[i] * EMU_PT;
-        if (y < acc + hh || i === heights.length - 1) return { row: row0 - 1 + i, off: Math.round(Math.min(y - acc, hh)) };
-        acc += hh;
-      }
-    };
-    const from = locate(offY), to = locate(offY + cy);
-    return { from, to, offX, cx, cy };
-  }
-
-  function picXml(id, rid, name, cell, a) {
-    return `<xdr:twoCellAnchor editAs="twoCell"><xdr:from><xdr:col>${cell.col}</xdr:col><xdr:colOff>${a.offX}</xdr:colOff><xdr:row>${a.from.row}</xdr:row><xdr:rowOff>${a.from.off}</xdr:rowOff></xdr:from>` +
-      `<xdr:to><xdr:col>${cell.col}</xdr:col><xdr:colOff>${a.offX + a.cx}</xdr:colOff><xdr:row>${a.to.row}</xdr:row><xdr:rowOff>${a.to.off}</xdr:rowOff></xdr:to>` +
-      `<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="${id}" name="${esc(name)}"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr>` +
-      `<xdr:blipFill><a:blip xmlns:r="${NS_R}" r:embed="${rid}"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill>` +
-      `<xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${a.cx}" cy="${a.cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:twoCellAnchor>`;
-  }
-
-  async function openDrawing(zip) {
-    const drawPath = 'xl/drawings/drawing1.xml';
-    const relPath = 'xl/drawings/_rels/drawing1.xml.rels';
-    let draw = await zip.file(drawPath).async('string');
-    let rels = await zip.file(relPath).async('string');
-    let nextId = 100, nextRid = 100;
-    const anchors = [];
-    return {
-      add(slot, cell, data, photo) {
-        const media = `tree_photo_${slot.index}.jpg`;
-        zip.file('xl/media/' + media, data.bytes || data.blob, { compression: 'STORE' }); // JPEG: בלי דחיסה נוספת
-        const rid = 'rId' + (nextRid++);
-        rels = rels.replace('</Relationships>', `<Relationship Id="${rid}" Type="${REL_IMAGE}" Target="../media/${media}"/></Relationships>`);
-        anchors.push(picXml(nextId++, rid, 'תמונה ' + slot.index + ' עץ ' + slot.label, cell, anchorFor(cell, data.w || photo.w, data.h || photo.h)));
-      },
-      async save() {
-        zip.file(drawPath, draw.replace('</xdr:wsDr>', anchors.join('') + '</xdr:wsDr>'));
-        zip.file(relPath, rels);
-        let ct = await zip.file('[Content_Types].xml').async('string');
-        if (!/Extension="jpg"/i.test(ct)) ct = ct.replace('<Default Extension="png"', '<Default Extension="jpg" ContentType="image/jpeg"/><Default Extension="png"');
-        zip.file('[Content_Types].xml', ct);
-      },
-    };
   }
 
   // תמונה בתוך התא (כמו "הכנס תמונה > מקם בתוך התא" באקסל): richData + metadata.

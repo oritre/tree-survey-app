@@ -1,9 +1,7 @@
 // אפליקציית סקר בטיחות עצים לטאבלט
 (function () {
   'use strict';
-  const APP_VERSION = '1.210.1';
-  // מצב דיבור מוסתר לבקשת ori (2026-11-03): הכפתור וכרטיס ההגדרות לא מוצגים. הקוד נשאר, true מחזיר אותם
-  const VOICE_UI = false;
+  const APP_VERSION = '1.212.1';
   const REF_SUFFIX = 'כולל לא להתייחסות';
   // כמה עצים נכנסים לקובץ: סקר יציבות לפי התבנית (72), סקר לבנייה מוסיף עמודים לפי הצורך
   const maxTrees = s => Construction.isConstruction(s) ? Construction.MAX_TREES : Core.MAX_TREES;
@@ -2150,7 +2148,6 @@
       h('button', { class: 'btn primary big block', onclick: addTree }, icon('plus'), 'עץ חדש'),
       Construction.isConstruction(cur) ? h('button', { class: 'btn big block', onclick: () => openPlan() }, icon('pin'), cur.plan ? 'מדידה' : 'טען מדידה (DWG / PDF)') : null,
       cadOk() && window.CadLink && CadLink.supported ? cadBar() : null,
-      Construction.isConstruction(cur) || !VOICE_UI ? null : h('button', { class: 'btn big block', onclick: voiceMode }, icon('mic'), 'מצב דיבור'),
       h('div', { class: 'list-head' }, h('span', {}, `${n} עצים בסקר` + (n > maxTrees(cur) ? ` (בתבנית יש מקום ל-${maxTrees(cur)})` : '')),
         // (1.150) אחרי גרירה: חזרה לסדר לפי מספרי העצים
         !selMode && Core.manualOrder(cur.trees) ? h('button', { class: 'btn small', title: 'הסדר נקבע בגרירה. לחיצה מחזירה לסדר לפי מספרי העצים', onclick: async () => {
@@ -3477,171 +3474,6 @@
     pickPhoto('camInput');
   }
 
-  // ---------- מצב דיבור (סקר בטיחות) ----------
-  // המצלמה פתוחה והאפליקציה מקשיבה: "עץ 1, אשל, הפחתת משקלים" יוצר/מעדכן את העץ ולוקח נ"צ (js/voice.js).
-  // הצילום רק בלחיצה (ori: צילום אוטומטי לא יצא טוב), ואחריו מסך הסימון כמו במצלמה הרגילה.
-  // זו תוספת בלבד: כל מה שנשמר כאן הוא אותו עץ רגיל, ואפשר לתקן אותו אחר כך במסך העץ
-  async function voiceMode() {
-    const geminiKey = (await DB.getKV('geminiKey', '')).trim();
-    if (!geminiKey && !Voice.supported()) { toast('זיהוי דיבור לא נתמך בדפדפן הזה (צריך Chrome, או מפתח Gemini בהגדרות)', 4000); return; }
-    await saveNow();
-    refreshSuggestions();
-    const undo = []; // { t, created, before, photos }
-    let askPinesFor = null;
-    const label = t => t.num ? 'עץ ' + t.num : Core.isOk(t) ? 'עץ תקין' : 'עץ';
-    const pinesOf = t => Core.pineCount(t);
-    const card = t => [label(t) + (t.species ? ' · ' + t.species : ''), t.notes || '',
-      [t.urgency ? 'דחיפות ' + t.urgency : '', pinesOf(t) != null ? pinesOf(t) + ' אורנים' : '', t.lat != null ? 'נ"צ ✓' : '', t.photos.length ? '📷 ' + t.photos.length : ''].filter(Boolean).join(' · ')].filter(Boolean);
-    const newTree = num => {
-      const t = { id: uid(), num, species: '', notes: '', urgency: '', pines: null, split: false, photos: [], created: Date.now() };
-      defaultUrgency(t);
-      cur.trees.push(t);
-      return t;
-    };
-    const findTree = num => cur.trees.find(x => String(x.num || '').replace(/\s/g, '') === num);
-    const refresh = () => { renderTreeList(); renderEditor(); };
-    const before = t => ({ species: t.species, notes: t.notes, urgency: t.urgency, urgencyAuto: t.urgencyAuto, pines: t.pines, pineList: t.pineList ? JSON.parse(JSON.stringify(t.pineList)) : undefined, split: t.split });
-    const start = (t, created) => {
-      const u = { t, created, before: before(t), photos: [] };
-      undo.push(u);
-      curTreeId = t.id;
-      return u;
-    };
-    // נ"צ לא נלקח אוטומטית במצב דיבור (ori), רק בכפתור במסך העץ
-    const afterNew = () => {};
-    const ask = t => {
-      askPinesFor = Core.pinesOn(cur) && Core.isPine(t.species) && pinesOf(t) == null ? t : null;
-      return askPinesFor ? ' כמה אורנים?' : '';
-    };
-
-    async function handle(p) {
-      if (p.cmd === 'undo') {
-        const u = undo.pop();
-        if (!u) return { say: 'אין מה לבטל', warn: true };
-        for (const id of u.photos) {
-          const ph = u.t.photos.find(x => x.id === id);
-          if (!ph) continue;
-          u.t.photos = u.t.photos.filter(x => x !== ph);
-          Core.ensureReportPhoto(u.t, Core.groupKey(u.t, ph));
-          await DB.deletePhoto(id);
-        }
-        if (u.created) {
-          cur.trees = cur.trees.filter(x => x !== u.t);
-          curTreeId = (undo[undo.length - 1] || {}).t ? undo[undo.length - 1].t.id : null;
-        } else {
-          // ביטול של "תקין" מחזיר גם את מספר העץ ואת המספרים של העצים שאחריו
-          if (Core.isOk(u.t) !== Core.isOk(u.before)) applyUrgency(u.t, u.before.urgency);
-          Object.assign(u.t, u.before);
-        }
-        askPinesFor = null;
-        await saveNow(); refresh();
-        return { say: 'בוטל', card: ['בוטל: ' + label(u.t) + (u.photos.length ? ` (${u.photos.length} תמונות)` : '')] };
-      }
-      // תשובה ל"כמה אורנים?": מספר לבד
-      if (askPinesFor && askPinesFor.id === curTreeId && p.num != null && /^\d+$/.test(p.num) && !p.species && !p.notes.length && !p.urgency) {
-        p.pines = +p.num; p.num = null;
-      }
-      let t = treeById(curTreeId), created = false;
-      // צילמו קודם ודיברו אחר כך: העץ הנוכחי נוצר מהצילום ועוד אין בו כלום, אז הדיבור ממלא אותו ולא פותח עץ נוסף
-      const photoOnly = t && !(t.species || '').trim() && !(t.notes || '').trim() && t.photos.length && t.byShot;
-      if (p.num != null || p.newTree) {
-        const num = p.num != null ? p.num : newNum();
-        const shot = photoOnly ? treeById(curTreeId) : null;
-        t = (p.num != null && findTree(num)) || null;
-        if (t && shot && t !== shot) moveShot(shot, t); // צילם ואמר מספר של עץ שכבר רשום: התמונות עוברות אליו
-        else if (shot) { t = shot; if (p.num != null) t.num = num; }
-        else if (!t) { t = newTree(num); created = true; }
-      }
-      if (t) delete t.byShot;
-      // בלי מספר עץ, מקבלים רק מה שזוהה (מין, טיפול מהרשימה, דחיפות, אורנים, "הערה ...").
-      // כך דיבור של אנשים מסביב לא נכנס להערות
-      const known = p.species || p.matched || p.urgency || p.pines != null || p.split || p.free;
-      if (!created && p.num == null && !known) return { card: ['לא הבנתי: «' + p.raw + '»', 'אפשר להתחיל ב"עץ" ומספר, או "הערה" ואז הטקסט'], warn: true };
-      // מין אחר בלי מספר ("תאנה בחניה ..." אחרי "וושינגטוניה ...") = העץ הבא, כדי לא לדרוס את העץ הקודם
-      if (!t || (!created && p.num == null && p.species && (t.species || '').trim() && t.species.trim() !== p.species)) { t = newTree(newNum()); created = true; }
-      // עץ שכבר רשום בסקר: אומרים מה היה בו, כדי שלא יתעדכן בטעות (אפשר "בטל")
-      const existed = !created && p.num != null && Core.hasContent(t) && (t.species || t.notes || t.photos.length)
-        ? [t.species, t.notes].filter(Boolean).join(', ') || `${t.photos.length} תמונות` : null;
-      const u = start(t, created);
-      if (p.species) { t.species = p.species; delete t.speciesAuto; }
-      if (p.pines != null) setPineCount(t, p.pines); // שאר הפרטים (מיקום, גובה, גזעים) בחלון האורנים במסך העץ
-      if (p.urgency) applyUrgency(t, p.urgency);
-      if (p.split && !Core.isOk(t)) t.split = true;
-      if (p.notes.length) {
-        const parts = (t.notes || '').split(/\s*[,.]\s*/).map(x => x.trim()).filter(Boolean);
-        for (const n of p.notes) if (!parts.includes(n)) parts.push(n);
-        t.notes = parts.join(', ');
-      }
-      await saveNow();
-      afterNew(t, created);
-      refresh();
-      const what = [label(t), t.species].filter(Boolean).join(' ');
-      if (existed != null) return { say: `שים לב, ${label(t)} כבר רשום: ${existed}. עדכנתי אותו. לביטול תגיד בטל.` + ask(t),
-        card: [`${label(t)} כבר היה רשום: ${existed}`, 'עודכן ל: ' + card(t)[0] + '. לביטול: "בטל"'].concat(card(t).slice(1)), warn: true };
-      return { say: what + (created ? ', נשמר' : ', עודכן') + ask(t), card: card(t) };
-    }
-
-    // התמונות של עץ שצולם ועוד לא תואר עוברות לעץ שנאמר
-    function moveShot(from, to) {
-      for (const ph of from.photos) { ph.sub = null; ph.inReport = false; to.photos.push(ph); }
-      Core.ensureReportPhoto(to, Core.groupKey(to, to.photos[to.photos.length - 1]));
-      cur.trees = cur.trees.filter(x => x !== from);
-      for (const u of undo) if (u.t === from) { u.t = to; u.created = false; u.before = before(to); }
-    }
-
-    // הכפתור במסך: קודם מצלמים ואז מתארים (ori). צילום אחרי שהעץ הנוכחי כבר תואר פותח עץ חדש,
-    // וכמה צילומים לפני הדיבור נכנסים לאותו עץ. אחרי הצילום מסך הסימון
-    const described = t => !!((t.species || '').trim() || (t.notes || '').trim() || (t.urgency && !t.urgencyAuto));
-    async function manualShot(shoot) {
-      const blob = await shoot();
-      if (!blob) return { card: ['התמונה יצאה שחורה, צלם שוב'], warn: true };
-      let t = treeById(curTreeId), created = false;
-      if (!t || (!t.byShot && described(t))) { t = newTree(newNum()); created = true; t.byShot = true; }
-      const annotate = await DB.getKV('annotateAfter', true);
-      const r = await addPhoto(t, blob, annotate, annotate);
-      if (r === 'retake' || r === 'cancel' || !r) {
-        if (created) { cur.trees = cur.trees.filter(x => x !== t); curTreeId = null; }
-        return r === 'retake' ? 'retake' : { card: [r === 'cancel' ? 'התמונה לא נשמרה' : 'לא הצלחתי לשמור את התמונה'], warn: !!r };
-      }
-      const u = start(t, created);
-      u.photos.push(t.photos[t.photos.length - 1].id);
-      afterNew(t, created);
-      await saveNow(); refresh();
-      return { card: card(t).concat(created ? ['עכשיו תאר את העץ: מין, מיקום, ממצאים, טיפול'] : []) };
-    }
-    // הקלטת הדיבור: כל קטע נשמר בטאבלט מיד ונרשם בסקר, והגיבוי מעלה אותו לתיקייה "הקלטות" בגוגל דרייב
-    const surv = cur;
-    async function onRecording(blob, meta) {
-      const id = uid();
-      await DB.putPhoto({ id, blob, audio: true });
-      surv.recordings = (surv.recordings || []).concat({ id, start: meta.start, end: meta.end, type: blob.type, size: blob.size });
-      if (cur === surv) await saveNow(); else await DB.putSurvey(surv);
-      Sync.kick(true);
-    }
-    // מה נשמע ומה נכנס, נשמר בסקר (ומגיע לגוגל דרייב) כדי לבדוק את הזיהוי
-    const log = e => { cur.voiceLog = (cur.voiceLog || []).concat(e).slice(-300); saveSoon(); };
-
-    try {
-      await Voice.open({
-        context: () => ({ species: [...new Set([...sugCache.speciesAll, ...safetySpecies()])], phrases: sugCache.phrasesTop }),
-        handle, manualShot, log, onRecording,
-        // עם מפתח Gemini: כל משפט מוקלט נשלח ל-Gemini, שמחזיר ישר את השדות
-        gemini: geminiKey ? async blob => {
-          const t = treeById(curTreeId);
-          const ctx = { current: t ? (t.byShot && !described(t) ? label(t) + ' (צולם עכשיו ועוד לא תואר: מה שנאמר עכשיו מתאר אותו, new_tree=false)' : [label(t), t.species, t.notes].filter(Boolean).join(', ')) : '', numbers: cur.trees.map(x => x.num).filter(Boolean),
-            species: [...new Set([...sugCache.speciesAll, ...safetySpecies()])], phrases: sugCache.phrasesTop };
-          const out = await Gemini.understand(geminiKey, blob, ctx);
-          log({ at: Date.now(), gemini: out });
-          return Gemini.toParsed(out);
-        } : null,
-        title: () => { const t = treeById(curTreeId); return t ? `מצב דיבור · ${label(t)} ${t.species || ''}`.trim() : 'מצב דיבור'; },
-      });
-    } catch (e) {
-      toast('לא הצלחתי לפתוח את מצב הדיבור: ' + e.message, 4000);
-    }
-    if (curTreeId && treeById(curTreeId)) selectTree(curTreeId); else refresh();
-  }
-
   for (const id of ['camInput', 'galInput']) {
     document.getElementById(id).addEventListener('change', async e => {
       const files = [...e.target.files];
@@ -4766,8 +4598,6 @@
     const orientSel = h('select', { class: 'in', onchange: async e => { await DB.setKV('orientLock', e.target.value); applyOrientation(); toast('נשמר'); } },
       [['start', 'נעול בכיוון שבו האפליקציה נפתחה'], ['portrait', 'תמיד לאורך'], ['landscape', 'תמיד לרוחב'], ['any', 'מסתובב עם הטאבלט']]
         .map(([v, l]) => h('option', { value: v, selected: v === curOrient ? '' : null }, l)));
-    const geminiIn = h('input', { class: 'in', value: await DB.getKV('geminiKey', ''), dir: 'ltr', placeholder: 'AIza…', autocomplete: 'off' });
-    const geminiStatus = h('div', { class: 'small', role: 'status' });
     const shareFiles = chk('shareFiles', false, 'במקום הורדה, לפתוח את תפריט השיתוף (לשליחה לדרייב, וואטסאפ וכו\')');
     shareFiles.firstChild.checked = await DB.getKV('shareFiles', false);
     const speciesTa = h('textarea', { class: 'in', style: 'min-height:140px' });
@@ -4868,22 +4698,6 @@
           h('div', { class: 'row' },
             h('button', { class: 'btn primary', onclick: () => { sigInput.value = ''; sigInput.click(); } }, hasSig ? 'החלף' : 'הוסף חתימה')),
           sigInput),
-        !VOICE_UI ? null : h('div', { class: 'card stack' },
-          h('h2', { style: 'margin:0;font-size:20px' }, 'מצב דיבור (Gemini)'),
-          h('div', { class: 'muted small' }, 'המפתח עובר לבד לשאר המכשירים דרך גוגל דרייב. עם מפתח, מצב הדיבור מקליט כל משפט ושולח אותו ל-Gemini של גוגל, שמבין עברית מדוברת וממלא מספר עץ, מין, מיקום, ממצאים וטיפול. בלי מפתח: זיהוי הדיבור של הדפדפן. מפתח חינמי: ',
-            h('a', { href: 'https://aistudio.google.com/apikey', target: '_blank', rel: 'noopener' }, 'aistudio.google.com/apikey')),
-          field('מפתח Gemini API', geminiIn),
-          h('div', { class: 'row' },
-            h('button', { class: 'btn primary', onclick: async () => {
-              const k = geminiIn.value.trim();
-              await DB.setKV('geminiKey', k);
-              Sync.geminiChanged(); // אותו מפתח בכל המכשירים (דרך גוגל דרייב)
-              if (!k) { geminiStatus.textContent = 'נמחק. מצב הדיבור ישתמש בזיהוי של הדפדפן.'; return; }
-              geminiStatus.textContent = 'בודק…';
-              try { geminiStatus.textContent = (await Gemini.test(k)) ? '✓ המפתח עובד' : 'המפתח נשמר, אבל לא התקבלה תשובה'; }
-              catch (e) { geminiStatus.textContent = 'המפתח נשמר, אבל הבדיקה נכשלה: ' + e.message; }
-            } }, 'שמור ובדוק')),
-          geminiStatus),
         h('div', { class: 'card stack' },
           h('h2', { style: 'margin:0;font-size:20px' }, 'עבודה בשטח'),
           inAppCamera, camFast, annotateAfter, shareFiles, field('כיוון המסך באפליקציה', orientSel)),
@@ -5029,23 +4843,6 @@
   }
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkUpdate(); });
   setTimeout(checkUpdate, 20000);
-  // מעבר מ-OneDrive לגוגל דרייב (פעם אחת): מזהי הקבצים של OneDrive לא תקפים בדרייב, אז הסקרים שבטאבלט יעלו מחדש לדרייב.
-  // מה שכבר ב-OneDrive נשאר שם ולא נמחק
-  async function moveToGdrive() {
-    if ((await DB.getKV('storage', '')) === 'gdrive') return;
-    for (const s of await DB.allSurveys()) {
-      for (const k of Object.keys(s)) if (/^od/.test(k) && k !== 'odLayout') delete s[k];
-      for (const t of s.trees || []) for (const p of t.photos || []) {
-        const d = await DB.getPhoto(p.id);
-        if (d && d.blob) { delete p.odId; delete p.odName; delete p.odVer; delete p.odShared; } // תעלה מחדש לדרייב
-        else if (p.odId) p.odShared = true; // כבר פונתה מהטאבלט: נשארת רק ב-OneDrive
-      }
-      s.finishPending = s.finishPending || false;
-      await DB.putSurvey(s, false);
-    }
-    for (const k of ['odAuth', 'odUser', 'importedSrc', 'importLog']) await DB.delKV(k);
-    await DB.setKV('storage', 'gdrive');
-  }
   // 40 ההערות הנפוצות בסקרי בטיחות 2026 (פעם אחת בכל מכשיר): נוספות לרשימה שבהגדרות, בלי למחוק מה שכבר שם.
   // מכשיר שכבר סונכרן מסמן את הרשימה כחדשה כדי שתעלה לענן; מכשיר שעוד לא סונכרן מתאחד עם הענן בסנכרון הראשון
   const TOP_SAFETY_NOTES = ['הפחתת משקלים', 'כריתה', 'עקירה', 'לא נדרש רישיון', 'מנוון', 'שיח רעיל', 'דילול פריצות', 'חידוש גיזום',
@@ -5064,7 +4861,7 @@
     }
     await DB.setKV('topSafetyNotes2026', true);
   }
-  addTopSafetyNotes().catch(() => {}).then(moveToGdrive).catch(() => {}).then(() => OD.handleRedirect()).then(r => {
+  addTopSafetyNotes().catch(() => {}).then(() => OD.handleRedirect()).then(r => {
     if (r) { toast(r.ok ? '✓ מחובר לגוגל דרייב' : 'החיבור לגוגל דרייב נכשל: ' + r.message, 4000); Sync.state.odNeedsLogin = false; }
     route();
     Sync.kick(true);
