@@ -2951,33 +2951,148 @@
     return best;
   }
   // נסיעה בכבישים (OSRM, שירות חינמי בלי מפתח): טבלת זמני נסיעה לסידור, ומסלול לציור על המפה
-  const OSRM = 'https://router.project-osrm.org/';
+  // (1.210 ori: "שירות הניתוב לא זמין" בטאבלט בקליטה חלשה) שני שרתי OSRM: אם הראשון לא עונה או נכשל, מנסים את השני,
+  // וכל שרת שנכשל מיד מקבל ניסיון שני אחרי שנייה. שרת שלא ענה תוך 15 שניות: עוברים לבא
+  const OSRM = ['https://router.project-osrm.org/', 'https://routing.openstreetmap.de/routed-car/'];
   const coordsOf = pts => pts.map(p => p.lon.toFixed(6) + ',' + p.lat.toFixed(6)).join(';');
-  async function osrm(path) {
-    const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 15000);
+  let osrmWhy = '';
+  async function osrmOnce(base, path, ms) {
+    const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), ms);
     try {
-      const res = await fetch(OSRM + path, { signal: ctl.signal });
+      const res = await fetch(base + path, { signal: ctl.signal });
       if (!res.ok) throw new Error('שירות הניתוב לא זמין (' + res.status + ')');
       const j = await res.json();
-      if (j.code !== 'Ok') throw new Error('שירות הניתוב: ' + (j.message || j.code));
+      if (j.code !== 'Ok') { const e = new Error('שירות הניתוב: ' + (j.message || j.code)); e.final = j.code === 'NoRoute' || j.code === 'InvalidQuery'; throw e; }
       return j;
+    } catch (e) {
+      if (e.name === 'AbortError') { const x = new Error('השרת לא ענה, כנראה קליטה חלשה'); x.slow = true; throw x; }
+      if (e instanceof TypeError) throw new Error(navigator.onLine === false ? 'אין קליטה' : 'אין חיבור לשרת, כנראה קליטה חלשה');
+      throw e;
     } finally { clearTimeout(t); }
+  }
+  async function osrm(path, ms = 15000) {
+    let err = null;
+    for (const base of OSRM) for (let k = 0; k < 2; k++) {
+      if (navigator.onLine === false) { osrmWhy = 'אין קליטה'; throw new Error(osrmWhy); }
+      try { const j = await osrmOnce(base, path, ms); osrmWhy = ''; return j; }
+      catch (e) { err = e; if (e.final) { osrmWhy = e.message; throw e; } if (e.slow) break; if (!k) await new Promise(r => setTimeout(r, 1000)); }
+    }
+    osrmWhy = err ? err.message : '';
+    throw err;
   }
   async function driveTable(pts) {
     const j = await osrm('table/v1/driving/' + coordsOf(pts) + '?annotations=duration');
     return j.durations;
   }
+  // (1.210 ori: ניתוב גם בלי קליטה) כל טבלת זמני נסיעה שהתקבלה נשמרת בטאבלט לכל רשימה (KV driveT:<id>, זוגות נקודות).
+  // בלי קליטה "סדר אוטומטי" משתמש בזמנים השמורים. נקודה שלא נשמרה (למשל המיקום שלי ב-GPS): הנקודה השמורה הכי קרובה עד 400 מ',
+  // וזוג שחסר: הערכה לפי קו אווירי. הזמנים השמורים משמשים רק אם יש לפחות 80% מהזוגות בין התחנות
+  const ptKey = p => p.lat.toFixed(5) + ',' + p.lon.toFixed(5);
+  async function saveDrive(lid, pts, m) {
+    let d = (await DB.getKV('driveT:' + lid, null)) || {};
+    if (Object.keys(d).length > 40000) d = {};
+    const ks = pts.map(ptKey);
+    m.forEach((row, i) => row.forEach((x, j) => { if (x != null && i !== j) d[ks[i] + '|' + ks[j]] = Math.round(x); }));
+    await DB.setKV('driveT:' + lid, d);
+  }
+  async function savedDriveCost(lid, pts, o) {
+    const d = (await DB.getKV('driveT:' + lid, null)) || {};
+    const known = [...new Set(Object.keys(d).map(k => k.split('|')[0]))].map(k => { const [lat, lon] = k.split(',').map(Number); return { k, lat, lon }; });
+    if (!known.length) return null;
+    const ks = pts.map(p => {
+      const k = ptKey(p); if (known.some(x => x.k === k)) return { k, add: 0 };
+      let best = null, bd = 0.4; for (const x of known) { const dd = km(p, x); if (dd < bd) { bd = dd; best = x; } }
+      return best ? { k: best.k, add: bd / 25 * 3600 } : { k: null, add: 0 };
+    });
+    const air = (i, j) => km(pts[i], pts[j]) * 1.4 / 30 * 3600;
+    let hit = 0, all = 0;
+    const m = pts.map((_, i) => pts.map((_, j) => {
+      if (i === j) return 0;
+      const a = ks[i], b = ks[j], v = a.k && b.k ? (a.k === b.k ? 0 : d[a.k + '|' + b.k]) : undefined;
+      if (i >= o && j >= o) { all++; if (v != null) hit++; }
+      return v != null ? v + a.add + b.add : air(i, j);
+    }));
+    return all && hit / all >= 0.8 ? m : null;
+  }
+  // טבלה מהרשת (ונשמרת), ואם אין: מהשמורה. src = 'net' / 'saved'
+  // (1.210 ori: ניתוב מלא בלי קליטה) אם רשת הכבישים של הארץ כבר בטאבלט (js/roads.js): בלי קליטה מחשבים בה מיד,
+  // ובקליטה חלשה מחכים לשרת רק 6 שניות. src = 'net' / 'local' (רשת הכבישים בטאבלט) / 'saved'
+  const roadsHave = async () => !!(root.Roads && (Roads.ready() || await Roads.have().catch(() => false)));
+  const fullM = m => m && m.length && m.every(row => row.every(x => x != null));
+  async function driveTableAny(lid, pts, o) {
+    const local = await roadsHave();
+    if (navigator.onLine !== false || !local) {
+      try {
+        const j = await osrm('table/v1/driving/' + coordsOf(pts) + '?annotations=duration', local ? 6000 : 15000);
+        const m = j.durations;
+        if (fullM(m)) { saveDrive(lid, pts, m).catch(() => {}); return { m, src: 'net' }; }
+      } catch (e) { /* בלי קליטה: בטאבלט */ }
+    }
+    if (local) {
+      try {
+        const m = await Roads.table(pts);
+        // זוג בלי דרך (נקודה רחוקה מכביש): הערכה לפי קו אווירי
+        if (m) return { m: m.map((row, i) => row.map((x, j) => x != null ? x : km(pts[i], pts[j]) * 1.4 / 30 * 3600)), src: 'local' };
+      } catch (e) { /* הקובץ לא נטען */ }
+    }
+    const m = await savedDriveCost(lid, pts, o).catch(() => null);
+    return m ? { m, src: 'saved' } : null;
+  }
   // מסלול ארוך: בחלקים של עד 80 נקודות (מגבלת השירות), מחוברים
   async function driveRoute(pts) {
+    const local = await roadsHave();
+    if (local && navigator.onLine === false) return Roads.route(pts);
+    try { return await driveRouteNet(pts, local ? 6000 : 15000); }
+    catch (e) { if (local) return Roads.route(pts); throw e; }
+  }
+  async function driveRouteNet(pts, ms) {
     const out = { line: [], km: 0, min: 0 };
     for (let i = 0; i < pts.length - 1; i += 79) {
       const part = pts.slice(i, i + 80);
-      const j = await osrm('route/v1/driving/' + coordsOf(part) + '?overview=full&geometries=geojson');
+      const j = await osrm('route/v1/driving/' + coordsOf(part) + '?overview=full&geometries=geojson', ms);
       const r = j.routes[0];
       out.line.push(...r.geometry.coordinates.map(([lo, la]) => [la, lo]));
       out.km += r.distance / 1000; out.min += r.duration / 60;
     }
     return out;
+  }
+
+  // (1.210) כשיש קליטה טובה: מורידים מראש את אריחי מפת הרקע של אזור התחנות (זום 11-16), כדי שבשטח המפה תופיע גם בקליטה חלשה.
+  // נשמרים ב-Service Worker (sw.js, מטמון האריחים). פעם אחת לכל אזור בשבוע, ורק כשהחיבור לא חלש/חוסך נתונים.
+  // (1.210) כפתור "הורד מפה לאופליין": אותו דבר עכשיו, עד זום 17 (רמת בתים), כל הסמנים כולל רשימות משניות, עם התקדמות
+  const tilesWarmed = new Set();
+  function tileUrls(map, urlOf, b, zMax, cap) {
+    const urls = [];
+    for (let z = 11; z <= zMax && urls.length < cap; z++) {
+      const a = map.project(b.getNorthWest(), z).divideBy(256).floor(), c = map.project(b.getSouthEast(), z).divideBy(256).floor();
+      for (let x = a.x; x <= c.x; x++) for (let y = a.y; y <= c.y; y++) urls.push(urlOf({ x, y, z }));
+    }
+    if (urls.length > cap) urls.length = cap;
+    return urls;
+  }
+  const markerBounds = map => { const pts = []; map.eachLayer(m => { if (m instanceof L.Marker) pts.push(m.getLatLng()); }); return pts.length > 1 ? L.latLngBounds(pts).pad(0.1) : null; };
+  async function fetchTiles(urls, onProg) {
+    let i = 0, done = 0, bad = 0;
+    const worker = async () => { while (i < urls.length && bad < 30) { const u = urls[i++]; try { const r = await fetch(u, { mode: 'cors', credentials: 'omit' }); if (!r.ok) bad++; else { await r.blob(); bad = 0; } } catch (_) { bad++; } done++; if (onProg) onProg(done, urls.length); } };
+    await Promise.all([worker(), worker(), worker(), worker()]);
+    return bad < 30;
+  }
+  function tilesWarm(map, urlOf) {
+    let tm = null;
+    const run = async () => {
+      const cn = navigator.connection || {};
+      if (navigator.onLine === false || cn.saveData || /2g/.test(cn.effectiveType || '') || !navigator.serviceWorker || !navigator.serviceWorker.controller) return;
+      const b = markerBounds(map); if (!b) return;
+      const key = 'tilesWarm:' + [b.getSouth(), b.getWest(), b.getNorth(), b.getEast()].map(v => v.toFixed(2)).join(',');
+      if (tilesWarmed.has(key)) return; tilesWarmed.add(key);
+      const last = await DB.getKV(key).catch(() => 0);
+      if (last && Date.now() - last < 7 * 864e5) return;
+      if (await fetchTiles(tileUrls(map, urlOf, b, 16, 2500))) DB.setKV(key, Date.now()).catch(() => {});
+      else tilesWarmed.delete(key);
+    };
+    // אחרי שהסמנים עלו והמפה נרגעה
+    const later = () => { clearTimeout(tm); tm = setTimeout(() => run().catch(() => {}), 8000); };
+    later(); map.on('moveend', later);
   }
 
   async function renderRoute(host) {
@@ -3696,19 +3811,18 @@
       const rest = scope.filter(id => !geo.get(id));
       const start = await start0;
       const pts = ids.map(id => geo.get(id));
-      let cost = null;
+      let cost = null, src = '';
       if (pts.length > 1 && pts.length < 99) {
         status.textContent = 'מחשב זמני נסיעה בכבישים…';
-        try {
-          const m = await driveTable(start ? [start, ...pts] : pts), o = start ? 1 : 0;
-          if (m && m.every(row => row.every(x => x != null))) cost = (i, j) => m[i + o][j + o];
-        } catch (e) { /* בלי שירות ניתוב: קו אווירי */ }
+        const o = start ? 1 : 0;
+        const t = await driveTableAny(l.id, start ? [start, ...pts] : pts, o);
+        if (t) { cost = (i, j) => t.m[i + o][j + o]; src = t.src; }
       }
       const ord = bestOrder(pts, start, cost);
       const neu = [...ord.map(i => ids[i]), ...rest];
       if (day || fk != null) { const r2 = l.route.slice(); slots.forEach((p, k) => { r2[p] = neu[k]; }); l.route = r2; } else l.route = neu;
       persist(); redraw();
-      ui.toast(cost ? 'המסלול סודר לפי זמן הנסיעה בכבישים' : 'שירות הניתוב לא זמין: המסלול סודר לפי קו אווירי', 3000);
+      ui.toast(src === 'local' ? 'המסלול סודר לפי זמן הנסיעה בכבישים (חושב בטאבלט, בלי אינטרנט)' : src === 'saved' ? 'אין קליטה: המסלול סודר לפי זמני הנסיעה בכבישים שנשמרו בטאבלט' : cost ? 'המסלול סודר לפי זמן הנסיעה בכבישים' : 'שירות הניתוב לא זמין' + (osrmWhy ? ': ' + osrmWhy : '') + '. המסלול סודר לפי קו אווירי, אפשר ללחוץ שוב כשיש קליטה', 5000);
     }
     // המיקום שלי על המפה (נקודה כחולה כמו בגוגל מפות) + כפתור למרכז אליו
     let me = null, meDot = null, meAcc = null, watch = null, follow = false;
@@ -3739,11 +3853,44 @@
       const stop = () => { if (watch != null) { watch(); Geo.release(key); } watch = null; window.removeEventListener('hashchange', stop); };
       window.addEventListener('hashchange', stop);
     }
+    // (1.210) הורדת מפת הרקע של כל אזור הרשימה לטאבלט, לעבודה בלי קליטה
+    let tileUrlOf = null;
+    const offBtn = h('button', { class: 'btn small', title: 'שומר בטאבלט את מפת הרקע של כל המוסדות במפה (עד רמת בתים), כדי שתופיע גם בלי קליטה', onclick: async () => {
+      if (!map || !tileUrlOf) return;
+      if (navigator.onLine === false) { ui.toast('צריך קליטה כדי להוריד את המפה', 3000); return; }
+      if (!navigator.serviceWorker || !navigator.serviceWorker.controller) { ui.toast('סגור ופתח את האפליקציה פעם אחת ונסה שוב', 4000); return; }
+      const b = markerBounds(map); if (!b) { ui.toast('אין עדיין מוסדות במפה', 3000); return; }
+      const urls = tileUrls(map, tileUrlOf, b, 17, 12000);
+      offBtn.disabled = true;
+      const okAll = await fetchTiles(urls, (d, n) => { if (d % 20 === 0 || d === n) offBtn.textContent = `⬇ מוריד מפה… ${Math.round(d / n * 100)}%`; });
+      offBtn.disabled = false; offBtn.textContent = '⬇ מפה לאופליין';
+      offBtn.disabled = true; offBtn.textContent = '⬇ מוריד כבישים לניתוב…';
+      const okRoads = await warmRoads(true);
+      offBtn.disabled = false; offBtn.textContent = '⬇ מפה לאופליין';
+      ui.toast((okAll ? `מפת האזור נשמרה בטאבלט (${urls.length} חלקים).` : 'הורדת המפה נעצרה (קליטה חלשה?), מה שירד נשמר.') +
+        (okRoads ? ' רשת הכבישים של כל הארץ בטאבלט: סידור המסלול עובד גם בלי קליטה' : ' רשת הכבישים לא ירדה, לחץ שוב כשיש קליטה טובה'), 6000);
+      warmDrive(true);
+    } }, '⬇ מפה לאופליין');
+    // (1.210) כשיש קליטה: זמני הנסיעה בין כל התחנות נשמרים מראש, כדי ש"סדר אוטומטי" יעבוד בכבישים גם בלי קליטה
+    let driveWarm = false;
+    // (1.210) רשת הכבישים של הארץ לניתוב בלי קליטה: יורדת לבד פעם אחת כשיש קליטה (כ-10MB), ומתעדכנת פעם בשבוע
+    function warmRoads(check) {
+      if (!root.Roads || navigator.onLine === false) return Promise.resolve(false);
+      return Roads.load({ check }).then(() => true, () => false);
+    }
+    async function warmDrive(force) {
+      if ((driveWarm && !force) || navigator.onLine === false) return;
+      const pts = l.route.map(id => geo.get(id)).filter(Boolean);
+      if (pts.length < 2 || pts.length > 98) return;
+      if (!force && await savedDriveCost(l.id, pts, 0).catch(() => null)) { const d = (await DB.getKV('driveT:' + l.id, null)) || {}, ks = pts.map(ptKey); if (ks.every((a, i) => ks.every((b, j) => i === j || a === b || d[a + '|' + b] != null))) { driveWarm = true; return; } }
+      try { const m = await driveTable(pts); if (m) { await saveDrive(l.id, pts, m); driveWarm = true; } } catch (_) { /* ננסה בפעם הבאה */ }
+    }
     ui.app().replaceChildren(ui.bar({ title: 'מסלול נסיעה', sub: l.name }, back),
       h('main', { class: 'wl-route' },
         h('div', { class: 'wl-route-mapcol' }, mapEl,
           h('div', { class: 'row', style: 'gap:8px;align-items:center' },
-            h('button', { class: 'btn small wl-route-docs', title: 'המסמכים של הרשימה (אישורי כניסה וכו\')', onclick: () => ListDocs.popup(l, back) }, `📁 מסמכים (${ListDocs.count(l)})`))),
+            h('button', { class: 'btn small wl-route-docs', title: 'המסמכים של הרשימה (אישורי כניסה וכו\')', onclick: () => ListDocs.popup(l, back) }, `📁 מסמכים (${ListDocs.count(l)})`),
+            offBtn)),
         h('div', { class: 'stack' },
           h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap;align-items:center' },
             h('button', { class: 'btn primary', onclick: ev => { ev.currentTarget.disabled = true; auto().finally(() => { ev.target.disabled = false; }); } }, '⚡ סדר אוטומטי (הכי מהר בכבישים)'),
@@ -3767,7 +3914,18 @@
       map.on('popupclose', () => { if (hlPin) { hlPin = null; pinDraws.forEach(f => f()); } });
       map.on('click', e => { if (!pickLoc) return; const f = pickLoc; pickLoc = null; mapEl.classList.remove('picking'); userMoved = true; f(e.latlng); }); mapEl.addEventListener('wheel', () => { userMoved = true; }, { passive: true });
       const g = ui.mapLayers()['גוגל – מפה'];
-      L.tileLayer(g[0], g[1]).addTo(map);
+      // (1.210) אריח של גוגל שלא נטען (קליטה חלשה / שרת לא עונה): אותו אריח ממפת הרחובות של Esri, ואם גם הוא לא - ניסיון חוזר אחרי כמה שניות
+      const base = L.tileLayer(g[0], g[1]).addTo(map);
+      const gUrl = c => L.Util.template(g[0], { s: '0123'[Math.abs(c.x + c.y) % 4], x: c.x, y: c.y, z: c.z });
+      base.on('tileerror', e => {
+        const t = e.tile, c = e.coords; if (!t || !c) return;
+        const n = +(t.dataset.alt || 0); if (n >= 3) return;
+        t.dataset.alt = n + 1;
+        const esri = `https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/${c.z}/${c.y}/${c.x}`;
+        if (n === 0) t.src = esri; else setTimeout(() => { if (t.isConnected) t.src = (n === 1 ? gUrl(c) : esri) + (n === 1 ? '&r=' + Date.now() : ''); }, 4000);
+      });
+      tileUrlOf = gUrl; tilesWarm(map, gUrl);
+      if (root.OffMap) OffMap.attach(map, base); // (1.210) בלי קליטה: מפת כל הארץ השמורה מתחת
       // (1.142) חיפוש חופשי + חניות חינם (js/mapextras.js)
       if (root.MapExtras) extras = root.MapExtras.attach(map, { ui, search: searchAll, onMoved: () => { userMoved = true; } });
       showMe();
@@ -3784,7 +3942,7 @@
       sj.subs.add(onS);
     }
     if (SIDES.length) redraw();
-    locateAll().then(() => { showStatus(); redraw(); if (job && job.err) status.textContent += ' · שגיאה באיתור: ' + job.err; if (extras) extras.prefetch([...geo.values()]); });
+    locateAll().then(() => { showStatus(); redraw(); if (job && job.err) status.textContent += ' · שגיאה באיתור: ' + job.err; if (extras) extras.prefetch([...geo.values()]); warmDrive(); warmRoads(); });
   }
 
   // גרירת קובץ רשימה (אקסל / CSV) למסכי הרשימות: ייבוא כרשימה חדשה. בתוך רשימה: הוספת מסמכים לרשימה

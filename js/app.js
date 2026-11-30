@@ -1,7 +1,7 @@
 // אפליקציית סקר בטיחות עצים לטאבלט
 (function () {
   'use strict';
-  const APP_VERSION = '1.209.0';
+  const APP_VERSION = '1.210.0';
   // מצב דיבור מוסתר לבקשת ori (2026-11-03): הכפתור וכרטיס ההגדרות לא מוצגים. הקוד נשאר, true מחזיר אותם
   const VOICE_UI = false;
   const REF_SUFFIX = 'כולל לא להתייחסות';
@@ -848,15 +848,17 @@
     'עירייה – תצלום אוויר': ['city', { maxZoom: 22 }],
     'גוגל – מפה': ['https://mt{s}.google.com/vt/lyrs=m&hl=iw&x={x}&y={y}&z={z}', { subdomains: '0123', maxZoom: 22, maxNativeZoom: 21, attribution: '© Google' }],
   };
+  // (1.210) כל שכבת רקע: כשאין קליטה או שהאריחים נכשלים, מפת כל הארץ השמורה בטאבלט מופיעה מתחת (js/offmap.js)
+  const offWrap = ly => { if (window.OffMap && ly && ly.on) ly.on('add', () => { if (ly._map) OffMap.attach(ly._map, ly); }); return ly; };
   function tileLayer(url, o) {
     const L = window.L;
     if (url === 'city') return L.layerGroup([L.tileLayer(ESRI, { maxZoom: 22, maxNativeZoom: 19, attribution: '© Esri, Vantor' }),
       ...CITY_ORTHO.map(([u, b, a]) => L.tileLayer(u, { bounds: b, maxZoom: 22, maxNativeZoom: 21, minZoom: 12, errorTileUrl: EMPTY_TILE, attribution: a })),
       ...(window.proj4 ? [new (itmLayer(L))({ bounds: JLM.bounds, minZoom: 13, maxZoom: 22, attribution: '© עיריית ירושלים' })] : [])]);
-    if (url !== 'bing') return L.tileLayer(url, o);
+    if (url !== 'bing') return offWrap(L.tileLayer(url, o));
     const quad = (x, y, z) => { let q = ''; for (let i = z; i > 0; i--) { const m = 1 << (i - 1); q += ((x & m) ? 1 : 0) + ((y & m) ? 2 : 0); } return q; };
     const Bing = L.TileLayer.extend({ getTileUrl: c => `https://ecn.t${(c.x + c.y) % 4}.tiles.virtualearth.net/tiles/a${quad(c.x, c.y, c.z)}.jpeg?g=1` });
-    return new Bing('', o);
+    return offWrap(new Bing('', o));
   }
   // (1.151) כמו באורנים: סמן אדום שגוררים אל העץ (או נוגעים במפה), עם המיקום והכיוון שלי
   async function refineOnMap(t) {
@@ -4713,6 +4715,38 @@
   }
 
   // ---------- הגדרות וגיבוי ----------
+  // (1.210 ori) מפה וניתוב לאופליין: מפת כל הארץ (js/offmap.js) + רשת הכבישים (js/roads.js). משמשות לבד כשאין קליטה
+  function offlineCard() {
+    const mb = b => Math.round(b / 1048576) + 'MB';
+    const mapSt = h('div', { class: 'small' }, 'בודק…'), roadSt = h('div', { class: 'small' }, 'בודק…');
+    const bar = h('progress', { max: 100, value: 0, style: 'width:100%', hidden: true });
+    let busy = false;
+    async function show() {
+      const m = window.OffMap ? await OffMap.status().catch(() => ({})) : {};
+      mapSt.textContent = m.have ? `✓ מפת כל הארץ בטאבלט (${mb(m.ix.bytes || 0)}, מעודכנת ל-${m.ix.built || '?'})` : '✗ מפת כל הארץ עוד לא בטאבלט';
+      const r = window.Roads && await Roads.have().catch(() => false);
+      const ri = window.Roads && Roads.info();
+      roadSt.textContent = r ? '✓ רשת הכבישים לניתוב בטאבלט' + (ri && ri.built ? ` (מעודכנת ל-${ri.built})` : '') : '✗ רשת הכבישים לניתוב עוד לא בטאבלט';
+    }
+    const dl = h('button', { class: 'btn primary', onclick: async () => {
+      if (busy) return; busy = true; dl.disabled = true; bar.hidden = false;
+      try {
+        if (navigator.onLine === false) throw new Error('צריך קליטה (עדיף Wi‑Fi)');
+        mapSt.textContent = 'מוריד את מפת כל הארץ…';
+        await OffMap.download((d, n) => { bar.value = Math.round(d / n * 100); mapSt.textContent = `מוריד את מפת כל הארץ… ${mb(d)} מתוך ${mb(n)}`; });
+        roadSt.textContent = 'מוריד את רשת הכבישים…';
+        await Roads.load({ check: true });
+        toast('המפה והניתוב לאופליין מוכנים. כשאין קליטה הם ישמשו לבד', 4000);
+      } catch (e) { toast('ההורדה נעצרה: ' + e.message + '. לחיצה נוספת ממשיכה מאיפה שנעצר', 6000); }
+      busy = false; dl.disabled = false; bar.hidden = true; show();
+    } }, '⬇ הורד / עדכן מפה וניתוב לאופליין');
+    const del = h('button', { class: 'btn', onclick: async () => { if (!confirm('למחוק מהטאבלט את מפת כל הארץ? (רשת הכבישים נשארת)')) return; await OffMap.remove(); show(); } }, 'מחק מפה');
+    show();
+    return h('div', { class: 'card stack' },
+      h('h2', { style: 'margin:0;font-size:20px' }, 'מפה וניתוב לאופליין'),
+      h('div', { class: 'muted small' }, 'מפת כל הארץ (OpenStreetMap, כ-150MB) ורשת הכבישים לסידור המסלול. כשאין קליטה או שגוגל לא נטען, המפה מופיעה לבד בכל המפות באפליקציה, והסידור האוטומטי מחושב בטאבלט. עם קליטה רואים את גוגל כרגיל. עדיף להוריד ב-Wi‑Fi, ולעדכן פעם בכמה חודשים.'),
+      mapSt, roadSt, bar, h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' }, dl, del));
+  }
   async function renderSettings() {
     const app = $('#app');
     const token = await DB.getKV('tgToken', '');
@@ -4853,6 +4887,7 @@
         h('div', { class: 'card stack' },
           h('h2', { style: 'margin:0;font-size:20px' }, 'עבודה בשטח'),
           inAppCamera, camFast, annotateAfter, shareFiles, field('כיוון המסך באפליקציה', orientSel)),
+        offlineCard(),
         cadCard(),
         Skills.settingsCard(),
         h('div', { class: 'card stack' },

@@ -35,6 +35,44 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url || steps.retry.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+      # (1.210) מפה וניתוב לאופליין: רשת הכבישים (tools/build-roads.py) ומפת כל הארץ (tools/build-basemap.sh, כ-11 דקות).
+      # נבנות פעם בחודש ונשמרות ב-cache של GitHub; בשאר העליות לאוויר משתמשים בשמורות. כישלון לא עוצר את העלייה
+      - id: month
+        run: echo "m=$(date +%Y-%m)" >> "$GITHUB_OUTPUT"
+      - id: offcache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            routing
+            basemap
+          key: offline-${{ steps.month.outputs.m }}
+          restore-keys: offline-
+      - if: steps.offcache.outputs.cache-hit != 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - if: steps.offcache.outputs.cache-hit != 'true'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Build offline road network and map
+        id: offbuild
+        if: steps.offcache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        run: |
+          pip install osmium
+          curl -fsSL --retry 6 --retry-all-errors --retry-delay 15 -o /tmp/il.osm.pbf https://download.geofabrik.de/asia/israel-and-palestine-latest.osm.pbf
+          python tools/build-roads.py /tmp/il.osm.pbf /tmp/routing-new && rm -rf routing && mv /tmp/routing-new routing
+          PBF=/tmp/il.osm.pbf bash tools/build-basemap.sh /tmp/basemap-new && rm -rf basemap && mv /tmp/basemap-new basemap
+          ls -la routing basemap
+      - if: steps.offbuild.outcome == 'success'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            routing
+            basemap
+          key: offline-${{ steps.month.outputs.m }}
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

@@ -1,7 +1,7 @@
 // עבודה בלי קליטה: שומר את קבצי האפליקציה במטמון
-const CACHE = 'tree-survey-v1.209.0';
+const CACHE = 'tree-survey-v1.210.0';
 const FILES = ['./', 'index.html', 'style.css', 'manifest.webmanifest', 'vendor/jszip.min.js', 'js/core.js', 'js/excel.js',
-  'js/db.js', 'js/telegram.js', 'js/gis.js', 'js/geo.js', 'js/gdrive.js', 'js/sync.js', 'js/annotate.js', 'js/print.js', 'js/camera.js', 'js/voice.js', 'js/gemini.js', 'js/reports.js', 'js/importer.js', 'js/construction-data.js', 'js/construction.js', 'js/construction-pdf.js', 'js/dwgplan.js', 'js/planformats.js', 'js/planview.js', 'template/construction.xltm', 'template/yaala.xlsx', 'js/pdfvec.js', 'vendor/pdf-lib.min.js', 'vendor/fontkit.umd.min.js', 'js/quotes.js', 'js/quote-print.js', 'js/quotes-ui.js', 'template/quotes/construction.dotx', 'template/quotes/construction-tlv.dotx', 'template/quotes/stability.dotx', 'js/cadlink.js', 'js/listdocs.js', 'js/mapextras.js', 'js/skills.js', 'js/worklists.js', 'js/app.js', 'vendor/leaflet/leaflet.js', 'vendor/leaflet/leaflet.css', 'vendor/proj4.min.js', 'template/survey.xltm', 'template/layout.json', 'template/letterhead.png', 'template/footer.png', 'template/build-logo.png', 'template/build-footer.png', 'js/signature.js', 'fonts/arimo-hebrew-400.ttf', 'fonts/arimo-hebrew-700.ttf', 'fonts/arimo-latin-400.ttf', 'fonts/arimo-latin-700.ttf', 'fonts/arimo-hebrew-400-normal.woff2', 'fonts/arimo-hebrew-700-normal.woff2', 'fonts/arimo-latin-400-normal.woff2', 'fonts/arimo-latin-700-normal.woff2', 'icons/icon-192.png', 'icons/icon-512.png'];
+  'js/db.js', 'js/telegram.js', 'js/gis.js', 'js/geo.js', 'js/gdrive.js', 'js/sync.js', 'js/annotate.js', 'js/print.js', 'js/camera.js', 'js/voice.js', 'js/gemini.js', 'js/reports.js', 'js/importer.js', 'js/construction-data.js', 'js/construction.js', 'js/construction-pdf.js', 'js/dwgplan.js', 'js/planformats.js', 'js/planview.js', 'template/construction.xltm', 'template/yaala.xlsx', 'js/pdfvec.js', 'vendor/pdf-lib.min.js', 'vendor/fontkit.umd.min.js', 'js/quotes.js', 'js/quote-print.js', 'js/quotes-ui.js', 'template/quotes/construction.dotx', 'template/quotes/construction-tlv.dotx', 'template/quotes/stability.dotx', 'js/cadlink.js', 'js/listdocs.js', 'js/mapextras.js', 'js/skills.js', 'js/roads.js', 'js/offmap.js', 'vendor/pmtiles.min.js', 'vendor/protomaps-leaflet.min.js', 'js/worklists.js', 'js/app.js', 'vendor/leaflet/leaflet.js', 'vendor/leaflet/leaflet.css', 'vendor/proj4.min.js', 'template/survey.xltm', 'template/layout.json', 'template/letterhead.png', 'template/footer.png', 'template/build-logo.png', 'template/build-footer.png', 'js/signature.js', 'fonts/arimo-hebrew-400.ttf', 'fonts/arimo-hebrew-700.ttf', 'fonts/arimo-latin-400.ttf', 'fonts/arimo-latin-700.ttf', 'fonts/arimo-hebrew-400-normal.woff2', 'fonts/arimo-hebrew-700-normal.woff2', 'fonts/arimo-latin-400-normal.woff2', 'fonts/arimo-latin-700-normal.woff2', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting()));
@@ -11,22 +11,30 @@ self.addEventListener('install', e => {
 const PRIVATE = 'tree-survey-private';
 // קוראי ה-DWG (11MB) וה-PDF: לא בהתקנה, אלא בפעם הראשונה שטוענים מדידה, ונשמרים במטמון משלהם שלא נמחק בכל עדכון גרסה
 const DWG = 'tree-survey-readers-1';
+// (1.210) אריחי מפת הרקע (גוגל / Esri) נשמרים בטאבלט במטמון משלהם שלא נמחק בעדכון גרסה:
+// אזור שכבר ראית במפה מופיע מיד גם בקליטה חלשה או בלי קליטה
+const TILES = 'tree-survey-tiles-1';
+const TILE_HOST = /^(mt[0-3]\.google\.com|server\.arcgisonline\.com)$/;
+const TILE_MAX = 20000, TILE_AGE = 60 * 864e5;
 async function keepStamp(keys) {
   for (const k of keys) {
-    if (k === CACHE || k === PRIVATE || k === DWG) continue;
+    if (k === CACHE || k === PRIVATE || k === DWG || k === TILES) continue;
     const r = await (await caches.open(k)).match('template/stamp.png', { ignoreSearch: true });
     if (r && r.ok) { await (await caches.open(PRIVATE)).put('signature.png', r); return; }
   }
 }
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys()
-    .then(keys => keepStamp(keys).catch(() => {}).then(() => Promise.all(keys.filter(k => k !== CACHE && k !== PRIVATE && k !== DWG).map(k => caches.delete(k)))))
+    .then(keys => keepStamp(keys).catch(() => {}).then(() => Promise.all(keys.filter(k => k !== CACHE && k !== PRIVATE && k !== DWG && k !== TILES).map(k => caches.delete(k)))))
     .then(() => self.clients.claim()));
 });
 // קודם מהרשת (כדי לקבל עדכונים), ואם אין קליטה מהמטמון
 self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
+  if (e.request.method === 'GET' && TILE_HOST.test(url.hostname)) { e.respondWith(tile(e.request)); return; }
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
+  // (1.210) רשת הכבישים לניתוב בלי קליטה: js/roads.js שומר אותה בעצמו במטמון הקבוע
+  if (/\/(routing|basemap)\//.test(url.pathname)) return;
   if (/\/vendor\/(libredwg|pdfjs)\//.test(url.pathname)) {
     e.respondWith(caches.open(DWG).then(c => c.match(e.request, { ignoreSearch: true }).then(hit => hit || fetch(e.request).then(res => {
       if (res.ok) c.put(e.request, res.clone());
@@ -70,4 +78,38 @@ async function fromNetOrCache(req) {
   if (r) return r;
   if (first === 'slow') return net.catch(() => Response.error()); // אין עותק במטמון: ממשיכים לחכות לרשת
   return Response.error();
+}
+
+// אריח מפה: מהמטמון אם יש (ומרענן ברקע אם ישן), אחרת מהרשת ונשמר. בקשת CORS כדי שהתשובה לא תהיה "אטומה"
+// (תשובה אטומה תופסת בדפדפן הרבה מקום במטמון). מחזירים ישר אחרי נכשל => המפה מנסה שכבה חלופית
+let tileCount = -1;
+async function tile(req) {
+  const c = await caches.open(TILES);
+  const hit = await c.match(req.url);
+  const get = async () => {
+    let res;
+    try { res = await fetch(req.url, { mode: 'cors', credentials: 'omit' }); } catch (_) { res = null; }
+    if (!res) return fetch(req); // שרת בלי CORS: כמו בלי Service Worker
+    if (res.ok && /^image\//.test(res.headers.get('content-type') || '')) {
+      const h = new Headers(res.headers); h.set('x-saved', String(Date.now()));
+      const body = await res.clone().blob();
+      c.put(req.url, new Response(body, { status: 200, headers: h })).then(trimTiles).catch(() => {});
+    }
+    return res;
+  };
+  if (hit) {
+    if (Date.now() - (+hit.headers.get('x-saved') || 0) > TILE_AGE) get().catch(() => {});
+    return hit;
+  }
+  try { return await get(); } catch (_) { return Response.error(); }
+}
+// לא יותר מ-20000 אריחים (בערך 250MB): הישנים ביותר נמחקים
+async function trimTiles() {
+  if (tileCount >= 0 && ++tileCount < TILE_MAX) return;
+  const c = await caches.open(TILES), keys = await c.keys();
+  tileCount = keys.length;
+  if (keys.length <= TILE_MAX) return;
+  const drop = keys.slice(0, keys.length - Math.floor(TILE_MAX * 0.9));
+  for (const k of drop) await c.delete(k);
+  tileCount = keys.length - drop.length;
 }
