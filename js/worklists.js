@@ -425,7 +425,8 @@
     for (const tw of r.twins) {
       const L = cache.find(x => x.id === tw.list && !x.deleted), x = L && L.rows.find(y => y.id === tw.row && !y.deleted);
       if (!x) continue;
-      if (!x.sid) { x.sid = s.id; x.u = Date.now(); save(L); }
+      if (!x.sid || (tw.move && x.sid !== s.id)) { x.sid = s.id; x.u = Date.now(); save(L); }
+      if (tw.move) delete tw.move;
       if (x.sid !== s.id) continue;
       if (clean(L.project) && clean(L.project) !== clean(s.project)) projs.add(clean(L.project));
       // השורה השנייה היא שורת אורנים: גם הסקר המשותף הוא סקר אורנים
@@ -472,24 +473,36 @@
     const ui = U(), h = ui.h;
     // סקרים שכבר נפתחו בשורות האחרות
     const sv = new Map();
-    for (const t of tw) if (t.r.sid && !sv.has(t.r.sid)) { const s = await DB.getSurvey(t.r.sid); sv.set(t.r.sid, s && !s.deleted ? s : null); }
-    // לשורה הזו אין סקר: אפשר להמשיך סקר שנפתח בשורה אחרת (הראשון). לשורה יש סקר: רק שורות בלי סקר
-    const open = !r.sid && tw.map(t => t.r.sid && sv.get(t.r.sid) ? { t, s: sv.get(t.r.sid) } : null).find(Boolean) || null;
-    const can = t => !t.r.sid || (open && t.r.sid === open.s.id);
-    const pick = tw.filter(can);
+    // (1.207, ori: השורה באורנים הייתה נעולה) סקר שלא נמצא בטאבלט: מחפשים בענן. לא קיים בכלל = השורה פנויה
+    let idx = null;
+    for (const t of tw) if (t.r.sid && !sv.has(t.r.sid)) {
+      const s = await DB.getSurvey(t.r.sid);
+      if (s && !s.deleted) { sv.set(t.r.sid, s); continue; }
+      if (idx == null) idx = navigator.onLine !== false && await OD.connected().catch(() => false) ? await Sync.cloudIndex().catch(() => null) : null;
+      const e = idx && idx.find(x => x.id === t.r.sid);
+      sv.set(t.r.sid, e && !e.deleted ? { id: e.id, site: e.siteName || e.site, date: e.date, cloud: e } : idx ? 'gone' : null);
+    }
+    const gone = t => t.r.sid && sv.get(t.r.sid) === 'gone';
+    // לשורה הזו אין סקר: אפשר להמשיך סקר שנפתח בשורה אחרת (הראשון). לשורה יש סקר: שורות בלי סקר מסומנות מראש
+    const open = !r.sid && tw.map(t => t.r.sid && sv.get(t.r.sid) && sv.get(t.r.sid) !== 'gone' ? { t, s: sv.get(t.r.sid) } : null).find(Boolean) || null;
+    // (1.207) שורה עם סקר אחר: אפשר לסמן אותה ידנית, והיא עוברת לסקר הזה (הסקר האחר לא נמחק)
+    const free = t => !t.r.sid || gone(t) || (open && t.r.sid === open.s.id);
+    const pick = tw.filter(free);
+    // כל השורות עם סקר אחר: לא שואלים בכל פתיחה (אפשר לשייך מ"📁 שיוך")
     if (!pick.length) return null;
     const lname = L => `"${L.name || 'רשימה'}"` + (clean(L.project) && clean(L.project) !== clean(l.project) ? ` · פרויקט ${clean(L.project)}` : '');
     const code = codeKeys(l, r).join(', ');
     const choice = await new Promise(resolve => {
       const boxes = new Map();
       const rows = tw.map(t => {
-        const ok = can(t), other = !!t.r.sid;
+        const other = !!t.r.sid && !free(t), os = other && sv.get(t.r.sid);
         const cb = h('input', { type: 'checkbox', style: 'width:22px;height:22px;flex:none' });
-        cb.checked = ok; cb.disabled = !ok;
-        if (ok) boxes.set(t, cb);
-        const note = open && t.r.sid === open.s.id ? `כבר נפתח כאן סקר (${open.s.site || 'סקר'} מ-${ui.fmtDate(open.s.date)}), ימשיכו אותו`
-          : other ? 'יש בשורה הזו סקר אחר. לשיוך: "📁 שיוך" בפרטי הסקר' : '';
-        return h('label', { class: 'card row', style: 'gap:10px;align-items:center;padding:10px;cursor:pointer' + (ok ? '' : ';opacity:.6') }, cb,
+        cb.checked = free(t);
+        boxes.set(t, cb);
+        const note = open && t.r.sid === open.s.id ? `כבר נפתח כאן סקר (${open.s.site || 'סקר'} מ-${ui.fmtDate(open.s.date)})${open.s.cloud ? ', בענן' : ''}, ימשיכו אותו`
+          : gone(t) ? 'הסקר שהיה בשורה הזו כבר לא קיים, אפשר לשייך'
+          : other ? (os ? `בשורה הזו סקר אחר (${os.site || 'סקר'} מ-${ui.fmtDate(os.date)}). סימון יעביר אותה לסקר הזה (הסקר האחר לא נמחק)` : 'בשורה הזו סקר אחר. סימון יעביר אותה לסקר הזה (הסקר האחר לא נמחק)') : '';
+        return h('label', { class: 'card row', style: 'gap:10px;align-items:center;padding:10px;cursor:pointer' }, cb,
           h('div', { style: 'flex:1;min-width:0' }, h('b', {}, 'רשימה ' + lname(t.L)), h('div', { class: 'small' }, labelOf(t.L, t.r)),
             note ? h('div', { class: 'muted small' }, note) : null));
       });
@@ -512,10 +525,12 @@
     r.twinsNo = [...no, ...pick.filter(t => !chosen.has(twKey(t))).map(twKey)];
     if (!choice.length) { if (!(r.twins || []).length) delete r.twins; await save(l); return null; }
     const join = open && choice.some(t => t.r.sid === open.s.id) ? open : null;
-    r.twins = [...(r.twins || []), ...choice.map(t => ({ list: t.L.id, row: t.r.id }))];
+    // שורה שסומנה ויש בה סקר אחר (או סקר שנמחק): תעבור לסקר של השורה הזו
+    r.twins = [...(r.twins || []), ...choice.map(t => Object.assign({ list: t.L.id, row: t.r.id }, t.r.sid && !(join && t.r.sid === join.s.id) ? { move: 1 } : {}))];
     if (join) r.sid = join.s.id;
     await save(l);
     const sid = r.sid;
+    if (join && join.s.cloud) return join.s;
     if (sid) {
       await linkTwins(r, sid, l);
       const s = await DB.getSurvey(sid);
@@ -1359,6 +1374,11 @@
     if (l.type !== 'construction') hoodIx = await hoodIndex(l).catch(() => null);
     const joined = await askTwins(l, r);
     if (joined === false) return;
+    if (joined && joined.cloud) {
+      const b = U().h('button'); await U().lists.fromCloud(joined.cloud, false, b);
+      if (await DB.getSurvey(joined.id)) await linkTwins(r, joined.id, l);
+      return;
+    }
     if (joined) { U().go('#/s/' + joined.id); return; }
     if (!choose && !r.sid && r.prev && !r.prev.none) return openFromPrev(l, r);
     const ui = U();
@@ -3851,5 +3871,5 @@
       return null;
     },
     flagRow: async (lid, rid, after) => { const L = await byId(lid), r = L && L.rows.find(x => x.id === rid && !x.deleted); if (!r) { U().toast('השורה לא נמצאה ברשימה', 3000); return; } flagDialog(L, r, after); },
-    _t: { backClose, sameCodeFill, sameInst, closedMark, isClosedRow, splitCodes, splitMulti, splitGroups, rowStatus, mirrorGeo, mirrorCell, mirrorGeoAll, peersOf, kabatFirst, kabatKey, kabatOn, kabatOfRow, kabatSpell, kabatToSurveys, colPlan, ensureHood, hoodIndex, hoodLookup, hoodMatch, addrKey, codeKeys, setFlag, searchAll, geoStreet, streetWords, bestOrder, norm, streetKey, scoreOf, guessHeader, buildFromRaw, valuesOf, mergeList, parseCsv } };
+    _t: { backClose, openRow, save, sameCodeFill, sameInst, closedMark, isClosedRow, splitCodes, splitMulti, splitGroups, rowStatus, mirrorGeo, mirrorCell, mirrorGeoAll, peersOf, kabatFirst, kabatKey, kabatOn, kabatOfRow, kabatSpell, kabatToSurveys, colPlan, ensureHood, hoodIndex, hoodLookup, hoodMatch, addrKey, codeKeys, setFlag, searchAll, geoStreet, streetWords, bestOrder, norm, streetKey, scoreOf, guessHeader, buildFromRaw, valuesOf, mergeList, parseCsv } };
 })(window);
