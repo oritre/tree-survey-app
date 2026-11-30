@@ -1,7 +1,7 @@
 // אפליקציית סקר בטיחות עצים לטאבלט
 (function () {
   'use strict';
-  const APP_VERSION = '1.212.0';
+  const APP_VERSION = '1.212.1';
   const REF_SUFFIX = 'כולל לא להתייחסות';
   // כמה עצים נכנסים לקובץ: סקר יציבות לפי התבנית (72), סקר לבנייה מוסיף עמודים לפי הצורך
   const maxTrees = s => Construction.isConstruction(s) ? Construction.MAX_TREES : Core.MAX_TREES;

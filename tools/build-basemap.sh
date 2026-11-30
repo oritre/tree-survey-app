@@ -9,7 +9,7 @@ git clone --depth 1 https://github.com/protomaps/basemaps "$W/bm"
 JAR=$(ls "$W"/bm/tiles/target/*-with-deps.jar | head -1)
 mkdir -p "$W/data/sources"
 if [ -n "${PBF:-}" ] && [ -f "$PBF" ]; then cp "$PBF" "$W/data/sources/israel-and-palestine.osm.pbf"; else
-  curl -fsSL --retry 6 --retry-all-errors --retry-delay 15 -o "$W/data/sources/israel-and-palestine.osm.pbf" https://download.geofabrik.de/asia/israel-and-palestine-latest.osm.pbf; fi
+  bash "$(dirname "$0")/get-pbf.sh" "$W/data/sources/israel-and-palestine.osm.pbf"; fi
 (cd "$W" && java -Xmx6g -jar "$JAR" --download --area=israel-and-palestine --maxzoom=15 --output="$W/israel.pmtiles" 2>&1 | tail -40)
 mkdir -p "$OUT"
 NAME="israel-$(date +%Y%m%d).pmtiles"
