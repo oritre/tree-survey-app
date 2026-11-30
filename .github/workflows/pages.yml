@@ -25,6 +25,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
+      - run: node tools/split-check.js
       - run: npm install --no-save --no-package-lock playwright@1.47.2 && npx playwright install --with-deps chromium
       - run: node tools/offline-test.js
   deploy:
