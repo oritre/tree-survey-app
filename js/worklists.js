@@ -2951,7 +2951,7 @@
     return best;
   }
   // נסיעה בכבישים (OSRM, שירות חינמי בלי מפתח): טבלת זמני נסיעה לסידור, ומסלול לציור על המפה
-  // (1.208 ori: "שירות הניתוב לא זמין" בטאבלט בקליטה חלשה) שני שרתי OSRM: אם הראשון לא עונה או נכשל, מנסים את השני,
+  // (1.209 ori: "שירות הניתוב לא זמין" בטאבלט בקליטה חלשה) שני שרתי OSRM: אם הראשון לא עונה או נכשל, מנסים את השני,
   // וכל שרת שנכשל מיד מקבל ניסיון שני אחרי שנייה. שרת שלא ענה תוך 15 שניות: עוברים לבא
   const OSRM = ['https://router.project-osrm.org/', 'https://routing.openstreetmap.de/routed-car/'];
   const coordsOf = pts => pts.map(p => p.lon.toFixed(6) + ',' + p.lat.toFixed(6)).join(';');
@@ -2997,7 +2997,7 @@
     return out;
   }
 
-  // (1.208) כשיש קליטה טובה: מורידים מראש את אריחי מפת הרקע של אזור התחנות (זום 11-16), כדי שבשטח המפה תופיע גם בקליטה חלשה.
+  // (1.209) כשיש קליטה טובה: מורידים מראש את אריחי מפת הרקע של אזור התחנות (זום 11-16), כדי שבשטח המפה תופיע גם בקליטה חלשה.
   // נשמרים ב-Service Worker (sw.js, מטמון האריחים). פעם אחת לכל אזור בשבוע, ורק כשהחיבור לא חלש/חוסך נתונים
   const tilesWarmed = new Set();
   function tilesWarm(map, urlOf) {
@@ -3816,7 +3816,7 @@
       map.on('popupclose', () => { if (hlPin) { hlPin = null; pinDraws.forEach(f => f()); } });
       map.on('click', e => { if (!pickLoc) return; const f = pickLoc; pickLoc = null; mapEl.classList.remove('picking'); userMoved = true; f(e.latlng); }); mapEl.addEventListener('wheel', () => { userMoved = true; }, { passive: true });
       const g = ui.mapLayers()['גוגל – מפה'];
-      // (1.208) אריח של גוגל שלא נטען (קליטה חלשה / שרת לא עונה): אותו אריח ממפת הרחובות של Esri, ואם גם הוא לא - ניסיון חוזר אחרי כמה שניות
+      // (1.209) אריח של גוגל שלא נטען (קליטה חלשה / שרת לא עונה): אותו אריח ממפת הרחובות של Esri, ואם גם הוא לא - ניסיון חוזר אחרי כמה שניות
       const base = L.tileLayer(g[0], g[1]).addTo(map);
       const gUrl = c => L.Util.template(g[0], { s: '0123'[Math.abs(c.x + c.y) % 4], x: c.x, y: c.y, z: c.z });
       base.on('tileerror', e => {
