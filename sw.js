@@ -15,7 +15,7 @@ const DWG = 'tree-survey-readers-1';
 // אזור שכבר ראית במפה מופיע מיד גם בקליטה חלשה או בלי קליטה
 const TILES = 'tree-survey-tiles-1';
 const TILE_HOST = /^(mt[0-3]\.google\.com|server\.arcgisonline\.com)$/;
-const TILE_MAX = 6000, TILE_AGE = 60 * 864e5;
+const TILE_MAX = 20000, TILE_AGE = 60 * 864e5;
 async function keepStamp(keys) {
   for (const k of keys) {
     if (k === CACHE || k === PRIVATE || k === DWG || k === TILES) continue;
@@ -101,7 +101,7 @@ async function tile(req) {
   }
   try { return await get(); } catch (_) { return Response.error(); }
 }
-// לא יותר מ-6000 אריחים (בערך 80MB): הישנים ביותר נמחקים
+// לא יותר מ-20000 אריחים (בערך 250MB): הישנים ביותר נמחקים
 async function trimTiles() {
   if (tileCount >= 0 && ++tileCount < TILE_MAX) return;
   const c = await caches.open(TILES), keys = await c.keys();
