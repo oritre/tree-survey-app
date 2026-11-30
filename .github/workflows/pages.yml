@@ -62,7 +62,7 @@ jobs:
         continue-on-error: true
         run: |
           pip install osmium
-          curl -fsSL --retry 6 --retry-all-errors --retry-delay 15 -o /tmp/il.osm.pbf https://download.geofabrik.de/asia/israel-and-palestine-latest.osm.pbf
+          bash tools/get-pbf.sh /tmp/il.osm.pbf
           python tools/build-roads.py /tmp/il.osm.pbf /tmp/routing-new && rm -rf routing && mv /tmp/routing-new routing
           PBF=/tmp/il.osm.pbf bash tools/build-basemap.sh /tmp/basemap-new && rm -rf basemap && mv /tmp/basemap-new basemap
           ls -la routing basemap
