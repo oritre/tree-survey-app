@@ -134,8 +134,21 @@
     // מסמכים (1.116.0): מתמזגים לפי מסמך, כמו השורות
     const docs = root.ListDocs ? ListDocs.merge(n.docs, o.docs) : n.docs;
     if (docs) out.docs = docs;
+    // (1.211, ori) צבע הרשימה במפה וצבעי הקב"ט: לפי זמן השינוי של ההגדרה עצמה, לא של הרשימה כולה.
+    // אחרת שמירה של הרשימה במכשיר אחר (למשל עדכון שורה) שעוד לא קיבל את הצבע החדש מחזירה את הצבע הישן
+    const fu = Object.assign({}, o.fu, n.fu);
+    for (const k of OWN_F) {
+      const tn = (n.fu && n.fu[k]) || 0, to = (o.fu && o.fu[k]) || 0;
+      if (to > tn) { if (o[k] === undefined) delete out[k]; else out[k] = o[k]; }
+      fu[k] = Math.max(tn, to);
+      if (!fu[k]) delete fu[k];
+    }
+    if (Object.keys(fu).length) out.fu = fu;
     return out;
   }
+  // הגדרות של רשימה שנשמרות עם זמן שינוי משלהן (L.fu), כדי שמיזוג בין מכשירים לא יחזיר ערך ישן
+  const OWN_F = ['mapColor', 'kabatPins', 'kabatColors'];
+  function setF(L, k, v) { if (v === undefined) delete L[k]; else L[k] = v; L.fu = Object.assign({}, L.fu, { [k]: Date.now() }); }
   let pushT = null, pulledAt = 0, syncing = null;
   const pushSoon = () => { clearTimeout(pushT); pushT = setTimeout(() => sync(true).catch(() => {}), 1500); };
   async function rootDir() { return OD.folder(null, (await DB.getKV('odBackupRoot', 'גיבוי אפליקציית סקרי עצים')) || 'גיבוי אפליקציית סקרי עצים'); }
@@ -708,7 +721,7 @@
   // צבע לקב"ט: נשמר בכל הרשימות שיש בהן קב"ט
   async function setKabatColor(k, c, lists, ix) {
     ix.colors.set(k, c);
-    for (const L of lists) if (hasKabatCol(L)) { L.kabatColors = Object.assign({}, L.kabatColors || {}, { [k]: c }); await save(L); }
+    for (const L of lists) if (hasKabatCol(L)) { setF(L, 'kabatColors', Object.assign({}, L.kabatColors || {}, { [k]: c })); await save(L); }
   }
   // סקרים שנפתחו מהרשימה (גם כרשימה נוספת של סקר משותף): הקב"ט לסקר והעברת הקבצים. רשימה שכובתה / שורה שהוסרה: הסקר חוזר לתיקיית הפרויקט / שכונה
   let kabatRun = Promise.resolve();
@@ -3221,7 +3234,7 @@
     function kabToggle(L) {
       if (!kabatCapable(L, kix)) return null;
       return h('label', { class: 'row small', style: 'gap:4px;align-items:center', title: 'כל קב"ט בצבע משלו. רשימה בלי עמודת קב"ט: לפי סמל המוסד ברשימה שיש בה קב"ט' },
-        h('input', { type: 'checkbox', checked: pinsWanted(L), onchange: e => { L.kabatPins = e.target.checked; save(L); drawSideCtl(); redraw(); } }), 'צבע לפי קב"ט');
+        h('input', { type: 'checkbox', checked: pinsWanted(L), onchange: e => { setF(L, 'kabatPins', e.target.checked); save(L); drawSideCtl(); redraw(); } }), 'צבע לפי קב"ט');
     }
     // מקרא הקב"טים שבמפה, עם אפשרות לשנות צבע (משותף לכל הרשימות)
     function kabLegend() {
@@ -3242,7 +3255,7 @@
     }
     // (1.174, ori) שתי רשימות באותו צבע במפה: הערה, ובחירה למי לשנות ולאיזה צבע
     function clashBox() {
-      const items = [{ L: l, c: mainCol(), set: v => { l.mapColor = v; persist(); } }, ...SIDES.map(S => ({ L: S.L, c: colOf(S), set: v => { S.c.color = v; S.L.mapColor = v; save(S.L); persist(); } }))];
+      const items = [{ L: l, c: mainCol(), set: v => { setF(l, 'mapColor', v); persist(); } }, ...SIDES.map(S => ({ L: S.L, c: colOf(S), set: v => { S.c.color = v; setF(S.L, 'mapColor', v); save(S.L); persist(); } }))];
       const by = new Map(); items.forEach(it => { const k = it.c.toLowerCase(); by.set(k, [...(by.get(k) || []), it]); });
       const dup = [...by.values()].filter(a => a.length > 1);
       if (!dup.length) return null;
@@ -3252,7 +3265,10 @@
         ...dup.map(a => h('div', { class: 'stack', style: 'gap:6px' },
           h('b', { class: 'small' }, `⚠ ${a.length} רשימות באותו צבע במפה: ${a.map(it => it.L.name || 'רשימה').join(', ')}. בחר לאיזו לשנות ולאיזה צבע:`),
           ...a.map(it => { const inp = h('input', { type: 'color', class: 'wl-color', value: free(), 'aria-label': 'צבע חדש ל' + (it.L.name || 'רשימה') });
-            return h('div', { class: 'row', style: 'gap:6px;align-items:center;flex-wrap:wrap' }, h('span', { class: 'small', style: 'min-width:120px' }, it.L.name || 'רשימה'), inp,
+            return h('div', { class: 'row', style: 'gap:6px;align-items:center;flex-wrap:wrap' },
+              // (1.211) הצבע הנוכחי (המשותף) ליד השם, והחץ אל הצבע החדש שייבחר
+              h('span', { title: 'הצבע הנוכחי', style: `display:inline-block;width:18px;height:18px;border-radius:4px;background:${it.c};border:1px solid #0004` }),
+              h('span', { class: 'small', style: 'min-width:120px' }, it.L.name || 'רשימה'), h('span', { class: 'small' }, 'צבע חדש ←'), inp,
               h('button', { class: 'btn', style: 'min-height:36px', onclick: () => { if (!okC(inp.value)) return; it.set(inp.value); drawSideCtl(); redraw(); } }, 'שנה את הצבע של הרשימה הזו')); }))),
         h('div', { class: 'muted small' }, 'הצבע נשמר ברשימה עצמה, אז הוא משתנה גם בכל מפה אחרת שהיא מופיעה בה.'));
     }
@@ -3271,7 +3287,7 @@
       const wrap = h('div', { class: 'row wl-side-ctl', style: `gap:6px;align-items:center;flex-wrap:wrap;border-inline-start:6px solid ${colOf(S)}` });
       const color = h('input', { type: 'color', class: 'wl-color', value: colOf(S), title: 'צבע הסמנים של הרשימה במפה', 'aria-label': 'צבע הסמנים של ' + S.L.name,
         oninput: () => { wrap.style.borderInlineStartColor = color.value; },
-        onchange: () => { if (!okC(color.value)) return; c.color = color.value; S.L.mapColor = color.value; save(S.L); persist(); drawSideCtl(); redraw(); } });
+        onchange: () => { if (!okC(color.value)) return; c.color = color.value; setF(S.L, 'mapColor', color.value); save(S.L); persist(); drawSideCtl(); redraw(); } });
       const rm = S.home ? null : h('button', { class: 'icon-btn', title: 'הסר את הרשימה המשנית מהמסלול (הרשימה עצמה לא נמחקת)', 'aria-label': 'הסר את ' + S.L.name, onclick: async () => {
         host.sides = host.sides.filter(x => x !== c); syncOld(); await persist(); renderRoute(host); } }, '✕');
       wrap.append(...[color, h('b', { class: 'small', style: 'max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap' }, (S.home ? 'הרשימה הראשית: ' : '') + (S.L.name || 'רשימה')), sel, num, mu, kabToggle(S.L), rm].filter(Boolean));
@@ -3291,9 +3307,9 @@
       const selfRow = h('div', { class: 'row wl-side-ctl', style: 'gap:6px;align-items:center;flex-wrap:wrap;border-inline-start:6px solid #222' }, h('b', { class: 'small' }, 'קרובים מאותה רשימה:'), selfSel);
       // (1.174) צבע הרשימה הראשית עצמה + צבע לפי קב"ט
       const mc = h('input', { type: 'color', class: 'wl-color', value: mainCol(), title: 'צבע הסמנים של הרשימה הזו במפה', 'aria-label': 'צבע הסמנים של ' + (l.name || 'הרשימה'),
-        onchange: () => { if (!okC(mc.value)) return; l.mapColor = mc.value; persist(); drawSideCtl(); redraw(); } });
+        onchange: () => { if (!okC(mc.value)) return; setF(l, 'mapColor', mc.value); persist(); drawSideCtl(); redraw(); } });
       const mainRow = h('div', { class: 'row wl-side-ctl', style: `gap:6px;align-items:center;flex-wrap:wrap;border-inline-start:6px solid ${mainCol()}` },
-        mc, h('b', { class: 'small' }, (l === host ? 'הרשימה הזו: ' : 'המספרים על: ') + (l.name || 'רשימה')), okC(l.mapColor) ? h('button', { class: 'btn', style: 'min-height:36px', title: 'חזרה לירוק הרגיל', onclick: () => { delete l.mapColor; persist(); drawSideCtl(); redraw(); } }, '↺ רגיל') : null, kabToggle(l));
+        mc, h('b', { class: 'small' }, (l === host ? 'הרשימה הזו: ' : 'המספרים על: ') + (l.name || 'רשימה')), okC(l.mapColor) ? h('button', { class: 'btn', style: 'min-height:36px', title: 'חזרה לירוק הרגיל', onclick: () => { setF(l, 'mapColor', undefined); persist(); drawSideCtl(); redraw(); } }, '↺ רגיל') : null, kabToggle(l));
       sideCtl.replaceChildren(...[mainRow, clashBox(), kabLegend()].filter(Boolean), selfRow, h('div', { class: 'small' }, SIDES.length > 1 ? `רשימות משניות (מוסדות קרובים, ${SIDES.length}):` : 'רשימה משנית (מוסדות קרובים):'),
         ...SIDES.map(sideRowCtl), ...(free.length ? [add] : []));
     }
