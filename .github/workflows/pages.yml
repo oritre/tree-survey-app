@@ -35,6 +35,16 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url || steps.retry.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+      # (1.209) רשת הכבישים של הארץ לניתוב בלי קליטה (js/roads.js). אם נכשל, האתר עולה בלי עדכון שלה
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build offline road network
+        continue-on-error: true
+        run: |
+          pip install osmium
+          curl -fsSL --retry 3 -o /tmp/il.osm.pbf https://download.geofabrik.de/asia/israel-and-palestine-latest.osm.pbf
+          python tools/build-roads.py /tmp/il.osm.pbf routing
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

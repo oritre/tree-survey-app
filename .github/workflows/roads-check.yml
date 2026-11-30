@@ -1,0 +1,29 @@
+name: Road network check
+
+# (1.209) בדיקה ב-PR שמשנה את בניית רשת הכבישים: בונה ומעלה כ-artifact
+on:
+  pull_request:
+    paths: ['tools/build-roads.py', 'js/roads.js', '.github/workflows/roads-check.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: |
+          pip install osmium
+          curl -fsSL --retry 3 -o /tmp/il.osm.pbf https://download.geofabrik.de/asia/israel-and-palestine-latest.osm.pbf
+          ls -la /tmp/il.osm.pbf
+          python tools/build-roads.py /tmp/il.osm.pbf routing
+          gzip -k -9 routing/*.bin && ls -la routing
+      - uses: actions/upload-artifact@v4
+        with:
+          name: routing
+          path: routing/*.bin
