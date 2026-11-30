@@ -2951,17 +2951,34 @@
     return best;
   }
   // נסיעה בכבישים (OSRM, שירות חינמי בלי מפתח): טבלת זמני נסיעה לסידור, ומסלול לציור על המפה
-  const OSRM = 'https://router.project-osrm.org/';
+  // (1.208 ori: "שירות הניתוב לא זמין" בטאבלט בקליטה חלשה) שני שרתי OSRM: אם הראשון לא עונה או נכשל, מנסים את השני,
+  // וכל שרת שנכשל מיד מקבל ניסיון שני אחרי שנייה. שרת שלא ענה תוך 15 שניות: עוברים לבא
+  const OSRM = ['https://router.project-osrm.org/', 'https://routing.openstreetmap.de/routed-car/'];
   const coordsOf = pts => pts.map(p => p.lon.toFixed(6) + ',' + p.lat.toFixed(6)).join(';');
-  async function osrm(path) {
-    const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 15000);
+  let osrmWhy = '';
+  async function osrmOnce(base, path, ms) {
+    const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), ms);
     try {
-      const res = await fetch(OSRM + path, { signal: ctl.signal });
+      const res = await fetch(base + path, { signal: ctl.signal });
       if (!res.ok) throw new Error('שירות הניתוב לא זמין (' + res.status + ')');
       const j = await res.json();
-      if (j.code !== 'Ok') throw new Error('שירות הניתוב: ' + (j.message || j.code));
+      if (j.code !== 'Ok') { const e = new Error('שירות הניתוב: ' + (j.message || j.code)); e.final = j.code === 'NoRoute' || j.code === 'InvalidQuery'; throw e; }
       return j;
+    } catch (e) {
+      if (e.name === 'AbortError') { const x = new Error('השרת לא ענה, כנראה קליטה חלשה'); x.slow = true; throw x; }
+      if (e instanceof TypeError) throw new Error(navigator.onLine === false ? 'אין קליטה' : 'אין חיבור לשרת, כנראה קליטה חלשה');
+      throw e;
     } finally { clearTimeout(t); }
+  }
+  async function osrm(path, ms = 15000) {
+    let err = null;
+    for (const base of OSRM) for (let k = 0; k < 2; k++) {
+      if (navigator.onLine === false) { osrmWhy = 'אין קליטה'; throw new Error(osrmWhy); }
+      try { const j = await osrmOnce(base, path, ms); osrmWhy = ''; return j; }
+      catch (e) { err = e; if (e.final) { osrmWhy = e.message; throw e; } if (e.slow) break; if (!k) await new Promise(r => setTimeout(r, 1000)); }
+    }
+    osrmWhy = err ? err.message : '';
+    throw err;
   }
   async function driveTable(pts) {
     const j = await osrm('table/v1/driving/' + coordsOf(pts) + '?annotations=duration');
@@ -2978,6 +2995,38 @@
       out.km += r.distance / 1000; out.min += r.duration / 60;
     }
     return out;
+  }
+
+  // (1.208) כשיש קליטה טובה: מורידים מראש את אריחי מפת הרקע של אזור התחנות (זום 11-16), כדי שבשטח המפה תופיע גם בקליטה חלשה.
+  // נשמרים ב-Service Worker (sw.js, מטמון האריחים). פעם אחת לכל אזור בשבוע, ורק כשהחיבור לא חלש/חוסך נתונים
+  const tilesWarmed = new Set();
+  function tilesWarm(map, urlOf) {
+    let tm = null;
+    const run = async () => {
+      const cn = navigator.connection || {};
+      if (navigator.onLine === false || cn.saveData || /2g/.test(cn.effectiveType || '') || !navigator.serviceWorker || !navigator.serviceWorker.controller) return;
+      const pts = []; map.eachLayer(m => { if (m instanceof L.Marker) pts.push(m.getLatLng()); });
+      if (pts.length < 2) return;
+      const b = L.latLngBounds(pts).pad(0.1);
+      const key = 'tilesWarm:' + [b.getSouth(), b.getWest(), b.getNorth(), b.getEast()].map(v => v.toFixed(2)).join(',');
+      if (tilesWarmed.has(key)) return; tilesWarmed.add(key);
+      const last = await DB.getKV(key).catch(() => 0);
+      if (last && Date.now() - last < 7 * 864e5) return;
+      const urls = [];
+      for (let z = 11; z <= 16 && urls.length < 2500; z++) {
+        const a = map.project(b.getNorthWest(), z).divideBy(256).floor(), c = map.project(b.getSouthEast(), z).divideBy(256).floor();
+        for (let x = a.x; x <= c.x; x++) for (let y = a.y; y <= c.y; y++) urls.push(urlOf({ x, y, z }));
+      }
+      if (urls.length > 2500) urls.length = 2500;
+      let i = 0, bad = 0;
+      const worker = async () => { while (i < urls.length && bad < 20) { const u = urls[i++]; try { const r = await fetch(u, { mode: 'cors', credentials: 'omit' }); if (!r.ok) bad++; else await r.blob(); } catch (_) { bad++; } } };
+      await Promise.all([worker(), worker(), worker()]);
+      if (bad < 20) DB.setKV(key, Date.now()).catch(() => {});
+      else tilesWarmed.delete(key);
+    };
+    // אחרי שהסמנים עלו והמפה נרגעה
+    const later = () => { clearTimeout(tm); tm = setTimeout(() => run().catch(() => {}), 8000); };
+    later(); map.on('moveend', later);
   }
 
   async function renderRoute(host) {
@@ -3708,7 +3757,7 @@
       const neu = [...ord.map(i => ids[i]), ...rest];
       if (day || fk != null) { const r2 = l.route.slice(); slots.forEach((p, k) => { r2[p] = neu[k]; }); l.route = r2; } else l.route = neu;
       persist(); redraw();
-      ui.toast(cost ? 'המסלול סודר לפי זמן הנסיעה בכבישים' : 'שירות הניתוב לא זמין: המסלול סודר לפי קו אווירי', 3000);
+      ui.toast(cost ? 'המסלול סודר לפי זמן הנסיעה בכבישים' : 'שירות הניתוב לא זמין' + (osrmWhy ? ': ' + osrmWhy : '') + '. המסלול סודר לפי קו אווירי, אפשר ללחוץ שוב כשיש קליטה', 5000);
     }
     // המיקום שלי על המפה (נקודה כחולה כמו בגוגל מפות) + כפתור למרכז אליו
     let me = null, meDot = null, meAcc = null, watch = null, follow = false;
@@ -3767,7 +3816,17 @@
       map.on('popupclose', () => { if (hlPin) { hlPin = null; pinDraws.forEach(f => f()); } });
       map.on('click', e => { if (!pickLoc) return; const f = pickLoc; pickLoc = null; mapEl.classList.remove('picking'); userMoved = true; f(e.latlng); }); mapEl.addEventListener('wheel', () => { userMoved = true; }, { passive: true });
       const g = ui.mapLayers()['גוגל – מפה'];
-      L.tileLayer(g[0], g[1]).addTo(map);
+      // (1.208) אריח של גוגל שלא נטען (קליטה חלשה / שרת לא עונה): אותו אריח ממפת הרחובות של Esri, ואם גם הוא לא - ניסיון חוזר אחרי כמה שניות
+      const base = L.tileLayer(g[0], g[1]).addTo(map);
+      const gUrl = c => L.Util.template(g[0], { s: '0123'[Math.abs(c.x + c.y) % 4], x: c.x, y: c.y, z: c.z });
+      base.on('tileerror', e => {
+        const t = e.tile, c = e.coords; if (!t || !c) return;
+        const n = +(t.dataset.alt || 0); if (n >= 3) return;
+        t.dataset.alt = n + 1;
+        const esri = `https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/${c.z}/${c.y}/${c.x}`;
+        if (n === 0) t.src = esri; else setTimeout(() => { if (t.isConnected) t.src = (n === 1 ? gUrl(c) : esri) + (n === 1 ? '&r=' + Date.now() : ''); }, 4000);
+      });
+      tilesWarm(map, gUrl);
       // (1.142) חיפוש חופשי + חניות חינם (js/mapextras.js)
       if (root.MapExtras) extras = root.MapExtras.attach(map, { ui, search: searchAll, onMoved: () => { userMoved = true; } });
       showMe();

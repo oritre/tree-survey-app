@@ -11,21 +11,27 @@ self.addEventListener('install', e => {
 const PRIVATE = 'tree-survey-private';
 // קוראי ה-DWG (11MB) וה-PDF: לא בהתקנה, אלא בפעם הראשונה שטוענים מדידה, ונשמרים במטמון משלהם שלא נמחק בכל עדכון גרסה
 const DWG = 'tree-survey-readers-1';
+// (1.208) אריחי מפת הרקע (גוגל / Esri) נשמרים בטאבלט במטמון משלהם שלא נמחק בעדכון גרסה:
+// אזור שכבר ראית במפה מופיע מיד גם בקליטה חלשה או בלי קליטה
+const TILES = 'tree-survey-tiles-1';
+const TILE_HOST = /^(mt[0-3]\.google\.com|server\.arcgisonline\.com)$/;
+const TILE_MAX = 6000, TILE_AGE = 60 * 864e5;
 async function keepStamp(keys) {
   for (const k of keys) {
-    if (k === CACHE || k === PRIVATE || k === DWG) continue;
+    if (k === CACHE || k === PRIVATE || k === DWG || k === TILES) continue;
     const r = await (await caches.open(k)).match('template/stamp.png', { ignoreSearch: true });
     if (r && r.ok) { await (await caches.open(PRIVATE)).put('signature.png', r); return; }
   }
 }
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys()
-    .then(keys => keepStamp(keys).catch(() => {}).then(() => Promise.all(keys.filter(k => k !== CACHE && k !== PRIVATE && k !== DWG).map(k => caches.delete(k)))))
+    .then(keys => keepStamp(keys).catch(() => {}).then(() => Promise.all(keys.filter(k => k !== CACHE && k !== PRIVATE && k !== DWG && k !== TILES).map(k => caches.delete(k)))))
     .then(() => self.clients.claim()));
 });
 // קודם מהרשת (כדי לקבל עדכונים), ואם אין קליטה מהמטמון
 self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
+  if (e.request.method === 'GET' && TILE_HOST.test(url.hostname)) { e.respondWith(tile(e.request)); return; }
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
   if (/\/vendor\/(libredwg|pdfjs)\//.test(url.pathname)) {
     e.respondWith(caches.open(DWG).then(c => c.match(e.request, { ignoreSearch: true }).then(hit => hit || fetch(e.request).then(res => {
@@ -70,4 +76,38 @@ async function fromNetOrCache(req) {
   if (r) return r;
   if (first === 'slow') return net.catch(() => Response.error()); // אין עותק במטמון: ממשיכים לחכות לרשת
   return Response.error();
+}
+
+// אריח מפה: מהמטמון אם יש (ומרענן ברקע אם ישן), אחרת מהרשת ונשמר. בקשת CORS כדי שהתשובה לא תהיה "אטומה"
+// (תשובה אטומה תופסת בדפדפן הרבה מקום במטמון). מחזירים ישר אחרי נכשל => המפה מנסה שכבה חלופית
+let tileCount = -1;
+async function tile(req) {
+  const c = await caches.open(TILES);
+  const hit = await c.match(req.url);
+  const get = async () => {
+    let res;
+    try { res = await fetch(req.url, { mode: 'cors', credentials: 'omit' }); } catch (_) { res = null; }
+    if (!res) return fetch(req); // שרת בלי CORS: כמו בלי Service Worker
+    if (res.ok && /^image\//.test(res.headers.get('content-type') || '')) {
+      const h = new Headers(res.headers); h.set('x-saved', String(Date.now()));
+      const body = await res.clone().blob();
+      c.put(req.url, new Response(body, { status: 200, headers: h })).then(trimTiles).catch(() => {});
+    }
+    return res;
+  };
+  if (hit) {
+    if (Date.now() - (+hit.headers.get('x-saved') || 0) > TILE_AGE) get().catch(() => {});
+    return hit;
+  }
+  try { return await get(); } catch (_) { return Response.error(); }
+}
+// לא יותר מ-6000 אריחים (בערך 80MB): הישנים ביותר נמחקים
+async function trimTiles() {
+  if (tileCount >= 0 && ++tileCount < TILE_MAX) return;
+  const c = await caches.open(TILES), keys = await c.keys();
+  tileCount = keys.length;
+  if (keys.length <= TILE_MAX) return;
+  const drop = keys.slice(0, keys.length - Math.floor(TILE_MAX * 0.9));
+  for (const k of drop) await c.delete(k);
+  tileCount = keys.length - drop.length;
 }
