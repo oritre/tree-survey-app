@@ -1,6 +1,6 @@
 name: Road network check
 
-# (1.209) בדיקה ב-PR שמשנה את בניית רשת הכבישים: בונה ומעלה כ-artifact
+# (1.210) בדיקה ב-PR שמשנה את בניית רשת הכבישים: בונה ומעלה כ-artifact
 on:
   pull_request:
     paths: ['tools/build-roads.py', 'js/roads.js', '.github/workflows/roads-check.yml', 'tools/roads-test.js']

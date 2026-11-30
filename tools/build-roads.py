@@ -1,4 +1,4 @@
-# רשת הכבישים של ישראל לניתוב בלי קליטה (1.209, ori): נבנית מ-OpenStreetMap בכל עלייה לאוויר (.github/workflows/pages.yml)
+# רשת הכבישים של ישראל לניתוב בלי קליטה (1.210, ori): נבנית מ-OpenStreetMap בכל עלייה לאוויר (.github/workflows/pages.yml)
 # ונשמרת באתר כקובץ בינארי קטן. האפליקציה (js/roads.js) מורידה אותו פעם אחת לטאבלט ומחשבת בו זמני נסיעה ומסלולים בלי אינטרנט.
 # הרצה: python tools/build-roads.py israel-and-palestine-latest.osm.pbf routing
 #

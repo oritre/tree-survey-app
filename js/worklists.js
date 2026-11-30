@@ -2951,7 +2951,7 @@
     return best;
   }
   // נסיעה בכבישים (OSRM, שירות חינמי בלי מפתח): טבלת זמני נסיעה לסידור, ומסלול לציור על המפה
-  // (1.209 ori: "שירות הניתוב לא זמין" בטאבלט בקליטה חלשה) שני שרתי OSRM: אם הראשון לא עונה או נכשל, מנסים את השני,
+  // (1.210 ori: "שירות הניתוב לא זמין" בטאבלט בקליטה חלשה) שני שרתי OSRM: אם הראשון לא עונה או נכשל, מנסים את השני,
   // וכל שרת שנכשל מיד מקבל ניסיון שני אחרי שנייה. שרת שלא ענה תוך 15 שניות: עוברים לבא
   const OSRM = ['https://router.project-osrm.org/', 'https://routing.openstreetmap.de/routed-car/'];
   const coordsOf = pts => pts.map(p => p.lon.toFixed(6) + ',' + p.lat.toFixed(6)).join(';');
@@ -2984,7 +2984,7 @@
     const j = await osrm('table/v1/driving/' + coordsOf(pts) + '?annotations=duration');
     return j.durations;
   }
-  // (1.209 ori: ניתוב גם בלי קליטה) כל טבלת זמני נסיעה שהתקבלה נשמרת בטאבלט לכל רשימה (KV driveT:<id>, זוגות נקודות).
+  // (1.210 ori: ניתוב גם בלי קליטה) כל טבלת זמני נסיעה שהתקבלה נשמרת בטאבלט לכל רשימה (KV driveT:<id>, זוגות נקודות).
   // בלי קליטה "סדר אוטומטי" משתמש בזמנים השמורים. נקודה שלא נשמרה (למשל המיקום שלי ב-GPS): הנקודה השמורה הכי קרובה עד 400 מ',
   // וזוג שחסר: הערכה לפי קו אווירי. הזמנים השמורים משמשים רק אם יש לפחות 80% מהזוגות בין התחנות
   const ptKey = p => p.lat.toFixed(5) + ',' + p.lon.toFixed(5);
@@ -3015,7 +3015,7 @@
     return all && hit / all >= 0.8 ? m : null;
   }
   // טבלה מהרשת (ונשמרת), ואם אין: מהשמורה. src = 'net' / 'saved'
-  // (1.209 ori: ניתוב מלא בלי קליטה) אם רשת הכבישים של הארץ כבר בטאבלט (js/roads.js): בלי קליטה מחשבים בה מיד,
+  // (1.210 ori: ניתוב מלא בלי קליטה) אם רשת הכבישים של הארץ כבר בטאבלט (js/roads.js): בלי קליטה מחשבים בה מיד,
   // ובקליטה חלשה מחכים לשרת רק 6 שניות. src = 'net' / 'local' (רשת הכבישים בטאבלט) / 'saved'
   const roadsHave = async () => !!(root.Roads && (Roads.ready() || await Roads.have().catch(() => false)));
   const fullM = m => m && m.length && m.every(row => row.every(x => x != null));
@@ -3057,9 +3057,9 @@
     return out;
   }
 
-  // (1.209) כשיש קליטה טובה: מורידים מראש את אריחי מפת הרקע של אזור התחנות (זום 11-16), כדי שבשטח המפה תופיע גם בקליטה חלשה.
+  // (1.210) כשיש קליטה טובה: מורידים מראש את אריחי מפת הרקע של אזור התחנות (זום 11-16), כדי שבשטח המפה תופיע גם בקליטה חלשה.
   // נשמרים ב-Service Worker (sw.js, מטמון האריחים). פעם אחת לכל אזור בשבוע, ורק כשהחיבור לא חלש/חוסך נתונים.
-  // (1.209) כפתור "הורד מפה לאופליין": אותו דבר עכשיו, עד זום 17 (רמת בתים), כל הסמנים כולל רשימות משניות, עם התקדמות
+  // (1.210) כפתור "הורד מפה לאופליין": אותו דבר עכשיו, עד זום 17 (רמת בתים), כל הסמנים כולל רשימות משניות, עם התקדמות
   const tilesWarmed = new Set();
   function tileUrls(map, urlOf, b, zMax, cap) {
     const urls = [];
@@ -3853,7 +3853,7 @@
       const stop = () => { if (watch != null) { watch(); Geo.release(key); } watch = null; window.removeEventListener('hashchange', stop); };
       window.addEventListener('hashchange', stop);
     }
-    // (1.209) הורדת מפת הרקע של כל אזור הרשימה לטאבלט, לעבודה בלי קליטה
+    // (1.210) הורדת מפת הרקע של כל אזור הרשימה לטאבלט, לעבודה בלי קליטה
     let tileUrlOf = null;
     const offBtn = h('button', { class: 'btn small', title: 'שומר בטאבלט את מפת הרקע של כל המוסדות במפה (עד רמת בתים), כדי שתופיע גם בלי קליטה', onclick: async () => {
       if (!map || !tileUrlOf) return;
@@ -3871,9 +3871,9 @@
         (okRoads ? ' רשת הכבישים של כל הארץ בטאבלט: סידור המסלול עובד גם בלי קליטה' : ' רשת הכבישים לא ירדה, לחץ שוב כשיש קליטה טובה'), 6000);
       warmDrive(true);
     } }, '⬇ מפה לאופליין');
-    // (1.209) כשיש קליטה: זמני הנסיעה בין כל התחנות נשמרים מראש, כדי ש"סדר אוטומטי" יעבוד בכבישים גם בלי קליטה
+    // (1.210) כשיש קליטה: זמני הנסיעה בין כל התחנות נשמרים מראש, כדי ש"סדר אוטומטי" יעבוד בכבישים גם בלי קליטה
     let driveWarm = false;
-    // (1.209) רשת הכבישים של הארץ לניתוב בלי קליטה: יורדת לבד פעם אחת כשיש קליטה (כ-10MB), ומתעדכנת פעם בשבוע
+    // (1.210) רשת הכבישים של הארץ לניתוב בלי קליטה: יורדת לבד פעם אחת כשיש קליטה (כ-10MB), ומתעדכנת פעם בשבוע
     function warmRoads(check) {
       if (!root.Roads || navigator.onLine === false) return Promise.resolve(false);
       return Roads.load({ check }).then(() => true, () => false);
@@ -3914,7 +3914,7 @@
       map.on('popupclose', () => { if (hlPin) { hlPin = null; pinDraws.forEach(f => f()); } });
       map.on('click', e => { if (!pickLoc) return; const f = pickLoc; pickLoc = null; mapEl.classList.remove('picking'); userMoved = true; f(e.latlng); }); mapEl.addEventListener('wheel', () => { userMoved = true; }, { passive: true });
       const g = ui.mapLayers()['גוגל – מפה'];
-      // (1.209) אריח של גוגל שלא נטען (קליטה חלשה / שרת לא עונה): אותו אריח ממפת הרחובות של Esri, ואם גם הוא לא - ניסיון חוזר אחרי כמה שניות
+      // (1.210) אריח של גוגל שלא נטען (קליטה חלשה / שרת לא עונה): אותו אריח ממפת הרחובות של Esri, ואם גם הוא לא - ניסיון חוזר אחרי כמה שניות
       const base = L.tileLayer(g[0], g[1]).addTo(map);
       const gUrl = c => L.Util.template(g[0], { s: '0123'[Math.abs(c.x + c.y) % 4], x: c.x, y: c.y, z: c.z });
       base.on('tileerror', e => {
@@ -3925,7 +3925,7 @@
         if (n === 0) t.src = esri; else setTimeout(() => { if (t.isConnected) t.src = (n === 1 ? gUrl(c) : esri) + (n === 1 ? '&r=' + Date.now() : ''); }, 4000);
       });
       tileUrlOf = gUrl; tilesWarm(map, gUrl);
-      if (root.OffMap) OffMap.attach(map, base); // (1.209) בלי קליטה: מפת כל הארץ השמורה מתחת
+      if (root.OffMap) OffMap.attach(map, base); // (1.210) בלי קליטה: מפת כל הארץ השמורה מתחת
       // (1.142) חיפוש חופשי + חניות חינם (js/mapextras.js)
       if (root.MapExtras) extras = root.MapExtras.attach(map, { ui, search: searchAll, onMoved: () => { userMoved = true; } });
       showMe();

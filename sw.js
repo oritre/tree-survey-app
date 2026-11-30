@@ -1,5 +1,5 @@
 // עבודה בלי קליטה: שומר את קבצי האפליקציה במטמון
-const CACHE = 'tree-survey-v1.209.0';
+const CACHE = 'tree-survey-v1.210.0';
 const FILES = ['./', 'index.html', 'style.css', 'manifest.webmanifest', 'vendor/jszip.min.js', 'js/core.js', 'js/excel.js',
   'js/db.js', 'js/telegram.js', 'js/gis.js', 'js/geo.js', 'js/gdrive.js', 'js/sync.js', 'js/annotate.js', 'js/print.js', 'js/camera.js', 'js/voice.js', 'js/gemini.js', 'js/reports.js', 'js/importer.js', 'js/construction-data.js', 'js/construction.js', 'js/construction-pdf.js', 'js/dwgplan.js', 'js/planformats.js', 'js/planview.js', 'template/construction.xltm', 'template/yaala.xlsx', 'js/pdfvec.js', 'vendor/pdf-lib.min.js', 'vendor/fontkit.umd.min.js', 'js/quotes.js', 'js/quote-print.js', 'js/quotes-ui.js', 'template/quotes/construction.dotx', 'template/quotes/construction-tlv.dotx', 'template/quotes/stability.dotx', 'js/cadlink.js', 'js/listdocs.js', 'js/mapextras.js', 'js/skills.js', 'js/roads.js', 'js/offmap.js', 'vendor/pmtiles.min.js', 'vendor/protomaps-leaflet.min.js', 'js/worklists.js', 'js/app.js', 'vendor/leaflet/leaflet.js', 'vendor/leaflet/leaflet.css', 'vendor/proj4.min.js', 'template/survey.xltm', 'template/layout.json', 'template/letterhead.png', 'template/footer.png', 'template/build-logo.png', 'template/build-footer.png', 'js/signature.js', 'fonts/arimo-hebrew-400.ttf', 'fonts/arimo-hebrew-700.ttf', 'fonts/arimo-latin-400.ttf', 'fonts/arimo-latin-700.ttf', 'fonts/arimo-hebrew-400-normal.woff2', 'fonts/arimo-hebrew-700-normal.woff2', 'fonts/arimo-latin-400-normal.woff2', 'fonts/arimo-latin-700-normal.woff2', 'icons/icon-192.png', 'icons/icon-512.png'];
 
@@ -11,7 +11,7 @@ self.addEventListener('install', e => {
 const PRIVATE = 'tree-survey-private';
 // קוראי ה-DWG (11MB) וה-PDF: לא בהתקנה, אלא בפעם הראשונה שטוענים מדידה, ונשמרים במטמון משלהם שלא נמחק בכל עדכון גרסה
 const DWG = 'tree-survey-readers-1';
-// (1.209) אריחי מפת הרקע (גוגל / Esri) נשמרים בטאבלט במטמון משלהם שלא נמחק בעדכון גרסה:
+// (1.210) אריחי מפת הרקע (גוגל / Esri) נשמרים בטאבלט במטמון משלהם שלא נמחק בעדכון גרסה:
 // אזור שכבר ראית במפה מופיע מיד גם בקליטה חלשה או בלי קליטה
 const TILES = 'tree-survey-tiles-1';
 const TILE_HOST = /^(mt[0-3]\.google\.com|server\.arcgisonline\.com)$/;
@@ -33,7 +33,7 @@ self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
   if (e.request.method === 'GET' && TILE_HOST.test(url.hostname)) { e.respondWith(tile(e.request)); return; }
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
-  // (1.209) רשת הכבישים לניתוב בלי קליטה: js/roads.js שומר אותה בעצמו במטמון הקבוע
+  // (1.210) רשת הכבישים לניתוב בלי קליטה: js/roads.js שומר אותה בעצמו במטמון הקבוע
   if (/\/(routing|basemap)\//.test(url.pathname)) return;
   if (/\/vendor\/(libredwg|pdfjs)\//.test(url.pathname)) {
     e.respondWith(caches.open(DWG).then(c => c.match(e.request, { ignoreSearch: true }).then(hit => hit || fetch(e.request).then(res => {

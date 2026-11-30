@@ -1,5 +1,5 @@
 #!/bin/bash
-# מפת OpenStreetMap של כל הארץ לעבודה בלי קליטה (1.209): Protomaps basemap (PMTiles) של ישראל, עד זום 15
+# מפת OpenStreetMap של כל הארץ לעבודה בלי קליטה (1.210): Protomaps basemap (PMTiles) של ישראל, עד זום 15
 # הרצה: bash tools/build-basemap.sh <תיקיית פלט>
 set -euo pipefail
 OUT=${1:-basemap}

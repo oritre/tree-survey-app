@@ -1,7 +1,7 @@
 // אפליקציית סקר בטיחות עצים לטאבלט
 (function () {
   'use strict';
-  const APP_VERSION = '1.209.0';
+  const APP_VERSION = '1.210.0';
   // מצב דיבור מוסתר לבקשת ori (2026-11-03): הכפתור וכרטיס ההגדרות לא מוצגים. הקוד נשאר, true מחזיר אותם
   const VOICE_UI = false;
   const REF_SUFFIX = 'כולל לא להתייחסות';
@@ -848,7 +848,7 @@
     'עירייה – תצלום אוויר': ['city', { maxZoom: 22 }],
     'גוגל – מפה': ['https://mt{s}.google.com/vt/lyrs=m&hl=iw&x={x}&y={y}&z={z}', { subdomains: '0123', maxZoom: 22, maxNativeZoom: 21, attribution: '© Google' }],
   };
-  // (1.209) כל שכבת רקע: כשאין קליטה או שהאריחים נכשלים, מפת כל הארץ השמורה בטאבלט מופיעה מתחת (js/offmap.js)
+  // (1.210) כל שכבת רקע: כשאין קליטה או שהאריחים נכשלים, מפת כל הארץ השמורה בטאבלט מופיעה מתחת (js/offmap.js)
   const offWrap = ly => { if (window.OffMap && ly && ly.on) ly.on('add', () => { if (ly._map) OffMap.attach(ly._map, ly); }); return ly; };
   function tileLayer(url, o) {
     const L = window.L;
@@ -4715,7 +4715,7 @@
   }
 
   // ---------- הגדרות וגיבוי ----------
-  // (1.209 ori) מפה וניתוב לאופליין: מפת כל הארץ (js/offmap.js) + רשת הכבישים (js/roads.js). משמשות לבד כשאין קליטה
+  // (1.210 ori) מפה וניתוב לאופליין: מפת כל הארץ (js/offmap.js) + רשת הכבישים (js/roads.js). משמשות לבד כשאין קליטה
   function offlineCard() {
     const mb = b => Math.round(b / 1048576) + 'MB';
     const mapSt = h('div', { class: 'small' }, 'בודק…'), roadSt = h('div', { class: 'small' }, 'בודק…');

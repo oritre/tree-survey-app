@@ -1,4 +1,4 @@
-// ניתוב בלי קליטה (1.209, ori): רשת הכבישים של כל הארץ (מ-OpenStreetMap, נבנית באתר ע"י tools/build-roads.py)
+// ניתוב בלי קליטה (1.210, ori): רשת הכבישים של כל הארץ (מ-OpenStreetMap, נבנית באתר ע"י tools/build-roads.py)
 // יורדת פעם אחת לטאבלט (כ-10MB, מטמון קבוע של ה-Service Worker) ומחושבים בה זמני נסיעה ומסלול בלי אינטרנט.
 // Roads.ready() -> true אם הרשת בטאבלט. Roads.table(pts) -> מטריצת שניות. Roads.route(pts) -> { line, km, min }
 (function (root) {

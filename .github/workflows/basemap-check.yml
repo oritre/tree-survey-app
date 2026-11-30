@@ -1,6 +1,6 @@
 name: Offline basemap check
 
-# (1.209) בדיקה: בניית מפת OpenStreetMap של כל הארץ (Protomaps, PMTiles) לעבודה בלי קליטה
+# (1.210) בדיקה: בניית מפת OpenStreetMap של כל הארץ (Protomaps, PMTiles) לעבודה בלי קליטה
 on:
   pull_request:
     paths: ['.github/workflows/basemap-check.yml', 'tools/build-basemap.sh', 'tools/offmap-test.js', 'js/offmap.js']

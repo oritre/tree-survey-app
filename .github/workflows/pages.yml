@@ -35,7 +35,7 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url || steps.retry.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
-      # (1.209) מפה וניתוב לאופליין: רשת הכבישים (tools/build-roads.py) ומפת כל הארץ (tools/build-basemap.sh, כ-11 דקות).
+      # (1.210) מפה וניתוב לאופליין: רשת הכבישים (tools/build-roads.py) ומפת כל הארץ (tools/build-basemap.sh, כ-11 דקות).
       # נבנות פעם בחודש ונשמרות ב-cache של GitHub; בשאר העליות לאוויר משתמשים בשמורות. כישלון לא עוצר את העלייה
       - id: month
         run: echo "m=$(date +%Y-%m)" >> "$GITHUB_OUTPUT"
