@@ -1,7 +1,7 @@
 // אפליקציית סקר בטיחות עצים לטאבלט
 (function () {
   'use strict';
-  const APP_VERSION = '1.212.1';
+  const APP_VERSION = '1.212.2';
   const REF_SUFFIX = 'כולל לא להתייחסות';
   // כמה עצים נכנסים לקובץ: סקר יציבות לפי התבנית (72), סקר לבנייה מוסיף עמודים לפי הצורך
   const maxTrees = s => Construction.isConstruction(s) ? Construction.MAX_TREES : Core.MAX_TREES;
@@ -2391,19 +2391,37 @@
     if (Construction.isConstruction(cur) && prev && (prev.species || '').trim()) { t.species = prev.species; t.speciesAuto = true; }
     return t;
   }
+  // (1.212.2, ori) העץ שאחריו נכנס עץ חדש/שכפול: העץ הפתוח עכשיו. בלי עץ פתוח: העץ שנסגר אחרון (השורה הירוקה).
+  // העץ שנבחר לבד בפתיחת הסקר לא נחשב. סקר לבנייה: אין (המספרים מהמדידה)
+  function anchorTree() {
+    if (Construction.isConstruction(cur)) return null;
+    if (curTreeId) return curTreeId !== autoTreeId ? treeById(curTreeId) : null;
+    return lastFor === cur.id ? treeById(lastTreeId) : null;
+  }
   async function addTree() {
     refreshSuggestions();
     await pickNumMode();
-    // (1.200, ori) בתוך עץ פתוח בסקר בטיחות: העץ החדש נכנס מיד אחריו ברשימה, והעצים שאחריו עולים במספר אחד.
-    // בלי עץ פתוח (או בסקר לבנייה, שהמספרים בו מהמדידה): בסוף הרשימה כמו קודם
-    // בסקר חוזר לא מזיזים מספרים, אז העץ החדש מקבל את המספר הבא ונכנס לפי המספר שלו
-    const open = !Construction.isConstruction(cur) && !keepNums() && curTreeId !== autoTreeId ? treeById(curTreeId) : null;
+    // (1.200, ori) בסקר בטיחות העץ החדש נכנס מיד אחרי העץ שאורי נמצא בו, והעצים שאחריו עולים במספר אחד.
+    // (1.212.2) גם בסקר חוזר (1.204): נכנס מיד אחריו בסדר, אבל עם המספר הבא ובלי לשנות מספרים של עצים אחרים
+    // בלי עץ (או בסקר לבנייה): בסוף הרשימה כמו קודם
+    const open = anchorTree();
     const t = makeTree(open);
-    const shifted = open ? insertAfter(open, t) : (cur.trees.push(t), []);
+    const shifted = open ? placeAfter(open, t) : (cur.trees.push(t), []);
     for (const u of shifted) refreshRow(u);
     selectTree(t.id);
     await saveNow();
-    if (shifted.length) toast(`עץ ${t.num} נוסף אחרי ${open.num ? 'עץ ' + open.num : 'העץ הפתוח'}. מספרי ${shifted.length} העצים שאחריו עלו באחד`, 3000);
+    if (open) toast(`עץ ${t.num} נוסף אחרי ${open.num ? 'עץ ' + open.num : 'העץ הפתוח'}` + (shifted.length ? `. מספרי ${shifted.length} העצים שאחריו עלו באחד` : ''), shifted.length ? 3000 : 2000);
+  }
+  // מכניס את t מיד אחרי open. בסקר רגיל במספר שאחרי open (העצים שאחריו עולים באחד), בסקר חוזר במספר שכבר נקבע ל-t
+  function placeAfter(open, t) {
+    if (keepNums() || Core.isOk(t)) { spliceAfter(open, t); return []; }
+    return insertAfter(open, t);
+  }
+  // מכניס את t מיד אחרי open בלי לשנות מספרים. אם המספר של t לא שם אותו שם לבד (סקר חוזר), הסדר נשמר ב-pos
+  function spliceAfter(open, t) {
+    const sorted = Core.sortTrees(cur.trees), at = sorted.indexOf(open);
+    cur.trees.splice(cur.trees.indexOf(open) + 1, 0, t); // עץ תקין שאחרי open נשאר אחרי העץ החדש
+    if (Core.manualOrder(cur.trees) || Core.sortTrees(cur.trees)[at + 1] !== t) { sorted.splice(at + 1, 0, t); sorted.forEach((u, i) => { u.pos = i; }); }
   }
   // מכניס את t מיד אחרי open: המספר שאחרי המספר האחרון עד open (כולל), ומקדם את העצים שמהמספר הזה והלאה
   function insertAfter(open, t) {
@@ -2414,8 +2432,7 @@
     const used = new Set(cur.trees.flatMap(u => Core.expandNum(u.num) || []));
     const shifted = used.has(n) ? Core.renumber(cur.trees, null, k => k >= n ? k + 1 : k) : [];
     t.num = String(n);
-    cur.trees.splice(cur.trees.indexOf(open) + 1, 0, t); // עץ תקין שאחרי open נשאר אחרי העץ החדש
-    if (Core.manualOrder(cur.trees)) { sorted.splice(at + 1, 0, t); sorted.forEach((u, i) => { u.pos = i; }); }
+    spliceAfter(open, t);
     return shifted;
   }
 
@@ -2428,19 +2445,10 @@
     t.notes = src.notes || '';
     t.urgency = src.urgency || '';
     if (src.urgencyAuto) t.urgencyAuto = true; else delete t.urgencyAuto;
-    // (1.209, ori) כמו "עץ חדש" (1.200): השכפול נכנס מיד אחרי העץ המקורי, והעצים שאחריו עולים במספר אחד.
-    // בסקר חוזר לא מזיזים מספרים (1.204), אז השכפול מקבל את המספר הבא כמו קודם
-    const inPlace = !keepNums() && cur.trees.includes(src);
-    let shifted = [];
-    if (Core.isOk(t)) { // עץ תקין בלי מספר, כמו המקור. נכנס מיד אחריו בלי לשנות מספרים
-      t.num = '';
-      if (inPlace) {
-        const sorted = Core.sortTrees(cur.trees), at = sorted.indexOf(src);
-        cur.trees.splice(cur.trees.indexOf(src) + 1, 0, t);
-        if (Core.manualOrder(cur.trees)) { sorted.splice(at + 1, 0, t); sorted.forEach((u, i) => { u.pos = i; }); }
-      } else cur.trees.push(t);
-    } else if (inPlace) shifted = insertAfter(src, t);
-    else cur.trees.push(t);
+    // (1.209, ori) כמו "עץ חדש" (1.200): השכפול נכנס מיד אחרי העץ שאורי נמצא בו (המקור), והעצים שאחריו עולים באחד.
+    // (1.212.2) גם בסקר חוזר (1.204): מיד אחריו בסדר, עם המספר הבא ובלי לשנות מספרים. עץ תקין: בלי מספר, כמו המקור
+    if (Core.isOk(t)) t.num = '';
+    const shifted = cur.trees.includes(src) ? placeAfter(src, t) : (cur.trees.push(t), []);
     for (const u of shifted) refreshRow(u);
     selectTree(t.id);
     await saveNow();
