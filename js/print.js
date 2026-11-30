@@ -398,6 +398,8 @@
 
   // תמונה קטנה יותר לדוח: התא בנספח ברוחב ~5 ס"מ, אין טעם לשמור 4000 פיקסלים.
   // aspect (רוחב/גובה): התמונה נחתכת מהמרכז ליחס של התא, כדי שתמלא את כל התא כמו השאר
+  // (1.215, ori) תמונות ב-PDF: 720 פיקסלים (~225 נקודות לאינץ' בתא, חד בהדפסה). היה 1100 ו-0.85, ריכוז דוחות יצא 59MB
+  const PHOTO_SIDE = 720, PHOTO_Q = 0.72;
   async function shrink(blob, maxSide, aspect, quality) {
     const bmp = await createImageBitmap(blob);
     let sx = 0, sy = 0, sw = bmp.width, sh = bmp.height;
@@ -477,7 +479,7 @@
         const b = await getPhotoBlob(id);
         if (b) {
           const key = id + ':' + b.size + ':' + aspect.toFixed(3);
-          if (!shrunk.has(key)) shrunk.set(key, shrink(b, 1100, aspect).then(blobToDataUrl));
+          if (!shrunk.has(key)) shrunk.set(key, shrink(b, PHOTO_SIDE, aspect, PHOTO_Q).then(blobToDataUrl));
           photoUrls[slotKey(slot)] = await shrunk.get(key);
         }
         if (onProgress) onProgress(++n, slots.length + 1);
@@ -532,7 +534,7 @@
         const b = await getPhotoBlob(items[i].id);
         if (b) {
           const key = 'pp:' + items[i].id + ':' + b.size;
-          if (!shrunk.has(key)) shrunk.set(key, shrink(b, 1100, (cellW - 2 * PAD) / (imgH - 2 * PAD)).then(async sb => ({ url: await blobToDataUrl(sb), bmp: await createImageBitmap(sb) })));
+          if (!shrunk.has(key)) shrunk.set(key, shrink(b, PHOTO_SIDE, (cellW - 2 * PAD) / (imgH - 2 * PAD), PHOTO_Q).then(async sb => ({ url: await blobToDataUrl(sb), bmp: await createImageBitmap(sb) })));
           const r = await shrunk.get(key);
           pics[i] = { url: r.url, w: r.bmp.width, h: r.bmp.height };
         }

@@ -270,5 +270,96 @@
     return box;
   }
 
-  root.PdfVec = { fromHtml, loadLibs, view, readData };
+  // ---------- הקטנת PDF (1.215, ori) ----------
+  // ריכוז דוחות של 15 סקרים יצא 59MB: 53MB תמונות (1100 פיקסלים, ~350 נקודות לאינץ' בתא) ועוד פס תחתית שנשמר בכל סקר מחדש.
+  // compact: (1) תמונה שמופיעה כמה פעמים (פס תחתית, לוגו, רקע עמוד מכל סקר) נשמרת פעם אחת;
+  // (2) תמונת JPEG גדולה מ-PHOTO_SIDE מוקטנת ל-PHOTO_SIDE (~225 נקודות לאינץ' בתא התמונה, חד בהדפסה). עובד גם על PDF ישן מהדרייב
+  const PHOTO_SIDE = 720, PHOTO_Q = 0.72;
+  function fnv(b) { let x = 0x811c9dc5; for (let i = 0; i < b.length; i++) x = Math.imul(x ^ b[i], 0x01000193); return (x >>> 0).toString(36); }
+  async function compact(doc) {
+    const L = root.PDFLib, { PDFName, PDFRawStream, PDFDict, PDFArray, PDFRef, PDFNumber } = L;
+    const ctx = doc.context, N = s => PDFName.of(s);
+    const imgs = [];
+    for (const [ref, obj] of ctx.enumerateIndirectObjects()) {
+      if (obj instanceof PDFRawStream && obj.dict.get(N('Subtype')) === N('Image')) imgs.push({ ref, obj });
+    }
+    // (2) הקטנת תמונות JPEG גדולות
+    for (const it of imgs) {
+      const d = it.obj.dict, f = d.lookup(N('Filter'));
+      const dct = f === N('DCTDecode') || (f instanceof PDFArray && f.size() === 1 && f.lookup(0) === N('DCTDecode'));
+      const cs = d.lookup(N('ColorSpace'));
+      if (!dct || d.has(N('SMask')) || d.has(N('Decode')) || (cs !== N('DeviceRGB') && cs !== N('DeviceGray'))) continue;
+      const w = d.lookup(N('Width')), hh = d.lookup(N('Height'));
+      const W = w instanceof PDFNumber ? w.asNumber() : 0, H = hh instanceof PDFNumber ? hh.asNumber() : 0;
+      if (!W || !H || Math.max(W, H) <= PHOTO_SIDE * 1.08) continue;
+      try {
+        // imageOrientation none: ב-PDF התמונה מוצגת בלי סיבוב EXIF, אז גם אחרי ההקטנה
+        const bmp = await createImageBitmap(new Blob([it.obj.contents], { type: 'image/jpeg' }), { imageOrientation: 'none' });
+        const k = PHOTO_SIDE / Math.max(bmp.width, bmp.height);
+        const c = document.createElement('canvas');
+        c.width = Math.max(1, Math.round(bmp.width * k)); c.height = Math.max(1, Math.round(bmp.height * k));
+        const g = c.getContext('2d'); g.imageSmoothingQuality = 'high';
+        g.drawImage(bmp, 0, 0, c.width, c.height);
+        if (bmp.close) bmp.close();
+        const out = new Uint8Array(await (await new Promise(r => c.toBlob(r, 'image/jpeg', PHOTO_Q))).arrayBuffer());
+        if (out.length >= it.obj.contents.length * 0.9) continue;
+        it.obj = ctx.stream(out, { Type: 'XObject', Subtype: 'Image', Width: c.width, Height: c.height, BitsPerComponent: 8, ColorSpace: 'DeviceRGB', Filter: 'DCTDecode' });
+        ctx.assign(it.ref, it.obj);
+      } catch (_) { /* תמונה שהדפדפן לא מצליח לפענח נשארת כמו שהיא */ }
+    }
+    // (1) תמונות זהות -> עותק אחד. קודם המסכות (שקיפות), ואז התמונות שמפנות אליהן
+    const dup = new Map(); // ref.tag -> canonical ref
+    const keyOf = o => {
+      const d = o.dict, parts = ['Width', 'Height', 'BitsPerComponent', 'ColorSpace', 'Filter', 'DecodeParms', 'Decode', 'SMask'].map(k => {
+        let v = d.get(N(k));
+        if (v instanceof PDFRef && dup.has(v.tag)) v = dup.get(v.tag);
+        return v ? String(v) : '';
+      });
+      return parts.join('|') + '|' + o.contents.length + ':' + fnv(o.contents);
+    };
+    const masks = new Set(imgs.map(it => it.obj.dict.get(N('SMask'))).filter(r => r instanceof PDFRef).map(r => r.tag));
+    for (const pass of [true, false]) {
+      const seen = new Map();
+      for (const it of imgs) {
+        if (masks.has(it.ref.tag) !== pass || dup.has(it.ref.tag)) continue;
+        const k = keyOf(it.obj);
+        if (seen.has(k)) dup.set(it.ref.tag, seen.get(k)); else seen.set(k, it.ref);
+      }
+    }
+    if (!dup.size) return;
+    // מחליפים כל הפניה לעותק כפול בהפניה לעותק הראשון, ומוחקים את הכפולים
+    const fix = (o, vis) => {
+      if (o instanceof PDFRawStream) o = o.dict;
+      if (!o || vis.has(o)) return;
+      if (o instanceof PDFDict) {
+        vis.add(o);
+        for (const [k, v] of o.entries()) {
+          if (v instanceof PDFRef) { if (dup.has(v.tag)) o.set(k, dup.get(v.tag)); }
+          else fix(v, vis);
+        }
+      } else if (o instanceof PDFArray) {
+        vis.add(o);
+        for (let i = 0; i < o.size(); i++) {
+          const v = o.get(i);
+          if (v instanceof PDFRef) { if (dup.has(v.tag)) o.set(i, dup.get(v.tag)); }
+          else fix(v, vis);
+        }
+      }
+    };
+    const vis = new Set();
+    for (const [, obj] of ctx.enumerateIndirectObjects()) fix(obj, vis);
+    for (const it of imgs) if (dup.has(it.ref.tag)) ctx.delete(it.ref);
+  }
+  // blob של PDF -> blob קטן יותר (או אותו blob, אם לא הצליח או לא נחסך כלום)
+  async function compactBlob(blob) {
+    try {
+      await loadLibs();
+      const doc = await root.PDFLib.PDFDocument.load(new Uint8Array(await blob.arrayBuffer()), { ignoreEncryption: true, updateMetadata: false });
+      await compact(doc);
+      const bytes = await doc.save();
+      return bytes.length < blob.size * 0.95 ? new Blob([bytes], { type: 'application/pdf' }) : blob;
+    } catch (_) { return blob; }
+  }
+
+  root.PdfVec = { fromHtml, loadLibs, view, readData, compact, compactBlob };
 })(self);
