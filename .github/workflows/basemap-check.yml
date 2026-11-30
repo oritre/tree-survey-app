@@ -3,7 +3,7 @@ name: Offline basemap check
 # (1.209) בדיקה: בניית מפת OpenStreetMap של כל הארץ (Protomaps, PMTiles) לעבודה בלי קליטה
 on:
   pull_request:
-    paths: ['.github/workflows/basemap-check.yml', 'tools/build-basemap.sh']
+    paths: ['.github/workflows/basemap-check.yml', 'tools/build-basemap.sh', 'tools/offmap-test.js', 'js/offmap.js']
 
 permissions:
   contents: read
@@ -19,4 +19,14 @@ jobs:
           distribution: temurin
           java-version: '21'
       - run: bash tools/build-basemap.sh basemap
-      - run: ls -la basemap
+      - run: ls -la basemap && cat basemap/index.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm install --no-save --no-package-lock playwright@1.47.2 && npx playwright install --with-deps chromium
+      - run: node tools/offmap-test.js
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: offmap-shot
+          path: offmap-shot.png

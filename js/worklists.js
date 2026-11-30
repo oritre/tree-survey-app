@@ -3925,6 +3925,7 @@
         if (n === 0) t.src = esri; else setTimeout(() => { if (t.isConnected) t.src = (n === 1 ? gUrl(c) : esri) + (n === 1 ? '&r=' + Date.now() : ''); }, 4000);
       });
       tileUrlOf = gUrl; tilesWarm(map, gUrl);
+      if (root.OffMap) OffMap.attach(map, base); // (1.209) בלי קליטה: מפת כל הארץ השמורה מתחת
       // (1.142) חיפוש חופשי + חניות חינם (js/mapextras.js)
       if (root.MapExtras) extras = root.MapExtras.attach(map, { ui, search: searchAll, onMoved: () => { userMoved = true; } });
       showMe();

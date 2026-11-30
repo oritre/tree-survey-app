@@ -8,11 +8,14 @@ git clone --depth 1 https://github.com/protomaps/basemaps "$W/bm"
 (cd "$W/bm/tiles" && mvn -q -B -DskipTests package)
 JAR=$(ls "$W"/bm/tiles/target/*-with-deps.jar | head -1)
 mkdir -p "$W/data/sources"
-curl -fsSL --retry 6 --retry-all-errors --retry-delay 15 -o "$W/data/sources/israel-and-palestine.osm.pbf" https://download.geofabrik.de/asia/israel-and-palestine-latest.osm.pbf
+if [ -n "${PBF:-}" ] && [ -f "$PBF" ]; then cp "$PBF" "$W/data/sources/israel-and-palestine.osm.pbf"; else
+  curl -fsSL --retry 6 --retry-all-errors --retry-delay 15 -o "$W/data/sources/israel-and-palestine.osm.pbf" https://download.geofabrik.de/asia/israel-and-palestine-latest.osm.pbf; fi
 (cd "$W" && java -Xmx6g -jar "$JAR" --download --area=israel-and-palestine --maxzoom=15 --output="$W/israel.pmtiles" 2>&1 | tail -40)
 mkdir -p "$OUT"
 NAME="israel-$(date +%Y%m%d).pmtiles"
-cp "$W/israel.pmtiles" "$OUT/$NAME"
-SIZE=$(stat -c %s "$OUT/$NAME")
-echo "{\"file\":\"$NAME\",\"bytes\":$SIZE,\"built\":\"$(date +%F)\"}" > "$OUT/index.json"
+# חלקים של 40MB (קבצים קטנים יותר לאתר, וההורדה בטאבלט ממשיכה מאיפה שנעצרה)
+(cd "$OUT" && split -b 40m -d -a 2 "$W/israel.pmtiles" "$NAME.")
+SIZE=$(stat -c %s "$W/israel.pmtiles")
+PARTS=$(cd "$OUT" && for f in "$NAME".*; do printf '{"f":"%s","b":%s},' "$f" "$(stat -c %s "$f")"; done)
+echo "{\"file\":\"$NAME\",\"bytes\":$SIZE,\"built\":\"$(date +%F)\",\"parts\":[${PARTS%,}]}" > "$OUT/index.json"
 cat "$OUT/index.json"
