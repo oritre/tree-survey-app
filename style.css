@@ -820,3 +820,6 @@ body:has(> .modal) .wl-mapview { visibility: hidden; }
 .modal > .card:has(> .wl-modal-x) { position: relative; }
 .wl-modal-x { position: absolute; top: 8px; left: 8px; z-index: 2; width: 40px; height: 40px; font-size: 20px; }
 .modal > .card:has(> .wl-modal-x) > h2 { padding-left: 44px; }
+/* (1.214) ✕ שנוסף לכל חלון: אם השורה הראשונה אינה כותרת (למשל שורה עם כפתורים), מפנים לו מקום */
+.modal > .card > .mb-x + :not(h2) { padding-left: 44px; min-height: 40px; }
+.modal > .card:has(> .mb-x) { position: relative; }
