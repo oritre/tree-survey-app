@@ -322,13 +322,23 @@
       back ? homeBtn() : null,
       h('h1', {}, h('span', { class: 't' }, t.title), t.sub ? h('span', { class: 'sub' }, t.sub) : null),
       h('button', { class: 'sync-pill icon-btn ' + syncClass(), id: 'syncPill', title: 'מצב הגיבוי (לחיצה: בקרת גיבוי)', onclick: () => go('#/health') }, h('span', { class: 'dot' }), h('span', { class: 'txt' }, syncText())), ...right,
-      powerBtn());
+      refreshBtn(), powerBtn());
   }
 
   // כפתור בית: חזרה למסך הראשי מכל מסך
   function homeBtn() {
     const b = h('button', { class: 'icon-btn home-btn', title: 'מסך הבית', 'aria-label': 'מסך הבית', onclick: () => go('#/') });
     b.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-8 9 8"/><path d="M5 9.5V21h5v-6h4v6h5V9.5"/></svg>';
+    return b;
+  }
+
+  // (1.208, ori) כפתור רענון ליד הכיבוי: "משיכה לרענון" כבויה, אז מרעננים מכאן. שומר קודם ואז טוען מחדש
+  function refreshBtn() {
+    const b = h('button', { class: 'icon-btn power-btn refresh-btn', title: 'רענון', 'aria-label': 'רענון האפליקציה', onclick: async () => {
+      try { await saveNow(); } catch (e) {}
+      location.reload();
+    } });
+    b.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4v5h-5"/></svg>';
     return b;
   }
 
