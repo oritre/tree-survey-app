@@ -19,7 +19,7 @@ jobs:
           python-version: '3.12'
       - run: |
           pip install osmium
-          curl -fsSL --retry 3 -o /tmp/il.osm.pbf https://download.geofabrik.de/asia/israel-and-palestine-latest.osm.pbf
+          curl -fsSL --retry 6 --retry-all-errors --retry-delay 15 -o /tmp/il.osm.pbf https://download.geofabrik.de/asia/israel-and-palestine-latest.osm.pbf
           ls -la /tmp/il.osm.pbf
           python tools/build-roads.py /tmp/il.osm.pbf routing
           gzip -k -9 routing/*.bin && ls -la routing

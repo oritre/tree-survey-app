@@ -43,7 +43,7 @@ jobs:
         continue-on-error: true
         run: |
           pip install osmium
-          curl -fsSL --retry 3 -o /tmp/il.osm.pbf https://download.geofabrik.de/asia/israel-and-palestine-latest.osm.pbf
+          curl -fsSL --retry 6 --retry-all-errors --retry-delay 15 -o /tmp/il.osm.pbf https://download.geofabrik.de/asia/israel-and-palestine-latest.osm.pbf
           python tools/build-roads.py /tmp/il.osm.pbf routing
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
