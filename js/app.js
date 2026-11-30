@@ -1,7 +1,7 @@
 // אפליקציית סקר בטיחות עצים לטאבלט
 (function () {
   'use strict';
-  const APP_VERSION = '1.207.1';
+  const APP_VERSION = '1.208.0';
   // מצב דיבור מוסתר לבקשת ori (2026-11-03): הכפתור וכרטיס ההגדרות לא מוצגים. הקוד נשאר, true מחזיר אותם
   const VOICE_UI = false;
   const REF_SUFFIX = 'כולל לא להתייחסות';
@@ -2258,6 +2258,8 @@
       const dx = e.touches[0].clientX - st.x, dy = e.touches[0].clientY - st.y;
       if (!st.on) {
         if (dy < -6 || (Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy))) { st = null; return; }
+        // (1.208) גם לפני שההחלקה מתחילה: תנועה למטה לא תפעיל את "משיכה לרענון" של הדפדפן
+        if (dy > 0 && dy >= Math.abs(dx) && (window.scrollY || document.documentElement.scrollTop || 0) <= 0) e.preventDefault();
         if (dy < 14 || dy < Math.abs(dx) * 1.5) return;
         st.on = true; pane.classList.add('dragging');
       }
