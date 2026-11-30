@@ -3,7 +3,7 @@ name: Road network check
 # (1.209) בדיקה ב-PR שמשנה את בניית רשת הכבישים: בונה ומעלה כ-artifact
 on:
   pull_request:
-    paths: ['tools/build-roads.py', 'js/roads.js', '.github/workflows/roads-check.yml']
+    paths: ['tools/build-roads.py', 'js/roads.js', '.github/workflows/roads-check.yml', 'tools/roads-test.js']
 
 permissions:
   contents: read
@@ -23,6 +23,7 @@ jobs:
           ls -la /tmp/il.osm.pbf
           python tools/build-roads.py /tmp/il.osm.pbf routing
           gzip -k -9 routing/*.bin && ls -la routing
+          node tools/roads-test.js routing
       - uses: actions/upload-artifact@v4
         with:
           name: routing
