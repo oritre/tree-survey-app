@@ -462,11 +462,10 @@
   // רשומה בהיסטוריה עם אותה כתובת (בלי hashchange): "אחורה" מוציא אותה ורק סוגר את החלון.
   // מחזיר done(): לקרוא כשהחלון נסגר מכפתור. back=true (סגירה בלי מעבר מסך) מוציא את הרשומה מההיסטוריה
   function backClose(ov, onBack) {
-    let on = true;
-    const onPop = () => { if (!on) return; on = false; window.removeEventListener('popstate', onPop); if (document.body.contains(ov)) onBack(); };
-    try { history.pushState({ wlModal: Date.now() }, ''); } catch (e) { return () => {}; }
-    window.addEventListener('popstate', onPop);
-    return back => { if (!on) return; on = false; window.removeEventListener('popstate', onPop); if (back && history.state && history.state.wlModal) history.back(); };
+    // (1.214) דרך המחסנית המשותפת BackGuard (annotate.js), כמו כל שאר החלונות. back לא נחוץ יותר: הרשומה יוצאת לבד
+    if (!root.BackGuard) return () => {};
+    const release = BackGuard.push(() => { if (document.body.contains(ov)) onBack(); });
+    return () => release();
   }
   const xBtn = (h, fn) => h('button', { class: 'icon-btn wl-modal-x', title: 'סגור וחזור', 'aria-label': 'סגור', onclick: fn }, '✕');
   async function askTwins(l, r) {

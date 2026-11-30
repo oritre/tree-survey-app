@@ -1,7 +1,7 @@
 // אפליקציית סקר בטיחות עצים לטאבלט
 (function () {
   'use strict';
-  const APP_VERSION = '1.212.2';
+  const APP_VERSION = '1.214.0';
   const REF_SUFFIX = 'כולל לא להתייחסות';
   // כמה עצים נכנסים לקובץ: סקר יציבות לפי התבנית (72), סקר לבנייה מוסיף עמודים לפי הצורך
   const maxTrees = s => Construction.isConstruction(s) ? Construction.MAX_TREES : Core.MAX_TREES;
@@ -283,6 +283,8 @@
         cur = Sync.holding(m[1]) || await Sync.refresh(m[1]) || await DB.getSurvey(m[1]);
         if (!cur || cur.deleted) { cur = null; location.hash = '#/'; return; }
         const next = await onOpenSurvey(cur);
+        // (1.214) ביטול בשאלת התאריך: חוזרים למסך שממנו נפתח הסקר
+        if (!next) { cur = null; leaveCancelled(m[1]); return; }
         if (next !== cur) { if (surveyFrom[m[1]]) noteFrom(next.id, surveyFrom[m[1]]); cur = null; go('#/s/' + next.id + '/details'); return; }
         migrateSite(cur);
         for (const t of cur.trees) { delete t._gpsBusy; delete t._gpsRefine; delete t._gpsAcc; Core.normalizePhotos(t); }
@@ -562,10 +564,11 @@
     } catch (_) {} finally { cleaning = false; }
   }
 
-  // חלון בחירה: מחזיר את value של הכפתור שנלחץ
+  // חלון בחירה: מחזיר את value של הכפתור שנלחץ.
+  // (1.214, ori) ✕, "אחורה" של אנדרואיד או לחיצה מחוץ לחלון = ביטול: מחזיר null (וכל מי ששואל לא עושה כלום)
   function askChoice(title, sub, options) {
     return new Promise(resolve => {
-      const ov = h('div', { class: 'modal' },
+      const ov = h('div', { class: 'modal', onclick: e => { if (e.target === ov) { ov.remove(); resolve(null); } } },
         h('div', { class: 'card stack', style: 'max-width:440px;width:92%' },
           h('h2', { style: 'margin:0;font-size:21px' }, title),
           sub ? h('div', { class: 'muted small' }, sub) : null,
@@ -573,6 +576,13 @@
             o.label, o.hint ? h('div', { class: 'small', style: 'font-weight:400;opacity:.8' }, o.hint) : null))));
       document.body.append(ov);
     });
+  }
+
+  // סקר שהפתיחה שלו בוטלה: אחורה למסך הקודם; אם אין לאן (נפתח ישר מקישור), לדף הבית
+  async function leaveCancelled(id) {
+    if (window.BackGuard) await BackGuard.settled();
+    history.back();
+    setTimeout(() => { if (location.hash.startsWith('#/s/' + id)) location.replace('#/'); }, 500);
   }
 
   // פתיחת סקר קיים מיום אחר: שואלים אם לעדכן את התאריך. עדכון תאריך = סקר חדש, והסקר הקודם נשאר כמו שהוא
@@ -583,6 +593,7 @@
         { value: 'keep', label: `לא, להמשיך את הסקר מ-${fmtDate(s.date)}`, hint: 'הגרסה הקודמת נשמרת בענן לפני העריכה' },
         { value: 'new', primary: true, label: `כן, סקר חדש בתאריך ${fmtDate(t)}`, hint: 'העצים, ההערות והתמונות מועתקים (סקר חוזר)' },
       ]);
+      if (choice == null) return null; // בוטל: לא פותחים את הסקר
       if (choice !== 'keep') {
         const n = await copySurvey(s, true);
         toast(`נפתח סקר חדש בתאריך ${fmtDate(t)}. הסקר מ-${fmtDate(s.date)} נשאר כמו שהוא.`, 4000);
@@ -731,7 +742,7 @@
     await saveNow();
     const msg = h('div', {}, 'שומר ומגבה…');
     const closeBtn = h('button', { class: 'btn primary block', onclick: () => finish(true) }, 'סגור עכשיו');
-    const ov = h('div', { class: 'modal', style: 'z-index:100' }, h('div', { class: 'card stack', style: 'max-width:420px;width:92%' },
+    const ov = h('div', { class: 'modal', style: 'z-index:100', 'data-noback': true }, h('div', { class: 'card stack', style: 'max-width:420px;width:92%' },
       h('h2', { style: 'margin:0;font-size:21px' }, 'כיבוי'), msg, closeBtn));
     document.body.append(ov);
     let done = false;
@@ -2371,16 +2382,19 @@
     return cur.numMode === 'fill' ? Core.freeNum(cur.trees) : Core.nextNum(cur.trees, true);
   }
   // שואלים פעם אחת בסקר חוזר, כשיש מספרים פנויים לפני המספר האחרון
+  // מחזיר false אם החלון בוטל (✕ / אחורה): אז לא מוסיפים עץ ולא שומרים כלום
   async function pickNumMode() {
-    if (!keepNums() || cur.numMode) return;
+    if (!keepNums() || cur.numMode) return true;
     const last = +Core.nextNum(cur.trees, true) - 1, free = +Core.freeNum(cur.trees);
-    if (!last || free > last) return;
+    if (!last || free > last) return true;
     const s = cur;
     const v = await askChoice('מאיזה מספר להמשיך?', `בסקר הזה העצים נשארים עם המספרים שעל הגזעים. המספר האחרון הוא ${last}, ויש מספרים פנויים לפניו.`, [
       { value: 'after', primary: true, label: `להמשיך מ-${last + 1}`, hint: `העצים החדשים יקבלו ${last + 1}, ${last + 2}…` },
       { value: 'fill', label: `להתחיל מ-${free}`, hint: 'העצים החדשים יקבלו את המספרים הפנויים לפי הסדר, ואחרי שייגמרו ממשיכים אחרי האחרון' },
     ]);
+    if (v == null) return false;
     s.numMode = v; saveSoon();
+    return true;
   }
 
   function makeTree(after) {
@@ -2400,7 +2414,7 @@
   }
   async function addTree() {
     refreshSuggestions();
-    await pickNumMode();
+    if (!(await pickNumMode())) return;
     // (1.200, ori) בסקר בטיחות העץ החדש נכנס מיד אחרי העץ שאורי נמצא בו, והעצים שאחריו עולים במספר אחד.
     // (1.212.2) גם בסקר חוזר (1.204): נכנס מיד אחריו בסדר, אבל עם המספר הבא ובלי לשנות מספרים של עצים אחרים
     // בלי עץ (או בסקר לבנייה): בסוף הרשימה כמו קודם
@@ -2439,7 +2453,7 @@
   // סקר בטיחות: "שכפל עץ" = עץ חדש במספר הבא עם אותו מין, הערות/טיפול מומלץ ודחיפות. בלי תמונות, נ"צ או שדות אחרים
   async function duplicateTree(src) {
     refreshSuggestions();
-    await pickNumMode();
+    if (!(await pickNumMode())) return;
     const t = makeTree();
     t.species = src.species || '';
     t.notes = src.notes || '';
@@ -2994,6 +3008,7 @@
           h('div', { class: 'row', style: 'justify-content:space-between' },
             h('button', { class: 'btn', onclick: () => close(null) }, 'אחר כך'),
             h('button', { class: 'btn primary big', onclick: ok }, 'שמור'))));
+      ov.__back = () => close(null); // ✕ / אחורה = "אחר כך"
       document.body.append(ov);
       setTimeout(() => inp.focus(), 50);
     });
@@ -3276,6 +3291,7 @@
         list,
         h('div', { class: 'row', style: 'justify-content:flex-end' }, h('button', { class: 'btn primary big', onclick: () => done() }, 'סיום'))));
     draw();
+    ov.__back = () => done(); // ✕ / אחורה = "סיום" (השינויים כבר נשמרו תוך כדי)
     document.body.append(ov);
     await new Promise(r => { done = r; });
     ov.remove();
@@ -4458,7 +4474,7 @@
           folders.length ? null : h('div', { class: 'muted small', style: 'grid-column:1/-1' }, 'אין כאן תתי תיקיות')].filter(Boolean));
       } catch (e) { list.replaceChildren(h('div', { style: 'grid-column:1/-1' }, (e instanceof OD.AuthError ? 'צריך להתחבר לגוגל דרייב. ' : 'נכשל: ') + e.message)); }
     };
-    const ov = h('div', { style: 'position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:90;display:flex;align-items:center;justify-content:center;padding:16px' },
+    const ov = h('div', { class: 'modal', style: 'z-index:90', onclick: e => { if (e.target === ov) close(); } },
       h('div', { class: 'card stack', style: 'width:min(560px,100%)' },
         h('div', { class: 'muted small' }, note || 'הסקרים הישנים יחופשו רק בתיקייה שתבחר ובכל התיקיות שבתוכה'),
         title, list, h('div', { class: 'row' }, choose, h('button', { class: 'btn', onclick: close }, 'ביטול'))));

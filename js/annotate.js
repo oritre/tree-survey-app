@@ -54,30 +54,82 @@
     }
   }
 
-  // כפתור החזרה של הטאבלט סוגר את המסך העליון (מצלמה / סימון) במקום לצאת למסך הראשי.
-  // push(fn) מוסיף רשומה בהיסטוריה; fn נקרא כשלוחצים חזרה. מחזיר release() לסגירה רגילה מהכפתורים
+  // כפתור החזרה של הטאבלט סוגר את המסך העליון (מצלמה / סימון / חלון) במקום לצאת למסך הקודם.
+  // push(fn) מוסיף רשומה בהיסטוריה (אותה כתובת); fn נקרא כשלוחצים חזרה. מחזיר release() לסגירה רגילה מהכפתורים.
+  // (1.214, ori) מחסנית אחת לכל החלונות. סגירה בכפתור מוציאה את הרשומה מההיסטוריה רק אם לא עברו בינתיים מסך
+  // (אחרת "אחורה" היה מבטל את המעבר); רשומה כזו שנשארה מתחת למסך אחר מדלגים עליה כשחוזרים אליה.
   const BackGuard = (() => {
-    const stack = [];
-    let skip = 0;
-    window.addEventListener('popstate', () => {
-      if (skip) { skip--; return; }
-      const fn = stack.pop();
-      if (fn) fn();
+    const stack = []; // {key, fn}
+    const tag = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    let seq = 0, skip = 0, waiters = [];
+    const settle = () => { if (skip) return; const w = waiters; waiters = []; w.forEach(f => f()); };
+    const skipBack = () => { skip++; history.back(); setTimeout(() => { if (skip) { skip = 0; settle(); } }, 1500); };
+    window.addEventListener('popstate', e => {
+      if (skip) { skip--; settle(); return; }
+      const key = e.state && e.state.backGuard;
+      const i = key ? stack.findIndex(x => x.key === key) : -1;
+      // כל החלונות שהרשומה שלהם מעל המקום שחזרנו אליו נסגרים, מהעליון
+      for (const x of stack.splice(i + 1).reverse()) { try { x.fn(); } catch (err) { console.error(err); } }
+      if (key && i < 0) skipBack(); // רשומה של חלון שכבר נסגר
     });
     return {
       push(fn) {
-        history.pushState({ backGuard: stack.length + 1 }, '', location.href);
-        stack.push(fn);
+        const key = tag + ':' + (++seq);
+        try { history.pushState({ backGuard: key }, '', location.href); } catch (e) { return () => {}; }
+        stack.push({ key, fn });
         return () => {
-          const i = stack.indexOf(fn);
+          const i = stack.findIndex(x => x.key === key);
           if (i < 0) return; // כבר נסגר בכפתור החזרה
           stack.splice(i, 1);
-          skip++;
-          history.back();
+          // אחרי שהקוד שסגר את החלון סיים (אולי עבר מסך): אם עדיין עומדים על הרשומה של החלון, מוציאים אותה
+          setTimeout(() => { if (!skip && history.state && history.state.backGuard === key) skipBack(); }, 0);
         };
       },
+      // מבטיח שאין "אחורה" פנימי באמצע (לפני history.back() של הקוד עצמו)
+      settled() { return new Promise(r => setTimeout(() => { if (skip) waiters.push(r); else r(); }, 10)); },
+      get open() { return stack.length; },
     };
   })();
+
+  // (1.214, ori) כל חלון (.modal) וכל מסך מלא שנפתח מעל (צפייה ב-PDF, מסמך, מפה, מדידה): "אחורה" של אנדרואיד
+  // סוגר אותו, ולחלון יש ✕ בפינה. הסגירה = ביטול: ov.__back אם הוגדר, אחרת לחיצה על הרקע (כמו לחיצה מחוץ לחלון),
+  // אחרת כפתור "סגור"/"ביטול" שבחלון. חלון עם data-noback לא נסגר (למשל כיבוי). חלונות הרשימות (wl-modal-x) מטפלים בעצמם
+  const CLOSE_WORDS = ['סגור', 'סגירה', 'ביטול'];
+  const isGuarded = el => el.nodeType === 1 && el.parentNode === document.body && !el.hasAttribute('data-noback')
+    && (el.classList.contains('modal') || el.classList.contains('pdfv') || el.classList.contains('map-ov'));
+  function cancelOverlay(ov) {
+    if (!ov.isConnected) return;
+    if (typeof ov.__back === 'function') return ov.__back();
+    if (ov.classList.contains('modal')) {
+      ov.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      if (!ov.isConnected) return;
+    }
+    const scope = ov.querySelector(':scope > .annot-bar') || ov;
+    const btn = [...scope.querySelectorAll('button')].reverse().find(b => !b.classList.contains('mb-x') && CLOSE_WORDS.includes(b.textContent.trim()));
+    if (btn) { btn.click(); if (!ov.isConnected) return; }
+    if (ov.classList.contains('modal') && !btn) ov.remove();
+  }
+  function guardOverlay(ov) {
+    if (ov.__mbRelease || ov.querySelector('.wl-modal-x')) return;
+    const card = ov.classList.contains('modal') && ov.querySelector(':scope > .card');
+    if (card && !card.querySelector(':scope > .mb-x')) {
+      card.prepend(Object.assign(document.createElement('button'), {
+        className: 'icon-btn wl-modal-x mb-x', type: 'button', title: 'סגור וחזור', textContent: '✕',
+        onclick: e => { e.stopPropagation(); cancelOverlay(ov); },
+      }));
+      card.firstChild.setAttribute('aria-label', 'סגור');
+    }
+    ov.__mbRelease = BackGuard.push(() => { ov.__mbRelease = null; cancelOverlay(ov); });
+  }
+  function watchOverlays() {
+    new MutationObserver(recs => {
+      for (const r of recs) {
+        for (const n of r.removedNodes) if (n.__mbRelease) { const f = n.__mbRelease; n.__mbRelease = null; f(); }
+        for (const n of r.addedNodes) if (isGuarded(n)) guardOverlay(n);
+      }
+    }).observe(document.body, { childList: true });
+  }
+  if (document.body) watchOverlays(); else document.addEventListener('DOMContentLoaded', watchOverlays);
 
   function render(ctx, img, strokes, W, H, bri) {
     drawImageBri(ctx, img, W, H, bri == null ? briOf(strokes) : bri);
