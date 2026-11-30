@@ -14,6 +14,11 @@ construction survey (סקר עצים להיתר בנייה, `template/constructi
 route map, price quotes, BricsCAD link. Data lives on the device (IndexedDB) and syncs to
 Google Drive; photos also back up to a Telegram bot.
 
+## Removed (don't look for them)
+Voice mode + Gemini (voice.js, gemini.js), OneDrive client (onedrive.js) and the one-time
+OneDrive→Drive migration were removed in v1.212.0. Old `geminiKey`/`voiceLog` values may still
+sit in user data; they are ignored.
+
 ## Rules for every change
 - Several threads work in parallel. Before merge/deploy: pull latest `main`, rebase, re-run
   checks, bump the version ABOVE the newest on main, never force-push main.
@@ -27,8 +32,9 @@ Google Drive; photos also back up to a Telegram bot.
 ## Architecture conventions
 - Each `js/*.js` is an IIFE that publishes one global: `root.X = {...}` (see table).
   Load order is the `<script>` order in `index.html`; `app.js` is last and uses all of them.
-- UI is built with `h(tag, attrs, ...kids)` (DOM helper, defined in app.js, copies in a few
-  files) and re-rendered on navigation. No framework.
+- UI is built with `h(tag, attrs, ...kids)` (DOM helper in app.js "עזרים") and re-rendered on
+  navigation. No framework. Small one-liners like `esc`/`fmtDate` are local per file on purpose
+  (they differ: quote escaping, 2- vs 4-digit year).
 - Routing: hash routes in `route()` in app.js: `#/` home, `#/s/<id>/<tab>[/t/<treeId>]`
   survey (tabs: details, trees, photos, export…), `#/cloud`, `#/health`, `#/summary/…`,
   `#/import`, `#/settings`, `#/skills/…`, `#/multi`, `#/quotes…` (QuotesUI), `#/lists…` (WorkLists).
@@ -52,7 +58,6 @@ Google Drive; photos also back up to a Telegram bot.
 | annotate.js | Annotate, BackGuard | photo markup editor (strokes, brightness); Android back handling |
 | print.js | ReportPrint | safety report PDF, photo appendix pages, fonts |
 | camera.js | Camera | in-app camera |
-| voice.js, gemini.js | Voice, Gemini | hands-free voice mode. UI HIDDEN (`VOICE_UI = false` in app.js) |
 | reports.js | Reports | pines summary Excel, share map HTML, managers report |
 | importer.js | Importer | import old safety Excels (+ photos from same-name PDF) |
 | construction-data.js | ConstructionData | tables generated from the construction template (don't hand-edit) |
@@ -65,6 +70,8 @@ Google Drive; photos also back up to a Telegram bot.
 | quotes.js / quote-print.js / quotes-ui.js | Quotes / QuotePrint / QuotesUI | price quotes from Word templates (template/quotes/*.dotx): parse/build docx, PDF, screens |
 | cadlink.js | CadLink | BricsCAD sync via tsv files + `oritrees://` link (desktop helper in tools/bricscad) |
 | listdocs.js | ListDocs | documents per work list (entry permits…), viewer, Drive sync |
+| roads.js | Roads | offline road routing (Israel road network from tools/build-roads.py): drive-time table, route line |
+| offmap.js | OffMap | offline Israel base map (PMTiles from tools/build-basemap.sh), download in Settings, under every map |
 | mapextras.js | MapExtras | route map extras: free search, parking layer, own spots |
 | skills.js | Skills | per-job rules ("כישורים לעבודות"), e.g. ירושלים כללי, קב"ט colors |
 | worklists.js | WorkLists | work lists (see sections below) |
@@ -96,13 +103,12 @@ Vendor (don't edit): `vendor/` jszip, pdf-lib, fontkit, leaflet, proj4; lazy-loa
 | פרטי אורנים (1.116, ori) | per-pine popup |
 | GPS | `renderGps`, `pickOnMap` |
 | תמונות | `renderPhotos`, capture, move photo between trees |
-| מצב דיבור | voice mode (hidden) |
 | הפקה | `renderExport`, `renderConstructionExport`, Excel/PDF/ZIP/DXF, Yaala, approval letter |
 | צפייה ב-PDF ושליחה | PDF view/share |
 | PDF אחד לכמה סקרים | combined PDF |
 | שליחת כמה סקרים במייל אחד | `renderMultiSend` |
 | הגדרות וגיבוי | `renderSettings` (lists, Telegram, Drive, backup/restore) |
-| הפעלה | startup, migrations (`moveToGdrive`…), SW update check |
+| הפעלה | startup, one-time list migrations, SW update check |
 
 ## js/worklists.js sections (grep `// ---------- <name>`)
 אחסון וסנכרון · קריאת קובץ (import Excel) · סקרים קודמים · פתיחת סקר משורה ·
