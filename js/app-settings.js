@@ -1,0 +1,224 @@
+// מסך ההגדרות והגיבוי
+'use strict';
+  // ---------- הגדרות וגיבוי ----------
+  // (1.210 ori) מפה וניתוב לאופליין: מפת כל הארץ (js/offmap.js) + רשת הכבישים (js/roads.js). משמשות לבד כשאין קליטה
+  function offlineCard() {
+    const mb = b => Math.round(b / 1048576) + 'MB';
+    const mapSt = h('div', { class: 'small' }, 'בודק…'), roadSt = h('div', { class: 'small' }, 'בודק…');
+    const bar = h('progress', { max: 100, value: 0, style: 'width:100%', hidden: true });
+    let busy = false;
+    async function show() {
+      const m = window.OffMap ? await OffMap.status().catch(() => ({})) : {};
+      mapSt.textContent = m.have ? `✓ מפת כל הארץ בטאבלט (${mb(m.ix.bytes || 0)}, מעודכנת ל-${m.ix.built || '?'})` : '✗ מפת כל הארץ עוד לא בטאבלט';
+      const r = window.Roads && await Roads.have().catch(() => false);
+      const ri = window.Roads && Roads.info();
+      roadSt.textContent = r ? '✓ רשת הכבישים לניתוב בטאבלט' + (ri && ri.built ? ` (מעודכנת ל-${ri.built})` : '') : '✗ רשת הכבישים לניתוב עוד לא בטאבלט';
+    }
+    const dl = h('button', { class: 'btn primary', onclick: async () => {
+      if (busy) return; busy = true; dl.disabled = true; bar.hidden = false;
+      try {
+        if (navigator.onLine === false) throw new Error('צריך קליטה (עדיף Wi‑Fi)');
+        mapSt.textContent = 'מוריד את מפת כל הארץ…';
+        await OffMap.download((d, n) => { bar.value = Math.round(d / n * 100); mapSt.textContent = `מוריד את מפת כל הארץ… ${mb(d)} מתוך ${mb(n)}`; });
+        roadSt.textContent = 'מוריד את רשת הכבישים…';
+        await Roads.load({ check: true });
+        toast('המפה והניתוב לאופליין מוכנים. כשאין קליטה הם ישמשו לבד', 4000);
+      } catch (e) { toast('ההורדה נעצרה: ' + e.message + '. לחיצה נוספת ממשיכה מאיפה שנעצר', 6000); }
+      busy = false; dl.disabled = false; bar.hidden = true; show();
+    } }, '⬇ הורד / עדכן מפה וניתוב לאופליין');
+    const del = h('button', { class: 'btn', onclick: async () => { if (!confirm('למחוק מהטאבלט את מפת כל הארץ? (רשת הכבישים נשארת)')) return; await OffMap.remove(); show(); } }, 'מחק מפה');
+    show();
+    return h('div', { class: 'card stack' },
+      h('h2', { style: 'margin:0;font-size:20px' }, 'מפה וניתוב לאופליין'),
+      h('div', { class: 'muted small' }, 'מפת כל הארץ (OpenStreetMap, כ-150MB) ורשת הכבישים לסידור המסלול. כשאין קליטה או שגוגל לא נטען, המפה מופיעה לבד בכל המפות באפליקציה, והסידור האוטומטי מחושב בטאבלט. עם קליטה רואים את גוגל כרגיל. עדיף להוריד ב-Wi‑Fi, ולעדכן פעם בכמה חודשים.'),
+      mapSt, roadSt, bar, h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' }, dl, del));
+  }
+  async function renderSettings() {
+    const app = $('#app');
+    const token = await DB.getKV('tgToken', '');
+    const chatName = await DB.getKV('tgChatName', '');
+    const chat = await DB.getKV('tgChat', '');
+    const tgStatus = h('div', { class: 'small', role: 'status' }, chat ? `✓ מחובר לצ'אט: ${chatName || chat}` : '');
+    const tokenIn = h('input', { class: 'in', value: token, placeholder: '123456:ABC…', dir: 'ltr', autocomplete: 'off' });
+    const chk = (key, def, label) => h('label', { class: 'row', style: 'cursor:pointer' },
+      h('input', { type: 'checkbox', style: 'width:24px;height:24px', checked: undefined, onchange: e => DB.setKV(key, e.target.checked), oncreate: null }), label);
+    const annotateAfter = chk('annotateAfter', true, 'אחרי צילום לפתוח מסך סימון על התמונה (קווים וחצים)');
+    annotateAfter.firstChild.checked = await DB.getKV('annotateAfter', true);
+    const inAppCamera = chk('inAppCamera', true, 'מצלמה מהירה בתוך האפליקציה (צילום ברצף). כבוי = אפליקציית המצלמה של המכשיר');
+    inAppCamera.firstChild.checked = await DB.getKV('inAppCamera', true);
+    const camFast = chk('camFast', true, 'צילום מיידי: התמונה נלקחת ברגע הלחיצה (הפריים החד ביותר מהמצלמה). כבוי = הצילום של המצלמה עצמה, שלוקח כמה שניות');
+    camFast.firstChild.checked = await DB.getKV('camFast', true);
+    const curOrient = await DB.getKV('orientLock', 'start');
+    const orientSel = h('select', { class: 'in', onchange: async e => { await DB.setKV('orientLock', e.target.value); applyOrientation(); toast('נשמר'); } },
+      [['start', 'נעול בכיוון שבו האפליקציה נפתחה'], ['portrait', 'תמיד לאורך'], ['landscape', 'תמיד לרוחב'], ['any', 'מסתובב עם הטאבלט']]
+        .map(([v, l]) => h('option', { value: v, selected: v === curOrient ? '' : null }, l)));
+    const shareFiles = chk('shareFiles', false, 'במקום הורדה, לפתוח את תפריט השיתוף (לשליחה לדרייב, וואטסאפ וכו\')');
+    shareFiles.firstChild.checked = await DB.getKV('shareFiles', false);
+    const speciesTa = h('textarea', { class: 'in', style: 'min-height:140px' });
+    speciesTa.value = (await DB.getKV('species', null) || SPECIES_SEED).join('\n');
+    const cNotesTa = h('textarea', { class: 'in', style: 'min-height:110px' });
+    cNotesTa.value = (await DB.getKV('constructionNotes', null) || CONSTRUCTION_NOTES_SEED).join('\n');
+    const phrasesTa = h('textarea', { class: 'in', style: 'min-height:140px' });
+    phrasesTa.value = (await DB.getKV('phrases', null) || PHRASE_SEED).join('\n');
+    const backupStatus = h('div', { class: 'small', role: 'status' });
+    const odClientIn = h('input', { class: 'in', value: await OD.clientId(), dir: 'ltr', placeholder: '1234567890-xxxx.apps.googleusercontent.com', autocomplete: 'off' });
+    const odSecretIn = h('input', { class: 'in', value: await OD.clientSecret(), dir: 'ltr', placeholder: 'GOCSPX-…', autocomplete: 'off' });
+    const hasSecret = !!(await OD.clientSecret());
+    // פרטי החיבור לגוגל מוסתרים; נפתחים רק בלחיצה על "החלף" (או כשעוד אין סוד במכשיר הזה)
+    const credBox = h('div', { class: 'stack', hidden: hasSecret },
+      field('מזהה הלקוח מגוגל (Client ID). מובנה באפליקציה, משנים רק אם יוצרים לקוח חדש', odClientIn),
+      field('הסוד מגוגל (Client secret). מקלידים פעם אחת בכל מכשיר', odSecretIn));
+    const credLine = h('div', { class: 'row small' },
+      h('span', {}, 'פרטי החיבור לגוגל: ' + (hasSecret ? 'שמורים במכשיר' : 'חסר הסוד (Client secret)')),
+      h('button', { class: 'btn', onclick: () => { credBox.hidden = !credBox.hidden; } }, 'החלף'));
+    const archive = await DB.getKV('gdArchive', null);
+    const archLine = h('div', { class: 'row small' },
+      h('span', {}, 'תיקיית הארכיון לחיפוש סקרים ישנים: ', h('b', {}, archive ? archive.name : 'כל הדרייב')),
+      h('button', { class: 'btn', onclick: () => pickDriveFolder() }, 'בחר תיקייה'),
+      archive ? h('button', { class: 'btn', onclick: async () => { await DB.setKV('gdArchive', null); renderSettings(); } }, 'כל הדרייב') : null);
+    const odRootIn = h('input', { class: 'in', value: await DB.getKV('odRoot', 'סקרי עצים') });
+    const odConnected = await OD.connected();
+    const odUser = await DB.getKV('odUser', '');
+    const hasSig = await Sig.load();
+    const sigInput = h('input', { type: 'file', accept: 'image/png', hidden: true, onchange: async e => {
+      const f = e.target.files[0]; if (!f) return;
+      try { await Sig.set(f); toast('החתימה נשמרה במכשיר ובגוגל דרייב'); renderSettings(); } catch (err) { toast(err.message, 4000); }
+    } });
+    const odStatus = h('div', { class: 'small', role: 'status' },
+      Sync.state.odNeedsLogin ? 'צריך להתחבר מחדש.' : odConnected ? `✓ מחובר${odUser ? ' כ-' + odUser : ''}` : '');
+
+    app.replaceChildren(
+      bar('הגדרות', '#/'),
+      h('main', { class: 'stack', style: 'max-width:820px;margin:0 auto' },
+        h('div', { class: 'card stack' },
+          h('h2', { style: 'margin:0;font-size:20px' }, 'בוט טלגרם'),
+          h('ol', { class: 'small', style: 'margin:0;padding-inline-start:20px' },
+            h('li', {}, 'פותחים בוט חדש לגיבוי ב-BotFather (/newbot) ומדביקים כאן את הטוקן שלו. אפשר להדביק את כל ההודעה של BotFather.'),
+            h('li', {}, 'שולחים לבוט בטלגרם הודעה כלשהי, למשל /start, מהחשבון או מהקבוצה שאליה התמונות צריכות להגיע.'),
+            h('li', {}, 'לוחצים "חבר".')),
+          field('טוקן הבוט', tokenIn),
+          h('div', { class: 'row' },
+            h('button', { class: 'btn primary', onclick: async () => {
+              // הטוקן נראה כך: 123456789:AAH...  מחלצים אותו גם מתוך הודעה שלמה של BotFather או עם רווחים
+              const raw = tokenIn.value;
+              const mt = raw.match(/\d{6,12}:[A-Za-z0-9_-]{30,}/) || raw.replace(/\s+/g, '').match(/\d{6,12}:[A-Za-z0-9_-]{35}/);
+              if (!mt) { tgStatus.textContent = raw ? 'זה לא נראה כמו טוקן. טוקן נראה כך: 123456789:AAH... (מספר, נקודתיים, אותיות)' : ''; return; }
+              const tk = mt[0];
+              tokenIn.value = tk;
+              tgStatus.textContent = 'בודק…';
+              try {
+                const me = await TG.getMe(tk);
+                const c = await TG.findChat(tk);
+                if (!c) { tgStatus.textContent = `הבוט @${me.username} תקין, אבל לא מצאתי הודעה אליו. שלח לו /start ולחץ שוב.`; return; }
+                await DB.setKV('tgToken', tk); await DB.setKV('tgChat', c.id); await DB.setKV('tgChatName', c.name || '');
+                Sync.settingsChanged(); // אותו טוקן בכל המכשירים
+                await TG.sendText(tk, c.id, '✓ אפליקציית סקר העצים מחוברת. כל תמונה שמצלמים באפליקציה תגובה לכאן.');
+                Sync.kick(true);
+                tgStatus.textContent = `✓ מחובר לצ'אט: ${c.name || c.id} דרך @${me.username}`;
+              } catch (e) { tgStatus.textContent = 'החיבור נכשל: ' + e.message; }
+            } }, 'חבר'),
+            token ? h('button', { class: 'btn', onclick: async () => {
+              if (!confirm('לנתק את הטלגרם בכל המכשירים?')) return;
+              await DB.setKV('tgToken', ''); await DB.setKV('tgChat', ''); await DB.setKV('tgChatName', ''); Sync.settingsChanged(); renderSettings();
+            } }, 'נתק') : null),
+          h('div', { class: 'muted small' }, 'הטוקן נשמר גם בגוגל דרייב, כך שבכל מכשיר שמתחבר לגוגל דרייב הטלגרם מתחבר לבד. החלפת טוקן כאן מעדכנת את כל המכשירים.'),
+          tgStatus),
+        h('div', { class: 'card stack' },
+          h('h2', { style: 'margin:0;font-size:20px' }, 'גוגל דרייב'),
+          h('div', { class: 'muted small' }, `אקסל ו-PDF נשמרים בתיקיית הדוחות, בשתי תיקיות ראשיות: "${Sync.TYPE_DIRS.safety}" (תיקייה לכל פרויקט, ובתוכה קב"ט ושכונה לפי הרשימה) ו"${Sync.TYPE_DIRS.build}" (תיקייה לכל פרויקט, ובתוכה תיקייה לכל סקר). הנתונים, התמונות וההגדרות המשותפות נשמרים בתיקייה "גיבוי אפליקציית סקרי עצים".`),
+          odConnected ? splitLine() : null,
+          odStatus,
+          credLine, credBox,
+          archLine,
+          field('תיקיית הדוחות בגוגל דרייב (אקסל ו-PDF; הגיבוי נשמר בנפרד ב"גיבוי אפליקציית סקרי עצים")', odRootIn),
+          h('div', { class: 'row' },
+            h('button', { class: 'btn primary', onclick: async () => {
+              // מזהה זהה למובנה לא נשמר, כדי שעדכון של המזהה המובנה יגיע לכל המכשירים
+              const cid = odClientIn.value.trim();
+              await DB.setKV('gdClientId', cid === OD.defaultClientId ? '' : cid); await DB.setKV('gdClientSecret', odSecretIn.value.trim());
+              if (!odSecretIn.value.trim()) { credBox.hidden = false; odSecretIn.focus(); odStatus.textContent = 'הדבק את הסוד (Client secret) מגוגל ולחץ שוב.'; return; } await DB.setKV('odRoot', odRootIn.value.trim() || 'סקרי עצים');
+
+              if (!navigator.onLine) { odStatus.textContent = 'צריך קליטה כדי להתחבר.'; return; }
+              await saveNow();
+              try { await OD.beginLogin(); } catch (e) { odStatus.textContent = e.message; }
+            } }, odConnected && !Sync.state.odNeedsLogin ? 'התחבר מחדש' : 'התחבר לגוגל דרייב'),
+            odConnected ? h('button', { class: 'btn', onclick: async () => { await OD.logout(); renderSettings(); } }, 'נתק') : null,
+            h('button', { class: 'btn', onclick: async () => { await DB.setKV('odRoot', odRootIn.value.trim() || 'סקרי עצים'); toast('נשמר'); } }, 'שמור תיקייה'))),
+        h('div', { class: 'card stack' },
+          h('h2', { style: 'margin:0;font-size:20px' }, 'חתימה וחותמת'),
+          h('div', { class: 'muted small' }, 'נכנסת לדוחות ולהצעות המחיר. נשמרת רק במכשיר ובתיקיית הגיבוי בגוגל דרייב, לא באתר של האפליקציה. מכשיר שמתחבר לגוגל דרייב טוען אותה לבד. קובץ PNG עם רקע שקוף.'),
+          hasSig ? h('img', { src: Sig.src, alt: 'חתימה וחותמת', style: 'max-width:180px;max-height:160px;background:#fff;border:1px solid var(--line, #ddd);border-radius:8px;padding:6px' })
+            : h('div', { class: 'small' }, 'אין חתימה במכשיר הזה.'),
+          h('div', { class: 'row' },
+            h('button', { class: 'btn primary', onclick: () => { sigInput.value = ''; sigInput.click(); } }, hasSig ? 'החלף' : 'הוסף חתימה')),
+          sigInput),
+        h('div', { class: 'card stack' },
+          h('h2', { style: 'margin:0;font-size:20px' }, 'עבודה בשטח'),
+          inAppCamera, camFast, annotateAfter, shareFiles, field('כיוון המסך באפליקציה', orientSel)),
+        offlineCard(),
+        cadCard(),
+        Skills.settingsCard(),
+        h('div', { class: 'card stack' },
+          h('h2', { style: 'margin:0;font-size:20px' }, 'רשימות בחירה'),
+          h('div', { class: 'muted small' }, 'שורה לכל פריט. ההערות מתחת לשדה ההערות הן רק מה שכתוב כאן (בלי למידה מהסקרים). מין שתכתוב כאן ואינו ברשימה נוסף לרשימת המינים בסקר בטיחות במקומו לפי א-ב (בסקר לבנייה לא).'),
+          field('מיני עצים', speciesTa),
+          field('הערות וטיפול מומלץ בסקר בטיחות (כפתורים מתחת להערות)', phrasesTa),
+          field('הערות בסקר לבנייה (כפתורים מתחת להערות)', cNotesTa),
+          h('button', { class: 'btn primary', onclick: async () => {
+            const lines = ta => ta.value.split('\n').map(s => s.trim()).filter(Boolean);
+            await DB.setKV('species', lines(speciesTa)); await DB.setKV('phrases', lines(phrasesTa)); await DB.setKV('constructionNotes', lines(cNotesTa)); refreshSuggestions(); Sync.listsChanged();
+            toast('נשמר');
+          } }, 'שמור רשימות')),
+        h('div', { class: 'card stack' },
+          h('h2', { style: 'margin:0;font-size:20px' }, 'גיבוי'),
+          h('div', { class: 'muted small' }, 'כל הסקרים והתמונות בקובץ אחד. כדאי לשמור אותו בדרייב מדי פעם, ובטח לפני החלפת טאבלט או ניקוי של כרום.'),
+          h('div', { class: 'row' },
+            h('button', { class: 'btn primary', onclick: () => backup(backupStatus) }, 'גיבוי מלא'),
+            h('button', { class: 'btn', onclick: () => { $('#restoreInput').value = ''; $('#restoreInput').click(); } }, 'שחזור מגיבוי')),
+          backupStatus),
+        h('p', { class: 'muted small', style: 'text-align:center' }, 'גרסה ' + APP_VERSION)));
+  }
+
+  async function backup(status) {
+    status.textContent = 'מכין גיבוי…';
+    const zip = new JSZip();
+    const surveys = await DB.allSurveys();
+    zip.file('data.json', JSON.stringify({ app: 'tree-survey', version: APP_VERSION, surveys }, null, 1));
+    let n = 0;
+    for (const s of surveys) for (const t of s.trees) for (const p of t.photos || []) {
+      const d = await DB.getPhoto(p.id);
+      if (d && d.blob) { // תמונות שפונו מהטאבלט כבר נמצאות בגוגל דרייב
+        zip.file('photos/' + p.id + '.jpg', d.blob); n++;
+        if (d.orig) zip.file('photos/' + p.id + '.orig.jpg', d.orig);
+        if (d.strokes && d.strokes.length) zip.file('photos/' + p.id + '.strokes.json', JSON.stringify(d.strokes));
+      }
+    }
+    const blob = await zip.generateAsync({ type: 'blob' });
+    await deliver(blob, `גיבוי סקרי עצים ${fmtDate(today()).replace(/\//g, '.')}.zip`);
+    status.textContent = `גובו ${surveys.length} סקרים ו-${n} תמונות.`;
+  }
+
+  $('#restoreInput').addEventListener('change', async e => {
+    const f = e.target.files[0];
+    if (!f) return;
+    try {
+      const zip = await JSZip.loadAsync(f);
+      const data = JSON.parse(await zip.file('data.json').async('string'));
+      const existing = new Set((await DB.allSurveys()).map(s => s.id));
+      let added = 0, skipped = 0;
+      for (const s of data.surveys) {
+        if (existing.has(s.id) && !confirm(`הסקר "${s.site}" כבר קיים בטאבלט. להחליף אותו בגרסה מהגיבוי?`)) { skipped++; continue; }
+        for (const t of s.trees) for (const p of t.photos || []) {
+          const pf = zip.file('photos/' + p.id + '.jpg');
+          if (!pf) continue;
+          const blob = new Blob([await pf.async('uint8array')], { type: 'image/jpeg' });
+          const of = zip.file('photos/' + p.id + '.orig.jpg'), sf = zip.file('photos/' + p.id + '.strokes.json');
+          const orig = of ? new Blob([await of.async('uint8array')], { type: 'image/jpeg' }) : null;
+          const strokes = sf ? JSON.parse(await sf.async('string')) : null;
+          await DB.putPhoto({ id: p.id, blob, orig, strokes, thumb: null, w: p.w, h: p.h });
+        }
+        await DB.putSurvey(s); added++;
+      }
+      toast(`שוחזרו ${added} סקרים` + (skipped ? `, ${skipped} דולגו` : ''), 4000);
+    } catch (err) { toast('השחזור נכשל: ' + err.message, 4000); }
+  });

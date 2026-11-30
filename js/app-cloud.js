@@ -1,0 +1,486 @@
+// חיפוש סקרים בענן, עותקי האקסל של סקר לבנייה, הארכיון בגוגל דרייב, ייבוא סקרים ישנים מאקסל
+'use strict';
+  // ---------- חיפוש סקרים בענן ----------
+  // כל הסקרים שעלו לגוגל דרייב, מכל מכשיר. אפשר לפתוח סקר כמו שהוא, או להתחיל ממנו סקר חדש (למשל בשנה הבאה)
+  let cloudCache = null;
+  async function renderCloud() {
+    const app = $('#app');
+    const q = h('input', { class: 'in', type: 'search', placeholder: 'סמל מוסד, שם, רחוב, עיר או פרויקט', style: 'font-size:18px' });
+    const list = h('div', { class: 'stack' });
+    const msg = h('div', { class: 'muted small', role: 'status' });
+    const arch = h('div', { class: 'stack' });
+    // סקרים שהוסרו מהדף הראשי (בטאבלט, גם בלי קליטה): פתיחה או החזרה לדף הראשי
+    const offBox = h('div', { class: 'stack' });
+    const drawOff = async () => {
+      const off = (await DB.allSurveys()).filter(s => s.offHome).sort((a, b) => (b.offHome || 0) - (a.offHome || 0));
+      const words = q.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+      const shown = off.filter(s => { const t = [s.code, s.siteName, s.street, s.city, s.project, s.site].join(' ').toLowerCase(); return words.every(w => t.includes(w)); });
+      offBox.replaceChildren(...(off.length ? [h('h2', { class: 'proj-head' }, `הוסרו מהדף הראשי (${off.length})`),
+        ...shown.map(s => h('div', { class: 'card stack' },
+          h('div', { class: 't', style: 'font-weight:600' }, s.site || 'סקר ללא שם'),
+          h('div', { class: 'muted small' }, [s.code ? 'סמל ' + s.code : null, s.project, fmtDate(s.date)].filter(Boolean).join(' · ')),
+          h('div', { class: 'row' },
+            h('button', { class: 'btn primary', onclick: async () => { await setOffHome(s, false); toast('הסקר חזר לדף הראשי', 2500); drawOff(); } }, 'החזר לדף הראשי'),
+            h('button', { class: 'btn', onclick: () => go('#/s/' + s.id) }, 'פתח'))))] : []));
+    };
+    q.addEventListener('input', drawOff);
+    const archBtn = h('button', { class: 'btn primary', onclick: () => searchArchive(q.value, arch, archBtn) }, '🔎 חפש גם בארכיון בגוגל דרייב (קובצי אקסל)');
+    const archive = await DB.getKV('gdArchive', null);
+    const archWhere = h('div', { class: 'muted small' }, 'הארכיון: ' + (archive ? 'התיקייה "' + archive.name + '" ותתי התיקיות שלה' : 'כל הדרייב') + ' · ',
+      h('a', { href: '#/settings' }, 'שינוי בהגדרות'));
+    q.addEventListener('keydown', e => { if (e.key === 'Enter') searchArchive(q.value, arch, archBtn); });
+    app.replaceChildren(bar('חיפוש סקרים בענן', '#/'), h('main', { class: 'stack', style: 'max-width:820px;margin:0 auto' }, q,
+      h('div', { class: 'row' }, archBtn, h('button', { class: 'btn', onclick: () => go('#/import') }, '📥 ייבוא סקרים ישנים מאקסל')), archWhere, arch, offBox, msg, list));
+    drawOff();
+    if (!(await OD.connected())) { msg.textContent = 'צריך לחבר את גוגל דרייב בהגדרות כדי לחפש בענן.'; return; }
+    if (archive && navigator.onLine) OD.folderTree(archive.id).catch(() => {}); // מכין מראש את מבנה התיקיות של הארכיון, כדי שהחיפוש יהיה מהיר
+    const local = new Map((await DB.allSurveys()).map(s => [s.id, s]));
+    const draw = () => {
+      const words = q.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+      const hay = e => [e.code, e.siteName, e.street, e.city, e.project, e.site, e.manager].join(' ').toLowerCase();
+      const found = (cloudCache || []).filter(e => words.every(w => hay(e).includes(w)))
+        .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+      msg.textContent = cloudCache ? `${found.length} סקרים` + (words.length ? ` מתוך ${cloudCache.length}` : '') : '';
+      list.replaceChildren(...found.slice(0, 100).map(e => h('div', { class: 'card stack' },
+        h('div', { class: 't', style: 'font-weight:600' }, e.siteName || e.site || 'סקר ללא שם'),
+        h('div', { class: 'muted small' }, [e.code ? 'סמל ' + e.code : null, [e.street, e.city].filter(Boolean).join(', '), e.project, fmtDate(e.date)].filter(Boolean).join(' · ')),
+        h('div', { class: 'small' }, `${e.trees} עצים · ${e.photos} תמונות` + (e.finished ? ' · ✓ הסתיים' : '')),
+        h('div', { class: 'row' },
+          h('button', { class: 'btn primary', onclick: ev => fromCloud(e, true, ev.currentTarget) }, 'סקר חדש על בסיסו'),
+          h('button', { class: 'btn', onclick: ev => local.has(e.id) ? go('#/s/' + e.id) : fromCloud(e, false, ev.currentTarget) }, local.has(e.id) ? 'פתח (נמצא בטאבלט)' : 'פתח את הסקר הזה'),
+          e.folderId ? h('button', { class: 'btn', onclick: ev => showVersions(e, ev.currentTarget) }, 'גרסאות קודמות') : null))));
+    };
+    q.addEventListener('input', draw);
+    draw();
+    msg.textContent = 'טוען מהענן…';
+    try { cloudCache = (await Sync.cloudIndex()).filter(e => !e.deleted); draw(); setTimeout(() => q.focus(), 50); }
+    catch (e) { msg.textContent = (e instanceof OD.AuthError ? 'צריך להתחבר מחדש לגוגל דרייב בהגדרות. ' : 'הטעינה נכשלה: ') + e.message; }
+  }
+
+  // ---------- עותקי האקסל שהסקר לבנייה מסונכרן איתם (1.84.0) ----------
+  // ori מעביר את התיקייה (אקסל + קובצי BricsCAD) לשולחן העבודה או לתיקיית הלקוח ומשנה שמות: כאן רואים לאילו קבצים
+  // הייעוד נכתב, ובוחרים פעם אחת קובץ נוסף (למשל העותק בשולחן העבודה). הייעוד נכתב לכל העותקים ונקרא מכל עותק שהשתנה
+  function xlLinkCard(s) {
+    const list = h('div', { class: 'stack' }, h('div', { class: 'muted small' }, 'בודק בגוגל דרייב…'));
+    const found = h('div', { class: 'stack' });
+    const q = h('input', { type: 'search', placeholder: 'שם הקובץ, רחוב או פרויקט', value: s.street || s.project || '', style: 'flex:1;min-width:180px' });
+    const fileRow = (f, path, btn) => h('div', { class: 'row', style: 'align-items:center;gap:8px;flex-wrap:wrap' },
+      h('div', { style: 'flex:1;min-width:200px' },
+        h('div', { style: 'font-weight:600;overflow-wrap:anywhere' }, '📄 ' + f.name.replace(/\.xls[xm]$/i, '')),
+        h('div', { class: 'muted small' }, [path.join(' / '), f.lastModifiedDateTime ? 'עודכן ' + new Date(f.lastModifiedDateTime).toLocaleString('he-IL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : ''].filter(Boolean).join(' · '))),
+      h('a', { class: 'btn', href: 'https://drive.google.com/file/d/' + encodeURIComponent(f.id) + '/view', target: '_blank', rel: 'noopener' }, 'פתח'),
+      btn);
+    async function draw(search) {
+      try {
+        const files = await Sync.xlLinked(s, search);
+        const paths = await Promise.all(files.map(pathOf));
+        list.replaceChildren(...(files.length ? files.map((f, i) => fileRow(f, paths[i],
+          h('button', { class: 'btn', title: 'להפסיק לסנכרן עם הקובץ הזה', onclick: async ev => {
+            if (!confirm(`להפסיק לסנכרן את הייעוד עם "${f.name}"? הקובץ עצמו לא נמחק.`)) return;
+            ev.currentTarget.disabled = true; await Sync.xlUnpin(s, f.id); draw();
+          } }, 'הסר')))
+          : [h('div', { class: 'muted small' }, 'עדיין אין קובץ אקסל של הסקר בגוגל דרייב. הוא נוצר ב"סיום סקר", או בחר קובץ קיים למטה.')]));
+      } catch (e) { list.replaceChildren(h('div', { class: 'small' }, (e instanceof OD.AuthError ? 'צריך להתחבר מחדש לגוגל דרייב בהגדרות. ' : 'הבדיקה נכשלה: ') + e.message)); }
+    }
+    async function search(btn) {
+      const text = q.value.trim();
+      if (!text) { toast('כתוב חלק משם הקובץ'); return; }
+      btn.disabled = true; found.replaceChildren(h('div', { class: 'muted small' }, 'מחפש בכל הדרייב…'));
+      try {
+        const linked = new Set(s.xlIds || []);
+        const files = (await OD.searchExcel(text, null)).filter(f => /\.xlsm$/i.test(f.name) && !/^טעינת עצים/.test(f.name) && !linked.has(f.id));
+        const paths = await Promise.all(files.map(pathOf));
+        const rows = files.map((f, i) => ({ f, path: paths[i] })).filter(r => !r.path.some(n => /^גיבוי אפליקציית סקרי עצים$/.test(n))).slice(0, 15);
+        found.replaceChildren(...(rows.length ? rows.map(({ f, path }) => fileRow(f, path,
+          h('button', { class: 'btn primary', onclick: async ev => {
+            const b = ev.currentTarget; b.disabled = true; b.textContent = 'בודק את הקובץ…';
+            try {
+              const c = await Sync.xlCheck(s, f.id);
+              if (!c.survey) { toast('זה לא אקסל של סקר לבנייה (אין בו גיליון "סקר")', 5000); b.disabled = false; b.textContent = 'סנכרן עם הקובץ'; return; }
+              const warn = [!c.dateOk && 'התאריך בקובץ שונה מתאריך הסקר', c.total && c.matched < c.total / 2 && `רק ${c.matched} מתוך ${c.total} מספרי העצים נמצאים בקובץ`].filter(Boolean);
+              if (warn.length && !confirm(warn.join('. ') + '.\nייתכן שזה קובץ של סקר אחר, והייעוד ייכתב אליו. לסנכרן בכל זאת?')) { b.disabled = false; b.textContent = 'סנכרן עם הקובץ'; return; }
+              b.textContent = 'מסנכרן…';
+              const r = await Sync.xlPin(s, f.id);
+              toast(`✓ הסקר מסונכרן עכשיו גם עם "${f.name}"` + (r && r.pulled ? ` (ייעוד ${r.pulled} עצים נלקח מהקובץ)` : ''), 5000);
+              found.replaceChildren(); draw();
+            } catch (e) { toast('נכשל: ' + e.message, 5000); b.disabled = false; b.textContent = 'סנכרן עם הקובץ'; }
+          } }, 'סנכרן עם הקובץ')))
+          : [h('div', { class: 'muted small' }, 'לא נמצאו קבצים')]));
+      } catch (e) { found.replaceChildren(h('div', { class: 'small' }, 'החיפוש נכשל: ' + e.message)); }
+      finally { btn.disabled = false; }
+    }
+    const sbtn = h('button', { class: 'btn', onclick: ev => search(ev.currentTarget) }, 'חפש');
+    q.addEventListener('keydown', e => { if (e.key === 'Enter') search(sbtn); });
+    draw(false);
+    return h('div', { class: 'card stack' },
+      h('h2', { style: 'margin:0;font-size:20px' }, 'קובצי האקסל שהייעוד מסונכרן איתם'),
+      h('div', { class: 'muted small' }, 'הייעוד נכתב לכל הקבצים ברשימה, ושינוי בכל אחד מהם (באקסל או ב-BricsCAD) חוזר לאפליקציה. עותקים חדשים של הסקר נמצאים לבד גם אחרי העברה או שינוי שם. קובץ ישן (למשל בשולחן העבודה) מוסיפים פעם אחת:'),
+      list,
+      h('div', { class: 'row', style: 'gap:8px' }, q, sbtn, h('button', { class: 'btn', onclick: () => { list.replaceChildren(h('div', { class: 'muted small' }, 'מחפש עותקים…')); draw(true); } }, 'רענן')),
+      found);
+  }
+
+  // ---------- הארכיון בגוגל דרייב: כל קובצי האקסל של הסקרים (גם מהתוכנה במחשב) ----------
+  // חיפוש לפי שם הקובץ או תוכן (שם מוסד, סמל), ופתיחה כסקר חדש להיום עם העצים, ההערות והתמונות מהקובץ
+  const pathCache = new Map();
+  async function pathOf(f) {
+    const pid = f.parents && f.parents[0];
+    if (!pid) return [];
+    if (!pathCache.has(pid)) pathCache.set(pid, OD.folderPath(pid, 5).catch(() => []));
+    return pathCache.get(pid);
+  }
+  async function searchArchive(text, box, btn) {
+    text = text.trim();
+    if (!text) { toast('כתוב שם מוסד, סמל או רחוב'); return; }
+    if (!navigator.onLine) { toast('אין קליטה'); return; }
+    btn.disabled = true;
+    box.replaceChildren(h('div', { class: 'muted small' }, 'מחפש בארכיון…'));
+    try {
+      const archive = await DB.getKV('gdArchive', null);
+      const files = await OD.searchExcel(text, archive && archive.id);
+      const paths = await Promise.all(files.map(pathOf)); // במקביל
+      const rows = files.map((f, i) => ({ f, path: paths[i] }))
+        .filter(r => !r.path.some(n => /^גיבוי אפליקציית סקרי עצים$/.test(n))); // עותקים של האפליקציה עצמה מופיעים למעלה
+      box.replaceChildren(h('div', { class: 'muted small' }, rows.length ? `${rows.length} קבצים בארכיון` : 'לא נמצאו קבצים בארכיון'),
+        ...rows.slice(0, 40).map(({ f, path }) => h('div', { class: 'card stack' },
+          h('div', { class: 't', style: 'font-weight:600;overflow-wrap:anywhere' }, '📄 ' + f.name.replace(/\.xls[xm]$/i, '')),
+          h('div', { class: 'muted small' }, [path.join(' / '), f.lastModifiedDateTime ? fmtDate(f.lastModifiedDateTime.slice(0, 10)) : ''].filter(Boolean).join(' · ')),
+          h('div', { class: 'row' },
+            h('button', { class: 'btn primary', onclick: ev => fromArchive(f, path, ev.currentTarget) }, '📂 סקר חדש מהיום (עם העצים והתמונות)'),
+            h('button', { class: 'btn', onclick: ev => fromArchive(f, path, ev.currentTarget, true) }, '✏️ ערוך את הסקר המקורי (בתאריך שלו)'),
+            // הורדה אחרי המתנה לרשת נחסמת בדפדפן בטלפון, אז פותחים את הקובץ בגוגל דרייב (משם אפשר להוריד)
+            h('a', { class: 'btn', href: 'https://drive.google.com/file/d/' + encodeURIComponent(f.id) + '/view', target: '_blank', rel: 'noopener' }, 'הצג את האקסל בדרייב')))));
+    } catch (e) { box.replaceChildren(h('div', {}, (e instanceof OD.AuthError ? 'צריך להתחבר מחדש לגוגל דרייב בהגדרות. ' : 'החיפוש נכשל: ') + e.message)); }
+    finally { btn.disabled = false; }
+  }
+  // keepDate: עריכה של הסקר המקורי בתאריך שלו (הקובץ בארכיון לא משתנה; הסקר נשמר כקובץ של האפליקציה בתאריך המקורי)
+  async function fromArchive(f, path, btn, keepDate, apply) {
+    btn.disabled = true; const label = btn.textContent;
+    try {
+      btn.textContent = 'מוריד…';
+      // קובץ שהורד מראש מהרשימה ("סקרים קודמים"): בלי הורדה נוספת, עובד גם בלי קליטה
+      const b = (await DB.getKV('wlPrev:' + f.id, null)) || await OD.download(f.id);
+      if (!b) throw new Error('הקובץ לא נמצא');
+      btn.textContent = 'קורא את הקובץ…';
+      const r = await Importer.parse(await b.arrayBuffer(), f.name, { photos: true });
+      if (!r) throw new Error('הקובץ לא נראה כמו סקר בטיחות עצים');
+      // אקסל בלי תמונות (מקושרות מהתיקייה Pictures ונכנסות רק בהדפסה): לוקחים אותן מה-PDF באותו שם שליד האקסל
+      if (r.trees.length && !r.trees.some(t => t.images && t.images.length)) {
+        btn.textContent = 'מחפש את התמונות ב-PDF…';
+        try { await photosFromPdf(f, r); } catch (e) { r.warnings.push('התמונות מה-PDF לא נקראו: ' + e.message); }
+      }
+      const yi = path.findIndex(n => /^\s*(19|20)\d\d\s*$/.test(n));
+      const old = Object.assign({}, r.survey, { id: 'file', project: (yi >= 0 && path[yi + 1]) || path[path.length - 1] || '', date: r.survey.date || (f.lastModifiedDateTime || '').slice(0, 10) });
+      old.trees = r.trees.map(t => Object.assign({ id: uid(), photos: [] }, t));
+      const s = await copySurvey(old, false, false);
+      if (keepDate) { delete s.prev; s.date = old.date || s.date; s.source = { file: f.name, fileId: f.id }; s.dateAskedDay = today(); } // בלי השאלה על עדכון התאריך
+      else s.prev = { file: f.name, fileId: f.id, date: old.date };
+      if (apply) apply(s);
+      btn.textContent = 'מוסיף את התמונות…';
+      const n = await addOldPhotos(s, r.trees, old.date);
+      const w = r.warnings.filter(x => !/^עץ בלי מספר/.test(x));
+      toast((keepDate ? `נפתח הסקר המקורי ${f.name} בתאריך ${fmtDate(s.date)}: ${s.trees.length} עצים, ${n} תמונות. הקובץ בארכיון לא משתנה.`
+        : `נפתח סקר חדש להיום על בסיס ${f.name} (${fmtDate(old.date)}): ${s.trees.length} עצים, ${n} תמונות.`) + (w.length ? ' ' + w.join('; ') : ''), 6000);
+      go('#/s/' + s.id + '/details');
+    } catch (e) { toast('נכשל: ' + e.message, 5000); btn.textContent = label; btn.disabled = false; }
+  }
+
+  // ה-PDF שליד האקסל בארכיון (אותו שם, סיומת pdf): הורדה מראש מהרשימה (wlPrev:<id>) או מגוגל דרייב
+  async function photosFromPdf(f, r) {
+    const base = f.name.replace(/\.xls[xm]?$/i, '');
+    // (1.206) ה-PDF שהורד מראש עם האקסל מרשימת עבודה: בלי לחפש בדרייב, כך שזה עובד גם בלי קליטה
+    let b = await DB.getKV('wlPrevPdf:' + f.id, null);
+    if (!b) {
+      let pf = null;
+      for (const par of f.parents || []) { pf = await OD.findFile(par, base + '.pdf'); if (pf) break; }
+      if (!pf) { r.warnings.push('אין תמונות באקסל ולא נמצא PDF באותו שם'); return 0; }
+      b = (await DB.getKV('wlPrev:' + pf.id, null)) || await OD.download(pf.id);
+    }
+    if (!b) return 0;
+    const n = await Importer.attachPdfPhotos(await b.arrayBuffer(), r.trees, r.warnings);
+    if (!n) r.warnings.push('ב-PDF לא נמצאו תמונות של עצים');
+    return n;
+  }
+
+  // גרסאות קודמות של סקר (נשמרות לפני עריכה ביום אחר): שחזור כסקר נפרד, או הורדה של האקסל/PDF הישן
+  async function showVersions(e, btn) {
+    const card = btn.closest('.card');
+    let box = card.querySelector('.versions');
+    if (box) { box.remove(); return; }
+    box = h('div', { class: 'versions stack small' }, 'טוען…');
+    card.append(box);
+    try {
+      const kids = await OD.children(e.folderId);
+      const vf = kids.find(x => x.folder && x.name === 'גרסאות קודמות');
+      const files = vf ? (await OD.children(vf.id)).filter(f => f.file) : [];
+      if (!files.length) { box.replaceChildren('אין גרסאות קודמות לסקר הזה.'); return; }
+      files.sort((a, b) => b.name.localeCompare(a.name, 'he'));
+      box.replaceChildren(...files.map(f => h('div', { class: 'row', style: 'align-items:center' },
+        h('span', { style: 'flex:1;min-width:0;overflow-wrap:anywhere' }, f.name),
+        /\.json$/i.test(f.name)
+          ? h('button', { class: 'btn', onclick: ev => restoreVersion(f, ev.currentTarget) }, 'שחזר כסקר נפרד')
+          : h('button', { class: 'btn', onclick: async ev => {
+            ev.currentTarget.disabled = true;
+            try { const b = await OD.download(f.id); if (b) downloadFile(b, f.name); } catch (err) { toast('נכשל: ' + err.message, 4000); }
+            finally { ev.currentTarget.disabled = false; }
+          } }, 'הורד'))));
+    } catch (err) { box.replaceChildren('הטעינה נכשלה: ' + err.message); }
+  }
+  // הגרסה הישנה נפתחת כסקר נוסף, עם התאריך והתמונות שלה. הסקר הנוכחי לא משתנה
+  async function restoreVersion(f, btn) {
+    btn.disabled = true;
+    try {
+      const b = await OD.download(f.id);
+      if (!b) throw new Error('הקובץ לא נמצא');
+      const old = JSON.parse(await b.text());
+      const s = await copySurvey(old, true, false);
+      s.date = old.date || s.date; s.restoredFrom = { id: old.id, file: f.name }; s.dateAskedDay = today(); // בלי השאלה על עדכון התאריך
+      await DB.putSurvey(s);
+      toast(`הגרסה שוחזרה כסקר נפרד מ-${fmtDate(s.date)}. הסקר הנוכחי לא השתנה.`, 5000);
+      go('#/s/' + s.id + '/trees');
+    } catch (err) { toast('השחזור נכשל: ' + err.message, 5000); }
+    finally { btn.disabled = false; }
+  }
+
+  // ---------- ייבוא סקרים ישנים מאקסל ----------
+  // מקור: תיקייה במחשב (למשל גוגל דרייב), או תיקייה בגוגל דרייב. רק קובצי אקסל נקראים, ובתיקייה המקורית לא משתנה כלום.
+  // כל סקר נשמר ישר בגיבוי בגוגל דרייב (נתונים + עותק של האקסל המקורי, עם התמונות שבתוכו), בלי להישאר בטאבלט,
+  // ואחר כך מופיע בחיפוש בענן. בסוף: דוח בקרה (מה יובא, מה עם אזהרות ומה נכשל ולמה), שנשמר וגם יורד כאקסל
+  const XL = /\.xls[xm]$/i;
+  // מזהה קבוע לכל קובץ מקור: ייבוא חוזר של אותו קובץ מעדכן את אותו סקר ולא יוצר כפול
+  function srcId(key) {
+    let a = 0x811c9dc5, b = 0x9e3779b9;
+    for (let i = 0; i < key.length; i++) { const c = key.charCodeAt(i); a = Math.imul(a ^ c, 16777619); b = Math.imul(b ^ c, 2246822519) ^ (b >>> 13); }
+    return 'imp' + (a >>> 0).toString(36) + (b >>> 0).toString(36);
+  }
+  // פרויקט לפי מיקום הקובץ: מדלגים על תיקיות שנה (2018…) ולוקחים את התיקייה הבאה (למשל האזור)
+  const projectFromPath = (path, rootName) => path.find(p => !/^\s*(19|20)\d\d\s*$/.test(p)) || rootName;
+
+  async function renderImport() {
+    const app = $('#app');
+    const main = h('main', { class: 'stack', style: 'max-width:820px;margin:0 auto' });
+    app.replaceChildren(bar('ייבוא סקרים ישנים', '#/cloud'), main);
+    if (!(await OD.connected())) { main.append(h('div', { class: 'card' }, 'צריך לחבר את גוגל דרייב בהגדרות.')); return; }
+    const box = h('div', { class: 'stack' });
+    const last = await DB.getKV('importLog', null);
+    // תיקייה במחשב: הדפדפן נותן רק לקרוא את הקבצים, אין לו גישה לשנות בה משהו
+    const pick = h('input', { type: 'file', webkitdirectory: '', multiple: true, style: 'display:none' });
+    pick.onchange = () => {
+      const all = [...pick.files];
+      if (!all.length) return;
+      const rootName = (all[0].webkitRelativePath || '').split('/')[0] || 'תיקייה';
+      const files = all.filter(f => !/^~\$/.test(f.name) && /\.xls[xm]?$/i.test(f.name)).map(f => {
+        const segs = (f.webkitRelativePath || f.name).split('/');
+        const path = segs.slice(1, -1);
+        return { key: 'loc:' + segs.slice(1).join('/') + '|' + f.size, name: f.name, path, size: f.size, when: f.lastModified || Date.now(), project: projectFromPath(path, rootName), get: async () => f, src: () => ({ blob: f, name: f.name }) };
+      });
+      choose(files, rootName, all.length - files.length);
+      pick.value = '';
+    };
+    main.append(
+      h('div', { class: 'card stack' },
+        h('b', {}, '💻 מתיקייה במחשב (גם גוגל דרייב)'),
+        h('div', { class: 'small' }, 'בכרום במחשב: בוחרים תיקייה (למשל "יציבות עצים" או תיקייה של שנה אחת). נקראים רק קובצי האקסל, כולל בתתי-התיקיות. קובצי PDF ושאר הקבצים לא נקראים, ובתיקייה לא משתנה כלום. כרום ישאל אם לאשר "העלאה" של הקבצים לאתר: זו רק קריאה שלהם בתוך האפליקציה.'),
+        h('button', { class: 'btn primary big', onclick: () => pick.click() }, '📂 בחר תיקייה במחשב'), pick),
+      h('div', { class: 'card stack' },
+        h('b', {}, '☁️ מתיקייה בגוגל דרייב'),
+        h('button', { class: 'btn big', onclick: () => browse() }, 'בחר תיקייה בגוגל דרייב')),
+      last ? h('button', { class: 'btn', onclick: () => showReport(last) }, `📋 דוח הבקרה של הייבוא האחרון (${new Date(last.at).toLocaleDateString('he-IL')})`) : null,
+      box);
+
+    const trail = [{ id: null, name: 'גוגל דרייב' }];
+    const browse = async () => {
+      const here = trail[trail.length - 1];
+      box.replaceChildren(h('div', { class: 'muted small' }, 'טוען…'));
+      let items;
+      try { items = await OD.children(here.id); } catch (e) { box.replaceChildren(h('div', {}, 'הטעינה נכשלה: ' + e.message)); return; }
+      const dirs = items.filter(x => x.folder).sort((a, b) => a.name.localeCompare(b.name, 'he'));
+      const xl = items.filter(x => x.file && XL.test(x.name)).length;
+      box.replaceChildren(
+        h('div', { class: 'card stack' },
+          h('div', { class: 'row', style: 'align-items:center;flex-wrap:wrap;gap:4px' }, ...trail.map((t, i) => h('button', { class: 'chip' + (i === trail.length - 1 ? ' on' : ''), onclick: () => { trail.length = i + 1; browse(); } }, t.name))),
+          h('div', { class: 'muted small' }, `${dirs.length} תיקיות${xl ? `, ${xl} קובצי אקסל` : ''} כאן`),
+          here.id ? h('button', { class: 'btn primary big', onclick: () => scan(here) }, `🔎 סרוק את "${here.name}"`) : null),
+        h('div', { class: 'stack' }, dirs.map(d => h('button', { class: 'btn', style: 'justify-content:flex-start', onclick: () => { trail.push({ id: d.id, name: d.name }); browse(); } }, '📁 ' + d.name))));
+    };
+    const scan = async here => {
+      const status = h('div', { class: 'small', role: 'status' }, 'סורק…');
+      box.replaceChildren(h('div', { class: 'card stack' }, status));
+      const files = [];
+      let other = 0;
+      const walk = async (id, path, depth) => {
+        for (const it of await OD.children(id)) {
+          if (it.folder && depth < 6) await walk(it.id, path.concat(it.name), depth + 1);
+          else if (it.file && /\.xls[xm]?$/i.test(it.name) && !/^~\$/.test(it.name)) files.push({ key: 'od:' + it.id, name: it.name, path, size: it.size || 0, when: it.lastModifiedDateTime ? new Date(it.lastModifiedDateTime).getTime() : Date.now(), project: projectFromPath(path, here.name), get: () => OD.download(it.id), src: () => ({ odId: it.id, name: it.name }) });
+          else if (it.file) other++;
+        }
+        status.textContent = `סורק… נמצאו ${files.length} קובצי אקסל`;
+      };
+      try { await walk(here.id, [], 0); } catch (e) { status.textContent = 'הסריקה נכשלה: ' + e.message; return; }
+      choose(files, here.name, other);
+    };
+
+    // בחירה לפי פרויקט (אלפי קבצים: לא מציגים כל קובץ, רק כמה יש בכל פרויקט)
+    const choose = async (files, rootName, skipped) => {
+      const done = await DB.getKV('importedSrc', {});
+      const groups = new Map();
+      for (const f of files) { if (!groups.has(f.project)) groups.set(f.project, []); groups.get(f.project).push(f); }
+      const sel = new Set(groups.keys());
+      let redo = false;
+      const proj = h('input', { class: 'in', placeholder: 'פרויקט אחד לכל הקבצים (ריק = לפי התיקיות, כמו ברשימה)' });
+      const go1 = h('button', { class: 'btn primary big' });
+      const list = h('div', { class: 'stack small' });
+      const todo = () => files.filter(f => sel.has(f.project) && (redo || !done[f.key]));
+      const draw = () => {
+        const n = todo().length;
+        go1.textContent = `📥 ייבא ${n} קבצים`; go1.disabled = !n;
+        list.replaceChildren(...[...groups].sort((a, b) => a[0].localeCompare(b[0], 'he')).map(([p, fs]) => {
+          const old = fs.filter(f => done[f.key]).length;
+          return h('label', { class: 'row', style: 'gap:8px;align-items:center' },
+            h('input', { type: 'checkbox', checked: sel.has(p), onchange: e => { e.target.checked ? sel.add(p) : sel.delete(p); draw(); } }),
+            h('span', {}, h('b', {}, p), ` · ${fs.length} קבצים` + (old ? ` (${old} יובאו כבר)` : '')));
+        }));
+      };
+      box.replaceChildren(h('div', { class: 'card stack' },
+        h('div', {}, `נמצאו ${files.length} קובצי אקסל ב"${rootName}"` + (skipped ? ` (${skipped} קבצים אחרים, כמו PDF, לא ייקראו)` : '') + '.'),
+        files.length ? h('div', { class: 'muted small' }, 'הפרויקט של כל סקר נקבע לפי התיקייה שלו (תיקיות של שנה מדולגות, למשל 2023/ירושלים → ירושלים).') : null,
+        files.length ? proj : null,
+        files.length ? h('label', { class: 'row small', style: 'gap:8px' }, h('input', { type: 'checkbox', onchange: e => { redo = e.target.checked; draw(); } }), 'לייבא מחדש גם קבצים שכבר יובאו (מעדכן אותם, לא יוצר כפולים)') : null,
+        files.length ? go1 : null, list));
+      go1.onclick = () => runImport(todo(), f => proj.value.trim() || f.project);
+      draw();
+    };
+
+    const runImport = async (files, projectOf) => {
+      if (!navigator.onLine) { toast('אין אינטרנט'); return; }
+      let stopReq = false;
+      const status = h('div', { role: 'status' });
+      const stopBtn = h('button', { class: 'btn', onclick: () => { stopReq = true; stopBtn.disabled = true; stopBtn.textContent = 'עוצר אחרי הקבצים שבטיפול…'; } }, '⏹ עצור');
+      const lines = h('div', { class: 'stack small' });
+      box.replaceChildren(h('div', { class: 'card stack' }, status, h('div', { class: 'muted small' }, 'אפשר לעצור ולהמשיך אחר כך: קבצים שיובאו לא ייובאו שוב. המסך צריך להישאר פתוח.'), stopBtn, lines));
+      let lock = null;
+      try { lock = await navigator.wakeLock.request('screen'); } catch (_) {}
+      const done = await DB.getKV('importedSrc', {});
+      const items = [];
+      const seen = new Map(); // שם+תאריך שכבר יובאו בריצה הזו: אזהרה על קובץ כפול
+      let pending = [], i = 0, next = 0;
+      const flush = async () => {
+        const batch = pending; pending = [];
+        await Sync.flushImported(batch);
+        await DB.setKV('importedSrc', done);
+      };
+      const one = async f => {
+        const it = { file: f.name, path: f.path.join(' / '), project: projectOf(f), status: 'ok', msg: '', site: '', date: '', trees: 0, code: '' };
+        try {
+          if (/\.xls$/i.test(f.name)) throw new Error('פורמט xls ישן לא נתמך (אפשר לשמור אותו מחדש כ-xlsx)');
+          let r, lastErr;
+          const blob = await f.get();
+          if (!blob) throw new Error('הקובץ לא נמצא');
+          try { r = await Importer.parse(await blob.arrayBuffer(), f.name); }
+          catch (e) { throw new Error('הקובץ לא נפתח (אולי פגום או מוגן בסיסמה)'); }
+          if (!r) throw new Error('לא נראה כמו סקר בטיחות עצים');
+          const s = Object.assign({ id: srcId(f.key), project: it.project, date: '' }, r.survey);
+          if (!s.date) s.date = dayOf(f.when);
+          s.site = composeSite(s);
+          s.trees = r.trees.map((t, k) => Object.assign({ id: s.id + 't' + k, photos: [], created: f.when }, t));
+          Object.assign(s, { created: f.when, odLayout: 2, finished: true, finishedAt: f.when, imported: { file: f.name, path: f.path.join('/'), at: Date.now() }, odSrcName: f.name, updated: Math.min(f.when, new Date(s.date + 'T12:00').getTime() || f.when) });
+          const warn = r.warnings.slice();
+          const dk = (s.siteName + '|' + s.date).trim();
+          if (s.siteName && seen.has(dk)) warn.push('ייתכן שזה אותו סקר כמו ' + seen.get(dk));
+          seen.set(dk, f.path.concat(f.name).join(' / '));
+          // גוגל דרייב עמוס: מחכים ומנסים שוב
+          for (let a = 0; ; a++) {
+            try { pending.push(await Sync.importSurvey(s, f.src())); break; }
+            catch (e) { lastErr = e; if (a >= 4 || !/עמוס|נסה שוב|Failed to fetch|NetworkError/i.test(e.message)) throw e; await new Promise(res => setTimeout(res, 5000 * (a + 1))); }
+          }
+          done[f.key] = s.id;
+          Object.assign(it, { site: s.site || s.siteName, date: s.date, trees: s.trees.length, code: s.code, status: warn.length ? 'warn' : 'ok', msg: warn.join('; ') });
+        } catch (e) { it.status = 'fail'; it.msg = e.message; }
+        items.push(it);
+        if (it.status !== 'ok') lines.prepend(reportLine(it));
+      };
+      const worker = async () => {
+        while (!stopReq && next < files.length) {
+          const f = files[next++];
+          await one(f);
+          i++;
+          const c = count(items);
+          status.textContent = `${i} מתוך ${files.length} · ✓ ${c.ok} · ⚠️ ${c.warn} · ✗ ${c.fail}`;
+          if (pending.length >= 20) await flush();
+        }
+      };
+      try { await Promise.all([worker(), worker(), worker()]); await flush(); }
+      catch (e) { toast('שמירת האינדקס נכשלה: ' + e.message, 6000); }
+      if (lock) lock.release().catch(() => {});
+      const c = count(items);
+      const log = { at: Date.now(), total: files.length, stopped: stopReq && i < files.length, items };
+      await DB.setKV('importLog', log);
+      Sync.log(c.fail ? 'error' : 'ok', `ייבוא סקרים ישנים: ${c.ok + c.warn} יובאו` + (c.warn ? ` (${c.warn} עם אזהרות)` : '') + (c.fail ? `, ${c.fail} נכשלו` : '') + (log.stopped ? ', נעצר באמצע' : ''));
+      showReport(log);
+    };
+    const count = items => ({ ok: items.filter(x => x.status === 'ok').length, warn: items.filter(x => x.status === 'warn').length, fail: items.filter(x => x.status === 'fail').length });
+    const ST = { ok: '✓', warn: '⚠️', fail: '✗' };
+    const reportLine = it => h('div', { style: it.status === 'fail' ? 'color:var(--danger)' : '' }, `${ST[it.status]} `, h('b', {}, it.site || it.file),
+      it.status !== 'fail' ? ` · ${fmtDate(it.date)} · ${it.trees} עצים` : '', ` · ${it.path || it.project}`, it.site ? h('span', { class: 'muted' }, ` · ${it.file}`) : null, it.msg ? h('div', { class: 'muted' }, it.msg) : null);
+
+    // דוח בקרה: סיכום, רשימת הבעיות (או הכל), והורדה כאקסל
+    function showReport(log) {
+      const c = count(log.items);
+      let filter = c.warn + c.fail ? 'bad' : 'all';
+      const list = h('div', { class: 'stack small' });
+      const chips = h('div', { class: 'row', style: 'gap:4px;flex-wrap:wrap' });
+      const draw = () => {
+        const shown = log.items.filter(x => filter === 'all' || (filter === 'bad' ? x.status !== 'ok' : x.status === filter));
+        chips.replaceChildren(...[['bad', `בעיות (${c.warn + c.fail})`], ['fail', `נכשלו (${c.fail})`], ['warn', `אזהרות (${c.warn})`], ['all', `הכל (${log.items.length})`]]
+          .map(([k, t]) => h('button', { class: 'chip' + (filter === k ? ' on' : ''), onclick: () => { filter = k; draw(); } }, t)));
+        list.replaceChildren(...shown.slice(0, 500).map(reportLine), ...(shown.length > 500 ? [h('div', { class: 'muted' }, `ועוד ${shown.length - 500}… (כולם בקובץ האקסל)`)] : []));
+      };
+      const dl = async () => {
+        const rows = [['מצב', 'שם המוסד', 'תאריך', 'עצים', 'סמל', 'פרויקט', 'קובץ', 'תיקייה', 'בעיה']].concat(
+          log.items.slice().sort((a, b) => ({ fail: 0, warn: 1, ok: 2 })[a.status] - ({ fail: 0, warn: 1, ok: 2 })[b.status])
+            .map(x => [({ ok: 'יובא', warn: 'יובא עם אזהרה', fail: 'נכשל' })[x.status], x.site, fmtDate(x.date), x.status === 'fail' ? '' : x.trees, x.code, x.project, x.file, x.path, x.msg]));
+        downloadFile(await Reports.xlsx(rows, { sheet: 'בקרת ייבוא', widths: [14, 32, 11, 7, 10, 16, 36, 40, 50] }), `בקרת ייבוא ${today()}.xlsx`);
+      };
+      box.replaceChildren(h('div', { class: 'card stack' },
+        h('b', {}, `דוח בקרה · ${new Date(log.at).toLocaleString('he-IL')}`),
+        h('div', {}, `✓ ${c.ok} יובאו תקין · ⚠️ ${c.warn} יובאו עם אזהרה · ✗ ${c.fail} נכשלו` + (log.stopped ? ` · נעצר אחרי ${log.items.length} מתוך ${log.total}` : '')),
+        c.ok + c.warn ? h('div', { class: 'muted small' }, 'הסקרים שיובאו נמצאים בגיבוי בגוגל דרייב ומופיעים בחיפוש בענן. כדאי לעבור על האזהרות (למשל שם או תאריך שלא נמצאו) ולבדוק את הסקר בחיפוש.') : null,
+        h('button', { class: 'btn', onclick: dl }, '⬇️ הורד את הדוח כאקסל'), chips, list));
+      draw();
+    }
+  }
+
+  // asNew=true: סקר חדש עם אותם פרטי מוסד ואותם עצים (מספר, מין, הערות, אורנים, נ"צ), בתאריך של היום ובלי תמונות
+  async function fromCloud(e, asNew, btn, apply) {
+    btn.disabled = true;
+    try {
+      if (!e.dataId) throw new Error('לסקר הזה אין עדיין נתונים בענן');
+      const blob = await OD.download(e.dataId);
+      if (!blob) throw new Error('קובץ נתוני הסקר לא נמצא בגוגל דרייב');
+      const old = JSON.parse(await blob.text());
+      if (!asNew) {
+        // פתיחת אותו סקר: הנתונים יורדים לטאבלט, והתמונות נשארות בענן ונטענות כשצריך
+        for (const t of old.trees) for (const p of t.photos || []) {
+          if (!(await DB.getPhoto(p.id))) await DB.putPhoto({ id: p.id, thumb: null, w: p.w, h: p.h, cloud: true });
+        }
+        await DB.putSurvey(old);
+        go('#/s/' + old.id);
+        return;
+      }
+      const s = await copySurvey(old, true, false);
+      // סקר שיובא מאקסל ישן: התמונות נמצאות רק בתוך קובץ האקסל המקורי שבתיקיית הגיבוי
+      if (old.imported && old.odFolderId && old.odSrcName && !s.trees.some(t => t.photos.length)) {
+        btn.textContent = 'מוציא את התמונות מהאקסל…';
+        try {
+          const f = await OD.findFile(old.odFolderId, old.odSrcName);
+          const b = f && await OD.download(f.id);
+          if (b) await addOldPhotos(s, (await Importer.parse(await b.arrayBuffer(), old.odSrcName, { photos: true })).trees, old.date);
+        } catch (err) { toast('התמונות מהאקסל הישן לא נקראו: ' + err.message, 5000); }
+      }
+      if (apply) apply(s);
+      await DB.putSurvey(s);
+      toast(`נפתח סקר חדש על בסיס הסקר מ-${fmtDate(old.date)}, עם התמונות שלו. עדכן את העצים והוסף תמונות חדשות.`, 5000);
+      go('#/s/' + s.id + '/details');
+    } catch (err) { toast('נכשל: ' + err.message, 5000); }
+    finally { btn.disabled = false; }
+  }
