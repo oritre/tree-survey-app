@@ -444,6 +444,17 @@
   // (1.168, ori) תיבת סימון לכל שורה (שם הרשימה + המוסד), אפשר לבחור רק חלק. שואלים גם כשלשורה כבר יש סקר
   // (רשימה שעלתה אחרי שהסקר נפתח), ונזכרות רק השורות שלא סומנו (r.twinsNo), כך שרשימה חדשה תישאל שוב
   const twKey = t => t.L.id + ':' + t.r.id;
+  // (1.207, ori) חלון מעל המפה: כפתור ✕ וגם "אחורה" של אנדרואיד סוגרים אותו וחוזרים למסך הקודם (המפה).
+  // רשומה בהיסטוריה עם אותה כתובת (בלי hashchange): "אחורה" מוציא אותה ורק סוגר את החלון.
+  // מחזיר done(): לקרוא כשהחלון נסגר מכפתור. back=true (סגירה בלי מעבר מסך) מוציא את הרשומה מההיסטוריה
+  function backClose(ov, onBack) {
+    let on = true;
+    const onPop = () => { if (!on) return; on = false; window.removeEventListener('popstate', onPop); if (document.body.contains(ov)) onBack(); };
+    try { history.pushState({ wlModal: Date.now() }, ''); } catch (e) { return () => {}; }
+    window.addEventListener('popstate', onPop);
+    return back => { if (!on) return; on = false; window.removeEventListener('popstate', onPop); if (back && history.state && history.state.wlModal) history.back(); };
+  }
+  const xBtn = (h, fn) => h('button', { class: 'icon-btn wl-modal-x', title: 'סגור וחזור', 'aria-label': 'סגור', onclick: fn }, '✕');
   async function askTwins(l, r) {
     let mineS = null;
     if (r.sid) { mineS = await DB.getSurvey(r.sid); if (!mineS || mineS.deleted) return null; }
@@ -482,16 +493,20 @@
           h('div', { style: 'flex:1;min-width:0' }, h('b', {}, 'רשימה ' + lname(t.L)), h('div', { class: 'small' }, labelOf(t.L, t.r)),
             note ? h('div', { class: 'muted small' }, note) : null));
       });
-      const done = v => { ov.remove(); resolve(v); };
-      const ov = h('div', { class: 'modal' },
+      const done = v => { ov.remove(); unBack(v === 'cancel'); resolve(v); };
+      const ov = h('div', { class: 'modal', onclick: e => { if (e.target === ov) done('cancel'); } },
         h('div', { class: 'card stack', style: 'max-width:560px;width:94%;max-height:90vh;overflow:auto' },
+          xBtn(h, () => done('cancel')),
           h('h2', { style: 'margin:0;font-size:21px' }, `סמל מוסד ${code} נמצא גם ${new Set(tw.map(t => t.L.id)).size > 1 ? 'ב-' + new Set(tw.map(t => t.L.id)).size + ' רשימות נוספות' : 'ברשימה נוספת'}`),
           h('div', { class: 'muted small' }, (r.sid ? 'לסקר הזה' : 'סקר אחד') + ' לכל השורות שתסמן: הקבצים נשמרים בתיקיית הפרויקט של הרשימה הזו' + (clean(l.project) ? ` (${clean(l.project)})` : '') + ', ועותק בתיקיית הפרויקט של כל רשימה מסומנת.'),
           ...rows,
           h('button', { class: 'btn primary big block', onclick: () => done([...boxes].filter(([, cb]) => cb.checked).map(([t]) => t)) }, 'שמור גם ברשימות המסומנות'),
           h('button', { class: 'btn block', onclick: () => done([]) }, r.sid ? 'לא עכשיו (לא ישאל שוב על השורות האלה)' : 'לא, סקר נפרד לרשימה הזו')));
       document.body.append(ov);
+      const unBack = backClose(ov, () => { ov.remove(); resolve('cancel'); });
     });
+    // ✕ / אחורה: לא פותחים כלום ולא שומרים תשובה (ישאל שוב בפעם הבאה)
+    if (choice === 'cancel') return false;
     const chosen = new Set(choice.map(twKey));
     r.twinsAsked = true; r.u = Date.now();
     r.twinsNo = [...no, ...pick.filter(t => !chosen.has(twKey(t))).map(twKey)];
@@ -1259,7 +1274,8 @@
         : [h('div', { class: 'muted small' }, 'לא נמצאה שורה')]));
     };
     q.addEventListener('keydown', e => { if (e.key === 'Enter') search(); });
-    const close = () => ov.remove();
+    let unBack = () => {};
+    const close = back => { ov.remove(); unBack(back !== false); };
     const saveBtn = h('button', { class: 'btn primary big', onclick: async () => {
       const others = [...sel.values()].filter(x => x.r.sid && x.r.sid !== s.id);
       if (others.length && !confirm(`ל-${others.length} מהשורות כבר משויך סקר אחר. לשייך אותן לסקר הזה במקום? (הסקר האחר לא נמחק)`)) return;
@@ -1297,6 +1313,7 @@
     } }, 'שמור שיוך');
     const ov = h('div', { class: 'modal', onclick: e => { if (e.target === ov) close(); } },
       h('div', { class: 'card stack', style: 'max-width:640px;width:96%' },
+        xBtn(h, close),
         h('h2', { style: 'margin:0;font-size:20px' }, '📁 שיוך: ' + (s.siteName || s.site || 'סקר')),
         h('div', { class: 'small', style: 'font-weight:700' }, 'הסקר הפתוח: ' + [sLabel(s), clean(s.street)].filter(Boolean).join(' · ')),
         h('div', { class: 'muted small' }, 'לאיזו רשימה הסקר שייך ובאיזו תיקייה הקבצים. לסקר אחד לכמה רשימות: הקבצים בתיקייה הראשית ועותק בתיקיית הפרויקט של כל רשימה נוספת.'),
@@ -1307,6 +1324,7 @@
         paths,
         h('div', { class: 'row', style: 'gap:8px' }, saveBtn, h('button', { class: 'btn', onclick: close }, 'ביטול'))));
     document.body.append(ov);
+    unBack = backClose(ov, () => ov.remove());
     drawRows();
   }
 
@@ -1340,6 +1358,7 @@
   async function openRow(l, r, choose, onLinked) {
     if (l.type !== 'construction') hoodIx = await hoodIndex(l).catch(() => null);
     const joined = await askTwins(l, r);
+    if (joined === false) return;
     if (joined) { U().go('#/s/' + joined.id); return; }
     if (!choose && !r.sid && r.prev && !r.prev.none) return openFromPrev(l, r);
     const ui = U();
@@ -1354,7 +1373,8 @@
     const title = [v.siteName, v.street, v.city].filter(Boolean).join(', ') || 'שורה ברשימה';
     const status = ui.h('div', { class: 'muted small' }, 'בחר לפי מה לחפש (אפשר כמה), או הקלד בעצמך, ולחץ חפש. החיפוש כמו ב"חיפוש סקרים בענן": בסקרים באפליקציה ובארכיון בדרייב.');
     const box = ui.h('div', { class: 'stack' });
-    const close = () => ov.remove();
+    let unBack = () => {};
+    const close = back => { ov.remove(); unBack(back === true); };
     // חיפוש חופשי בארכיון, כמו ב"חיפוש סקרים בענן", אם התוצאה הנכונה לא הופיעה
     const q = ui.h('input', { class: 'in', type: 'search', value: '', placeholder: 'שם, רחוב, עיר, סמל או שם קובץ', style: 'flex:1;min-width:160px' });
     // כפתור לכל עמודה בשורה (סמל, כתובת, שם המוסד…): בחירה מכניסה את הערך שלה לחיפוש
@@ -1385,16 +1405,18 @@
     drawScope();
     const qBtn = ui.h('button', { class: 'btn', onclick: () => freeSearch() }, '🔎 חפש סקר קודם');
     q.addEventListener('keydown', e => { if (e.key === 'Enter') freeSearch(); });
-    const ov = ui.h('div', { class: 'modal', onclick: e => { if (e.target === ov) close(); } },
+    const ov = ui.h('div', { class: 'modal', onclick: e => { if (e.target === ov) close(true); } },
       ui.h('div', { class: 'card stack', style: 'max-width:720px;width:96%' },
+        xBtn(ui.h, () => close(true)),
         ui.h('h2', { style: 'margin:0;font-size:21px' }, 'סקר עבור ' + title),
         ui.h('div', { class: 'muted small' }, [v.code ? 'סמל ' + v.code : null, v.manager ? 'מנהל/ת: ' + v.manager : null, l.project ? 'פרויקט ' + l.project : null].filter(Boolean).join(' · ')),
         ui.h('button', { class: 'btn big block', onclick: () => { close(); ui.lists.blank(l.type || 'safety', applier(l, r, v, false)); } }, '➕ סקר חדש ריק (בלי סקר קודם)'),
         chipsEl, scopeEl,
         ui.h('div', { class: 'row', style: 'gap:8px' }, q, qBtn),
         status, box,
-        ui.h('button', { class: 'btn', onclick: close }, 'ביטול')));
+        ui.h('button', { class: 'btn', onclick: () => close(true) }, 'ביטול')));
     document.body.append(ov);
+    unBack = backClose(ov, () => ov.remove());
 
     const busy = async (btn, fn) => { for (const b of ov.querySelectorAll('button')) b.disabled = true; try { await fn(); } finally { if (document.body.contains(ov)) { close(); } } };
     // רק לקשר (בלי לפתוח עכשיו): "פתח" בטבלה ימשיך מהסקר הזה
@@ -3829,5 +3851,5 @@
       return null;
     },
     flagRow: async (lid, rid, after) => { const L = await byId(lid), r = L && L.rows.find(x => x.id === rid && !x.deleted); if (!r) { U().toast('השורה לא נמצאה ברשימה', 3000); return; } flagDialog(L, r, after); },
-    _t: { sameCodeFill, sameInst, closedMark, isClosedRow, splitCodes, splitMulti, splitGroups, rowStatus, mirrorGeo, mirrorCell, mirrorGeoAll, peersOf, kabatFirst, kabatKey, kabatOn, kabatOfRow, kabatSpell, kabatToSurveys, colPlan, ensureHood, hoodIndex, hoodLookup, hoodMatch, addrKey, codeKeys, setFlag, searchAll, geoStreet, streetWords, bestOrder, norm, streetKey, scoreOf, guessHeader, buildFromRaw, valuesOf, mergeList, parseCsv } };
+    _t: { backClose, sameCodeFill, sameInst, closedMark, isClosedRow, splitCodes, splitMulti, splitGroups, rowStatus, mirrorGeo, mirrorCell, mirrorGeoAll, peersOf, kabatFirst, kabatKey, kabatOn, kabatOfRow, kabatSpell, kabatToSurveys, colPlan, ensureHood, hoodIndex, hoodLookup, hoodMatch, addrKey, codeKeys, setFlag, searchAll, geoStreet, streetWords, bestOrder, norm, streetKey, scoreOf, guessHeader, buildFromRaw, valuesOf, mergeList, parseCsv } };
 })(window);
