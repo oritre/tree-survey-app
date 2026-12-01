@@ -580,6 +580,21 @@
   // (מכשיר אחר שמר אותה בלי השיוך, או רשימה שסונכרנה לפני הסקר), מחזירים את השיוך. לא כשהשורה נותקה בכוונה אחרי שהסקר נפתח
   async function relinkRefs(lists, local) {
     let n = 0;
+    // (1.217.2, ori: 405530) סקר שהסתיים, ואחריו נפתח מאותה שורה סקר חדש וריק (כי השורה נראתה "טרם"): הסקר הריק נמחק
+    // והשורה חוזרת לסקר שהסתיים. רק סקר בלי עצים עם תוכן ובלי תמונות, שלא הסתיים
+    const empty = x => !x.finished && !x.finishPending && !(x.trees || []).some(t => Core.hasContent(t) || (t.photos || []).length);
+    for (const s of [...local.values()]) {
+      const ref = s.listRef;
+      if (!ref || s.deleted || !(s.finished || s.finishPending)) continue;
+      const L = lists.find(x => x.id === ref.list && !x.deleted), r = L && L.rows.find(x => x.id === ref.row && !x.deleted);
+      const s2 = r && r.sid && r.sid !== s.id && local.get(r.sid);
+      if (!s2 || s2.deleted || (s2.created || 0) <= (s.created || 0) || !empty(s2)) continue;
+      try {
+        if (s2.odDataId) { s2.deleted = Date.now(); await DB.putSurvey(s2); if (root.Sync) Sync.now(); }
+        else { await DB.deleteSurvey(s2.id); s2.deleted = Date.now(); }
+        U().toast('סקר ריק שנפתח שוב ל"' + (s.siteName || s.site || 'מוסד') + '" נמחק, והשורה חזרה לסקר שהסתיים', 6000);
+      } catch (e) { console.warn('empty dup', e); }
+    }
     for (const s of local.values()) {
       const ref = s.listRef;
       if (!ref || s.deleted) continue;
