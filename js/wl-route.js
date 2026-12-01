@@ -820,6 +820,12 @@
       await ui.leaflet();
       map = L.map(mapEl, { zoomControl: true }).setView([32.3, 35.0], 8);
       map.on('dragstart', () => { userMoved = true; });
+      // (1.218.1, ori) המפה זוכרת את הזום והמקום האחרונים (לכל רשימה), גם אחרי יציאה מהמסך או סגירת האפליקציה.
+      // יש מקום שמור: נפתחים בו ולא מתאימים את המפה לכל התחנות. זום בכפתורים, בצביטה או בגלגלת נשמר גם הוא
+      const viewKey = 'wlMapView:' + host.id;
+      try { const v = await DB.getKV(viewKey, null); if (v && isFinite(v.lat) && isFinite(v.lon) && isFinite(v.z)) { map.setView([v.lat, v.lon], v.z, { animate: false }); userMoved = true; } } catch (_) {}
+      let viewT = null;
+      map.on('moveend', () => { clearTimeout(viewT); viewT = setTimeout(() => { if (!map) return; const c = map.getCenter(); DB.setKV(viewKey, { lat: +c.lat.toFixed(6), lon: +c.lng.toFixed(6), z: map.getZoom(), at: Date.now() }).catch(() => {}); }, 600); });
       map.on('zoomend', () => { const z = map.getZoom(), b = z >= 17 ? 2 : z >= 15 ? 1 : 0; if (b !== zoomBand) { zoomBand = b; pinDraws.forEach(f => f()); } });
       map.on('popupclose', () => { if (hlPin) { hlPin = null; pinDraws.forEach(f => f()); } });
       map.on('click', e => { if (!pickLoc) return; const f = pickLoc; pickLoc = null; mapEl.classList.remove('picking'); userMoved = true; f(e.latlng); }); mapEl.addEventListener('wheel', () => { userMoved = true; }, { passive: true });
