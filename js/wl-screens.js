@@ -33,6 +33,7 @@
     };
     const local = new Map((await DB.allSurveys()).map(s => [s.id, s]));
     await relinkRefs(lists, local);
+    const cidx = await cloudIdx(false);
     // (1.157, ori) כפתור מפה רק לרשימה ראשית: רשימה שמשויכת כמשנית לרשימה אחרת (ולא נפתחה לה מפה משלה) בלי כפתור
     const sideOf = new Map();
     lists.forEach(o => (Array.isArray(o.sides) ? o.sides.map(c => c && c.id) : o.side ? [o.side] : []).forEach(id => { if (id && id !== o.id && !sideOf.has(id)) sideOf.set(id, o); }));
@@ -62,7 +63,7 @@
     const act = (label, title, fn, cls) => h('button', { class: 'btn ' + (cls || ''), title, onclick: e => { e.stopPropagation(); fn(); }, onkeydown: e => e.stopPropagation() }, label);
     const card = l => {
       const rs = l.rows.filter(r => !r.deleted);
-      const doneN = rs.filter(r => { const s = r.sid && local.get(r.sid); return s && (s.finished || s.finishPending); }).length;
+      const doneN = rs.filter(r => { const s = r.sid && local.get(r.sid); if (s) return s.finished || s.finishPending; const e = r.sid && cidx.get(r.sid); return e && e.finished && !e.deleted; }).length;
       const allDone = rs.length && doneN === rs.length;
       return h('div', { class: 'card survey-item wl-lcard' + (l.finished ? ' fin' : ''), role: 'button', tabindex: 0, onclick: () => ui.go('#/lists/' + encodeURIComponent(l.id)),
         onkeydown: e => { if (e.key === 'Enter') ui.go('#/lists/' + encodeURIComponent(l.id)); } },

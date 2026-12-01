@@ -279,7 +279,7 @@
     for (const L of await live()) if (hoodOn(L)) { await ensureHood(L).catch(() => {}); await hoodToSurveys(L, local).catch(() => {}); }
     await kabatToSurveys(local).catch(e => console.warn('kabat', e));
   }
-  setTimeout(() => { sync(false).catch(() => {}).then(async () => { try { const local = new Map((await DB.allSurveys()).map(s => [s.id, s])); await relinkRefs(await live(), local); } catch (e) { console.warn('relink', e); } }).then(() => splitAll().catch(e => console.warn('split', e))).then(() => mirrorGeoAll().catch(e => console.warn('mirror', e))).then(autoHoods).catch(() => {}).then(srcAll); }, 6000);
+  setTimeout(() => { sync(false).catch(() => {}).then(async () => { try { const local = new Map((await DB.allSurveys()).map(s => [s.id, s])); await cloudIdx(true); await relinkRefs(await live(), local); } catch (e) { console.warn('relink', e); } }).then(() => splitAll().catch(e => console.warn('split', e))).then(() => mirrorGeoAll().catch(e => console.warn('mirror', e))).then(autoHoods).catch(() => {}).then(srcAll); }, 6000);
 
   // ---------- תיקייה לפי קב"ט (1.163, ori) ----------
   // ירושלים כללי: סקרי עצים / ירושלים / <קב"ט ראשון> / <שכונה>. שורה בלי קב"ט ודאי: "ללא שיוך" / <שכונה>.
@@ -580,8 +580,37 @@
   }
   // (1.217, ori: מוסד 405530 בוצע ב-24.11 וחזר במפה כ"טרם") סקר שנפתח משורה זוכר אותה (s.listRef). אם לשורה אין סקר
   // (מכשיר אחר שמר אותה בלי השיוך, או רשימה שסונכרנה לפני הסקר), מחזירים את השיוך. לא כשהשורה נותקה בכוונה אחרי שהסקר נפתח
+  // (1.218.2, ori: 405530 עדיין במפה) סקר שהסתיים במכשיר אחר לפני יותר מיום לא יורד למכשיר הזה, אז גם "בוצע" וגם החזרת השיוך
+  // צריכים את האינדקס בענן. עותק קטן שלו נשמר במכשיר (עובד גם בלי קליטה) ומתרענן בהפעלה
+  const IDX_KV = 'wlCloudIdx';
+  async function cloudIdx(fresh) {
+    if (fresh && navigator.onLine !== false && root.OD && await OD.connected().catch(() => false)) {
+      try { const l = await Sync.cloudIndex(); await DB.setKV(IDX_KV, l.map(e => ({ id: e.id, code: e.code, list: e.list, finished: e.finished, deleted: e.deleted, created: e.created, siteName: e.siteName, date: e.date }))); } catch (_) {}
+    }
+    let l = [];
+    try { l = (await DB.getKV(IDX_KV, [])) || []; } catch (_) {}
+    return new Map(l.map(e => [e.id, e]));
+  }
+  // סקר מהאינדקס שהסתיים ולא נמצא במכשיר: השורה שלו לפי שם הרשימה וסמל המוסד (רק כשיש בדיוק שורה אחת כזו ברשימה)
+  function idxRefs(lists, local, idx) {
+    const out = [];
+    for (const e of idx.values()) {
+      if (e.deleted || !e.finished || !e.list || local.has(e.id)) continue;
+      const codes = new Set(Core.codesOf(e.code || '').map(c => c.replace(/\D+/g, '')).filter(c => c.length >= 3));
+      if (!codes.size) continue;
+      for (const L of lists) {
+        if (L.deleted || clean(L.name) !== clean(e.list)) continue;
+        const rs = L.rows.filter(x => !x.deleted && codeKeys(L, x).some(c => codes.has(c)));
+        if (rs.length === 1) out.push({ id: e.id, created: e.created || 0, finished: true, siteName: e.siteName, listRef: { list: L.id, row: rs[0].id }, cloud: true });
+      }
+    }
+    return out;
+  }
   async function relinkRefs(lists, local) {
     let n = 0;
+    const idx = await cloudIdx(false);
+    const refs = [...local.values(), ...idxRefs(lists, local, idx)];
+    const known = id => local.get(id) || (idx.get(id) && !idx.get(id).deleted ? idx.get(id) : null);
     // (1.217.2, ori: 405530) סקר שהסתיים, ואחריו נפתח מאותה שורה סקר חדש וריק (כי השורה נראתה "טרם"): הסקר הריק נמחק
     // והשורה חוזרת לסקר שהסתיים. רק סקר בלי עצים עם תוכן ובלי תמונות, שלא הסתיים
     // (1.218.1, ori: הסקר החדש של 405530 קיבל את העצים והתמונות של השנה שעברה) "ריק" = לא נעשתה בו עבודה: אין עצים עם תוכן ותמונות,
@@ -589,7 +618,7 @@
     const copyOnly = x => (x.trees || []).every(t => Math.abs((t.created || 0) - (x.created || 0)) < 5000 && (t.photos || []).every(p => p.fromOld && !p.ver))
       && (x.updated || x.created || 0) - (x.created || 0) < 10 * 60000;
     const empty = x => !x.finished && !x.finishPending && (!(x.trees || []).some(t => Core.hasContent(t) || (t.photos || []).length) || copyOnly(x));
-    for (const s of [...local.values()]) {
+    for (const s of refs) {
       const ref = s.listRef;
       if (!ref || s.deleted || !(s.finished || s.finishPending)) continue;
       const L = lists.find(x => x.id === ref.list && !x.deleted), r = L && L.rows.find(x => x.id === ref.row && !x.deleted);
@@ -601,7 +630,7 @@
         U().toast('סקר ריק שנפתח שוב ל"' + (s.siteName || s.site || 'מוסד') + '" נמחק, והשורה חזרה לסקר שהסתיים', 6000);
       } catch (e) { console.warn('empty dup', e); }
     }
-    for (const s of local.values()) {
+    for (const s of refs) {
       const ref = s.listRef;
       if (!ref || s.deleted) continue;
       const L = lists.find(x => x.id === ref.list && !x.deleted), r = L && L.rows.find(x => x.id === ref.row && !x.deleted);
@@ -616,7 +645,7 @@
       if (L.deleted) continue;
       for (const r of L.rows) {
         if (r.deleted || !r.sid || !(r.twins || []).length) continue;
-        const s = local.get(r.sid);
+        const s = known(r.sid);
         if (!s || s.deleted) continue;
         for (const tw of r.twins) {
           const L2 = lists.find(x => x.id === tw.list && !x.deleted), x = L2 && L2.rows.find(y => y.id === tw.row && !y.deleted);
