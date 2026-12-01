@@ -83,5 +83,10 @@
       if (m.h) return { hood: m.h, src: m.by + ' ברשימות', auto: false };
       return null;
     },
+    // (1.217.1, ori) סקר שנמחק: השורות שמקושרות אליו מתפנות (בלי סימון "נותק בכוונה"), וסקר קודם שנפתח מאותה שורה חוזר אליה
+    surveyDeleted: async id => {
+      for (const L of await live()) { let ch = false; for (const r of L.rows) if (r.sid === id) { delete r.sid; r.u = Date.now(); ch = true; } if (ch) await save(L); }
+      await relinkRefs(await live(), new Map((await DB.allSurveys()).map(s => [s.id, s])));
+    },
     flagRow: async (lid, rid, after) => { const L = await byId(lid), r = L && L.rows.find(x => x.id === rid && !x.deleted); if (!r) { U().toast('השורה לא נמצאה ברשימה', 3000); return; } flagDialog(L, r, after); },
     _t: { backClose, openRow, save, sameCodeFill, sameInst, closedMark, isClosedRow, splitCodes, splitMulti, splitGroups, rowStatus, mirrorGeo, mirrorCell, mirrorGeoAll, peersOf, kabatFirst, kabatKey, kabatOn, kabatOfRow, kabatSpell, kabatToSurveys, colPlan, ensureHood, hoodIndex, hoodLookup, hoodMatch, addrKey, codeKeys, setFlag, searchAll, geoStreet, streetWords, bestOrder, norm, streetKey, scoreOf, guessHeader, buildFromRaw, valuesOf, mergeList, parseCsv } };
