@@ -526,6 +526,8 @@
     const esc = v => String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     const pt = v => (v * MM).toFixed(2) + 'pt';
     // התמונות נחתכות ליחס של התא (מהמרכז), כמו בדוח היציבות: תמונה מלאה 3:4 מ-takePhoto ממלאת את התא כמו פריים 9:16
+    // (ori) גודל התמונה לפי התא בעמוד הזה, באותו עיקרון כמו בדוח היציבות: ~225 נקודות לאינץ' (חד בהדפסה, קובץ קטן)
+    const side = Math.min(PHOTO_SIDE, Math.round(Math.max(cellW, imgH) / 25.4 * 225));
     const pics = new Array(items.length);
     let n = 0, next = 0;
     const work = async () => {
@@ -534,7 +536,7 @@
         const b = await getPhotoBlob(items[i].id);
         if (b) {
           const key = 'pp:' + items[i].id + ':' + b.size;
-          if (!shrunk.has(key)) shrunk.set(key, shrink(b, PHOTO_SIDE, (cellW - 2 * PAD) / (imgH - 2 * PAD), PHOTO_Q).then(async sb => ({ url: await blobToDataUrl(sb), bmp: await createImageBitmap(sb) })));
+          if (!shrunk.has(key)) shrunk.set(key, shrink(b, side, (cellW - 2 * PAD) / (imgH - 2 * PAD), PHOTO_Q).then(async sb => ({ url: await blobToDataUrl(sb), bmp: await createImageBitmap(sb) })));
           const r = await shrunk.get(key);
           pics[i] = { url: r.url, w: r.bmp.width, h: r.bmp.height };
         }

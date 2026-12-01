@@ -202,14 +202,15 @@
       // מסך אישור: התמונה במסך מלא, "החלף תמונה" חוזר למצלמה ו"סיום" מאשר
       const review = ov.querySelector('.cam-review'), reviewImg = review.querySelector('img');
 
+      // blob ריק: מציגים את הפריים שכבר מוקטן בתצוגה (freeze), בלי לפענח תמונה מלאה
       function askReview(blob) {
-        reviewImg.src = URL.createObjectURL(blob);
+        reviewImg.src = blob ? URL.createObjectURL(blob) : freeze.toDataURL('image/jpeg', 0.85);
         ov.classList.add('reviewing');
         return new Promise(r => { decide = r; });
       }
       function endReview() {
         ov.classList.remove('reviewing');
-        if (reviewImg.src) URL.revokeObjectURL(reviewImg.src);
+        if (reviewImg.src.startsWith('blob:')) URL.revokeObjectURL(reviewImg.src);
         reviewImg.removeAttribute('src');
       }
       const freeze = ov.querySelector('.cam-freeze');
@@ -242,24 +243,30 @@
             if (!better) setTimeout(() => { backup.width = backup.height = 0; }, 3000);
             return after(kept, thumb);
           }
-          const blob = fast ? (backup && !(await isBlack(backup)) ? await new Promise(r => backup.toBlob(r, 'image/jpeg', 0.92)) : null)
+          // מהיר: הפריים עצמו (canvas) עובר הלאה בלי קידוד ל-JPEG בגודל מלא (4K) ופענוח מחדש, כמו בסקר יציבות.
+          // ההקטנה לגודל השמירה נעשית ממנו ישירות
+          const blob = fast ? (backup && !(await isBlack(backup)) ? backup : null)
             : await grab(video, ic, torch, { backup, maxSide: opts.maxSide });
+          const isCanvas = blob && !(blob instanceof Blob);
           ov.classList.remove('busy');
           if (closed) return;
           if (!blob) { opts.onError && opts.onError('התמונה יצאה שחורה, צלם שוב'); return; }
           if (ev) { setEv(0); showEv(); } // הצילום הבא חוזר לבהירות הרגילה
           let more = false;
           if (opts.review) {
-            const ok = await askReview(blob);
+            const ok = await askReview(isCanvas ? null : blob);
             endReview();
             if (closed) return;
             if (!ok) return; // החלף תמונה: חוזרים למצלמה
             more = ok === 'more';
           }
           ov.classList.add('hidden');
+          const thumb = isCanvas ? thumbOf(blob) : blob;
           let kept = await onShot(blob);
+          // ההקטנה כבר העתיקה את הפריים בגודל מלא: משחררים את הזיכרון שלו
+          if (isCanvas) setTimeout(() => { blob.width = blob.height = 0; }, 3000);
           if (more && kept === 'close') kept = true; // צלם עוד: נשמרה, והמצלמה נשארת פתוחה
-          after(kept, blob);
+          after(kept, thumb);
         } finally { busy = false; ov.classList.remove('busy'); }
       }
       // אחרי onShot: נסגרים, או חוזרים למצלמה (ואם נשמרה, התמונה האחרונה והמונה בפינה)

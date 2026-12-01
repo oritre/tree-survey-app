@@ -122,7 +122,7 @@
       // שמור: עם הסימונים אם ציירו, בלי אם לא. ביטול: התמונה לא נשמרת
       try {
         strokes = await Annotate.open(file, [], { saveLabel: 'שמור', cancelLabel: 'ביטול', retakeLabel: canRetake ? 'צלם שוב' : '',
-          moreLabel: cam.more ? 'שמור וצלם עוד' : '', upgrade: cam.better, onImage: process });
+          moreLabel: cam.more ? 'שמור וצלם עוד' : '', view: cam.view, upgrade: cam.better, onImage: process });
       }
       catch (err) { console.error(err); strokes = []; }
       if (strokes === 'retake') return 'retake';
@@ -177,19 +177,19 @@
   }
 
   // "צלם": המצלמה של האפליקציה (מהירה). עם סימון: לחיצה מצלמת ועוברת ישר לסימון, ומשם שומרים או מצלמים שוב.
-  // בלי סימון (סקר לבנייה): התמונה במסך מלא עם "החלף תמונה" / "סיום". בשני המקרים השמירה ממשיכה ברקע אחרי שהמצלמה נסגרת.
+  // בלי סימון (כבוי בהגדרות): התמונה במסך מלא עם "החלף תמונה" / "סיום". בסקר לבנייה מסך הסימון בלי כלי ציור. השמירה ממשיכה ברקע אחרי שהמצלמה נסגרת.
   // אם אין גישה — אפליקציית המצלמה של המכשיר
   async function takePhotos() {
     const t = treeById(curTreeId);
     if (!t) return;
     if (await DB.getKV('inAppCamera', true)) {
-      // בסקר לבנייה לא צריך מסך סימון אחרי הצילום
-      const annotate = !Construction.isConstruction(cur) && await DB.getKV('annotateAfter', true);
+      // בסקר לבנייה אותו מסלול כמו ביציבות, אבל המסך אחרי הצילום בלי כלי ציור (רק בהירות, הגדלה, שמור / שמור וצלם עוד / צלם שוב)
+      const annotate = await DB.getKV('annotateAfter', true), view = Construction.isConstruction(cur);
       try {
         // עם סימון: העורך נפתח מיד על הפריים של רגע הלחיצה, ו"שמור וצלם עוד" חוזר למצלמה לתמונה נוספת לאותו עץ
         // (הראשונה נשארת בדוח, כמו בכל תמונה נוספת)
         await Camera.open(async (blob, extra) => {
-          const r = await addPhoto(t, blob, annotate, annotate, true, Object.assign({ more: true }, extra));
+          const r = await addPhoto(t, blob, annotate, annotate, true, Object.assign({ more: true, view }, extra));
           return r === true ? 'close' : r === 'more' ? true : r;
         }, { title: `עץ ${t.num || ''} ${t.species || ''}`.trim(), doneLabel: 'סגור', review: !annotate, instant: annotate, fast: await DB.getKV('camFast', true), maxSide: await DB.getKV('photoMax', 2000), onError: m => toast(m, 2500) });
         return;
@@ -207,8 +207,8 @@
       if (!t || !files.length) return;
       toast(files.length > 1 ? `שומר ${files.length} תמונות…` : 'שומר תמונה…', 1500);
       // אחרי צילום: מסך ציור (כמו בטלגרם) לפני שהתמונה נשמרת ונשלחת
-      const annotate = id === 'camInput' && files.length === 1 && !Construction.isConstruction(cur) && await DB.getKV('annotateAfter', true);
-      for (const f of files) await addPhoto(t, f, annotate);
+      const annotate = id === 'camInput' && files.length === 1 && await DB.getKV('annotateAfter', true);
+      for (const f of files) await addPhoto(t, f, annotate, false, false, { view: Construction.isConstruction(cur) });
     });
   }
 

@@ -355,7 +355,7 @@ a.btn { text-decoration: none; color: inherit; }
 .annot-bar .txt.save { background: #2f6b2f; }
 .annot-stage { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; touch-action: none; position: relative; }
 .annot-stage canvas { touch-action: none; display: block; transform-origin: 0 0; }
-.annot-bar button[hidden] { display: none; }
+.annot-bar button[hidden], .annot-bar .grp[hidden] { display: none; }
 .annot-bar .bri { align-items: center; padding: 3px 8px; gap: 6px; color: #fff; }
 .annot-bar .bri-ico { font-size: 20px; }
 .annot-bar .bri input { width: 140px; accent-color: #ffd400; }

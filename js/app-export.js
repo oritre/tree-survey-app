@@ -520,9 +520,10 @@
       const res = await fetch('template/construction.xltm');
       if (!res.ok) throw new Error('לא נמצאה תבנית סקר הבנייה');
       const bytes = await Construction.buildWorkbook(await Sig.patch(new Uint8Array(await res.arrayBuffer())), s, async id => {
-        // נחתכת ליחס של תא התמונה בנספח (כמו בסקר יציבות), כדי שתמונה 3:4 תמלא את התא כמו תמונה 9:16
+        // נחתכת ליחס של תא התמונה בנספח (כמו בסקר יציבות), כדי שתמונה 3:4 תמלא את התא כמו תמונה 9:16.
+        // (ori) גודל לפי התא: התא בנספח בגובה ~7.7 ס"מ, 900 פיקסלים = ~300 נקודות לאינץ' (חד בהדפסה ובהגדלה). היה 2000 ו-0.9
         const b = await photoBlob(s, id);
-        return b && ((await ReportPrint.shrink(b, 2000, Construction.PHOTO_ASPECT, 0.9).catch(() => null)) || b);
+        return b && ((await ReportPrint.shrink(b, 900, Construction.PHOTO_ASPECT, 0.8).catch(() => null)) || b);
       });
       return { blob: new Blob([bytes], { type: 'application/vnd.ms-excel.sheet.macroEnabled.12' }), name: fileBase(s) + '.xlsm', placed: 0 };
     }
