@@ -157,6 +157,7 @@
 
   // פותח עורך במסך מלא. מחזיר את רשימת הקווים (ריקה אם לא סימנו), null אם בוטל (גם בכפתור החזרה), או 'retake' (עם opts.retakeLabel) לצילום מחדש.
   // עם opts.moreLabel יש כפתור "שמור וצלם עוד": מחזיר את הקווים עם more = true.
+  // opts.view: בלי כלי ציור (סקר לבנייה): רק בהירות, הגדלה ושמירה
   // opts.upgrade: Promise של תמונה טובה יותר (הצילום של המצלמה) שמחליפה את התמונה בעורך כשהיא מוכנה; opts.onImage(blob) נקרא כשהוחלפה
   function open(blob, strokes, opts) {
     opts = opts || {};
@@ -172,17 +173,17 @@
       ov.className = 'annot';
       ov.innerHTML = `
         <div class="annot-bar">
-          <div class="grp" data-g="tool">
+          <div class="grp" data-g="tool"${opts.view ? ' hidden' : ''}>
             <button data-tool="free" title="ציור חופשי">✏️</button>
             <button data-tool="line" title="קו ישר">／</button>
             <button data-tool="arrow" title="חץ">➚</button>
           </div>
-          <div class="grp" data-g="color">${COLORS.map(c => `<button data-color="${c}" style="--c:${c}" class="sw" title="צבע"></button>`).join('')}</div>
-          <div class="grp" data-g="width">${WIDTHS.map((w, i) => `<button data-width="${w}" title="עובי"><i style="height:${3 + i * 4}px"></i></button>`).join('')}</div>
+          <div class="grp" data-g="color"${opts.view ? ' hidden' : ''}>${COLORS.map(c => `<button data-color="${c}" style="--c:${c}" class="sw" title="צבע"></button>`).join('')}</div>
+          <div class="grp" data-g="width"${opts.view ? ' hidden' : ''}>${WIDTHS.map((w, i) => `<button data-width="${w}" title="עובי"><i style="height:${3 + i * 4}px"></i></button>`).join('')}</div>
           <div class="grp">
-            <button data-act="undo" title="בטל">↶</button>
-            <button data-act="redo" title="חזור">↷</button>
-            <button data-act="clear" title="מחק הכל">🧽</button>
+            <button data-act="undo" title="בטל"${opts.view ? ' hidden' : ''}>↶</button>
+            <button data-act="redo" title="חזור"${opts.view ? ' hidden' : ''}>↷</button>
+            <button data-act="clear" title="מחק הכל"${opts.view ? ' hidden' : ''}>🧽</button>
             <button data-act="fit" title="חזרה לגודל מלא" hidden>⤢</button>
           </div>
           <div class="grp bri" title="בהירות">
@@ -266,7 +267,7 @@
           if (ptrs.size === 2) startPinch();
           return;
         }
-        if (noDraw) return;
+        if (noDraw || opts.view) return;
         cur = { t: tool, c: color, w: width, p: [pt(e)] };
         draw();
       });
