@@ -588,6 +588,22 @@
       r.sid = s.id; r.u = Date.now(); n++;
       await save(L);
     }
+    // (1.217, ori: 629477) אותו דבר לשורה-תאומה ברשימה אחרת (r.twins, "אותו מוסד" שאושר): הסקר נפתח מהשורה ברשימה אחת,
+    // והשורה ברשימה השנייה איבדה אותו בסנכרון
+    for (const L of lists) {
+      if (L.deleted) continue;
+      for (const r of L.rows) {
+        if (r.deleted || !r.sid || !(r.twins || []).length) continue;
+        const s = local.get(r.sid);
+        if (!s || s.deleted) continue;
+        for (const tw of r.twins) {
+          const L2 = lists.find(x => x.id === tw.list && !x.deleted), x = L2 && L2.rows.find(y => y.id === tw.row && !y.deleted);
+          if (!x || x.sid || (x.unlinkAt && x.unlinkAt >= (s.created || 0))) continue;
+          x.sid = s.id; x.u = Date.now(); n++;
+          await save(L2);
+        }
+      }
+    }
     return n;
   }
   // סטטוס לשורה (כמו בטבלת הרשימה): סימון ידני, ואז הסקר המשויך (בטאבלט או באינדקס בענן)
