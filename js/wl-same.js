@@ -584,7 +584,8 @@
       const ref = s.listRef;
       if (!ref || s.deleted) continue;
       const L = lists.find(x => x.id === ref.list && !x.deleted), r = L && L.rows.find(x => x.id === ref.row && !x.deleted);
-      if (!r || r.sid || (r.unlinkAt && r.unlinkAt >= (s.created || 0))) continue;
+      const now = r && r.sid && local.get(r.sid);
+      if (!r || (r.sid && !(now && now.deleted)) || (r.unlinkAt && r.unlinkAt >= (s.created || 0))) continue;
       r.sid = s.id; r.u = Date.now(); n++;
       await save(L);
     }
@@ -598,7 +599,8 @@
         if (!s || s.deleted) continue;
         for (const tw of r.twins) {
           const L2 = lists.find(x => x.id === tw.list && !x.deleted), x = L2 && L2.rows.find(y => y.id === tw.row && !y.deleted);
-          if (!x || x.sid || (x.unlinkAt && x.unlinkAt >= (s.created || 0))) continue;
+          const xs = x && x.sid && local.get(x.sid);
+          if (!x || (x.sid && !(xs && xs.deleted)) || (x.unlinkAt && x.unlinkAt >= (s.created || 0))) continue;
           x.sid = s.id; x.u = Date.now(); n++;
           await save(L2);
         }

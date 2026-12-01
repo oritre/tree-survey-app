@@ -198,6 +198,7 @@
       for (const r of cur.recordings || []) await DB.deletePhoto(r.id);
       await DB.deleteSurvey(cur.id);
     }
+    if (window.WorkLists && WorkLists.surveyDeleted) await WorkLists.surveyDeleted(cur.id).catch(() => {});
     cur = null;
     go('#/');
   }
