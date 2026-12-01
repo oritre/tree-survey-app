@@ -582,7 +582,11 @@
     let n = 0;
     // (1.217.2, ori: 405530) סקר שהסתיים, ואחריו נפתח מאותה שורה סקר חדש וריק (כי השורה נראתה "טרם"): הסקר הריק נמחק
     // והשורה חוזרת לסקר שהסתיים. רק סקר בלי עצים עם תוכן ובלי תמונות, שלא הסתיים
-    const empty = x => !x.finished && !x.finishPending && !(x.trees || []).some(t => Core.hasContent(t) || (t.photos || []).length);
+    // (1.218.1, ori: הסקר החדש של 405530 קיבל את העצים והתמונות של השנה שעברה) "ריק" = לא נעשתה בו עבודה: אין עצים עם תוכן ותמונות,
+    // או שכל מה שיש בו הועתק מהסקר הקודם בפתיחה (עצים שנוצרו יחד עם הסקר, תמונות fromOld בלי עריכה) ולא שונה כמה דקות אחרי הפתיחה
+    const copyOnly = x => (x.trees || []).every(t => Math.abs((t.created || 0) - (x.created || 0)) < 5000 && (t.photos || []).every(p => p.fromOld && !p.ver))
+      && (x.updated || x.created || 0) - (x.created || 0) < 10 * 60000;
+    const empty = x => !x.finished && !x.finishPending && (!(x.trees || []).some(t => Core.hasContent(t) || (t.photos || []).length) || copyOnly(x));
     for (const s of [...local.values()]) {
       const ref = s.listRef;
       if (!ref || s.deleted || !(s.finished || s.finishPending)) continue;
