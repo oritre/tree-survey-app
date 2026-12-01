@@ -15,6 +15,8 @@
     host.sides.forEach(c => { if (!okC(c.color)) c.color = freeColor(); });
     const syncOld = () => { const f = host.sides[0]; if (f) { host.side = f.id; host.sideM = f.m; } else { delete host.side; delete host.sideM; } };
     const allLists = (await all()).filter(x => !x.deleted);
+    // (1.217) שורה שאיבדה את הסקר שלה בסנכרון: מחזירים לפי הסקר (listRef), כדי שמוסד שבוצע לא יופיע שוב במפה
+    await relinkRefs(allLists, local);
     // (1.194, ori) "מספרים על": רשימה ראשית עם משניות, בוחרים איזו רשימה מקבלת עכשיו את מספרי הסדר (host.numList).
     // הרשימה שנבחרה (l) מקבלת מסלול, מספרים וסידור אוטומטי משלה, והרשימה הראשית מופיעה במפה כמו רשימה משנית
     const numC = host.numList ? host.sides.find(c => c.id === host.numList) : null;

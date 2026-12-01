@@ -32,6 +32,7 @@
       if (f) await importFile(f);
     };
     const local = new Map((await DB.allSurveys()).map(s => [s.id, s]));
+    await relinkRefs(lists, local);
     // (1.157, ori) כפתור מפה רק לרשימה ראשית: רשימה שמשויכת כמשנית לרשימה אחרת (ולא נפתחה לה מפה משלה) בלי כפתור
     const sideOf = new Map();
     lists.forEach(o => (Array.isArray(o.sides) ? o.sides.map(c => c && c.id) : o.side ? [o.side] : []).forEach(id => { if (id && id !== o.id && !sideOf.has(id)) sideOf.set(id, o); }));
@@ -317,7 +318,7 @@
     await ensureHood(l).catch(() => {});
     hoodToSurveys(l, local).catch(() => {}).then(() => kabatToSurveys(local)).catch(() => {});
     // סקר שנפתח מהשורה במכשיר אחר, לפני שהרשימה סונכרנה: לפי listRef
-    for (const s of local.values()) if (s.listRef && s.listRef.list === l.id && !s.deleted) { const r = l.rows.find(x => x.id === s.listRef.row); if (r && !r.sid) { r.sid = s.id; r.u = Date.now(); save(l); } }
+    await relinkRefs([l], local);
     let idx = new Map();
     // סקר שהסתיים ("סיום סקר"): לפי הטאבלט או לפי האינדקס בענן (סקר שהסתיים במכשיר אחר)
     const stateOf = r => {
@@ -504,7 +505,7 @@
               h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' },
                 h('button', { class: 'link-btn small', title: 'לא קיים / לבדיקה', onclick: () => flagDialog(l, r, () => draw()) }, flagOf(r) ? 'סטטוס ▾' : '⚑ סמן'),
                 r.sid ? h('button', { class: 'link-btn small', title: 'לאיזו רשימה הסקר שייך, שכונה ותיקייה בדרייב', onclick: () => assignBySid(r.sid, () => renderList(l)) }, '📁 שיוך') : null,
-                r.sid ? h('button', { class: 'link-btn small', onclick: () => { if (!confirm('לנתק את השורה מהסקר? הסקר עצמו לא נמחק.')) return; delete r.sid; r.u = Date.now(); save(l); draw(); } }, 'נתק') : null)),
+                r.sid ? h('button', { class: 'link-btn small', onclick: () => { if (!confirm('לנתק את השורה מהסקר? הסקר עצמו לא נמחק.')) return; delete r.sid; r.u = r.unlinkAt = Date.now(); save(l); draw(); } }, 'נתק') : null)),
             ...cols.map(c => h('td', { 'data-c': c.id }, h('input', { class: 'wl-cell' + (hit(r.cells[c.id] || '') ? ' wl-hit' : ''), value: r.cells[c.id] || '', 'aria-label': c.name, style: `width:var(--w-${c.id}, ${width.get(c.id)}ch)`, title: (r.cells[c.id] || '').length > 20 ? r.cells[c.id] : null,
               oninput: e => { r.cells[c.id] = e.target.value; r.u = Date.now(); saveSoon(); },
               // (1.170) בסיום העריכה: אותו שדה גם בשורות של אותו מוסד ברשימות האחרות

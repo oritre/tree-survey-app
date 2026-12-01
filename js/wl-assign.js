@@ -205,7 +205,7 @@
       saveBtn.disabled = true;
       const changedL = new Set();
       // שורות שהוסרו
-      for (const x of linked) if (!sel.has(K(x.L, x.r))) { delete x.r.sid; delete x.r.twins; x.r.u = Date.now(); changedL.add(x.L); }
+      for (const x of linked) if (!sel.has(K(x.L, x.r))) { delete x.r.sid; delete x.r.twins; x.r.u = x.r.unlinkAt = Date.now(); changedL.add(x.L); }
       const rows = [...sel.values()];
       for (const x of rows) {
         x.r.sid = s.id; x.r.twinsAsked = true;

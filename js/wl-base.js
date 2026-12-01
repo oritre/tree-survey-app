@@ -128,7 +128,7 @@
     const [n, o] = (b.updated || 0) > (a.updated || 0) ? [b, a] : [a, b];
     if (n.deleted) return n; // מחיקה שבוטלה (שמירה חדשה יותר בלי deleted) מחזירה את הרשימה
     const rows = new Map(o.rows.map(r => [r.id, r]));
-    for (const r of n.rows) { const x = rows.get(r.id); rows.set(r.id, !x || (r.u || 0) >= (x.u || 0) ? r : x); }
+    for (const r of n.rows) { const x = rows.get(r.id); rows.set(r.id, !x || (r.u || 0) >= (x.u || 0) ? keepSid(r, x) : keepSid(x, r)); }
     const order = [...n.rows.map(r => r.id), ...o.rows.map(r => r.id).filter(id => !n.rows.some(r => r.id === id))];
     const out = Object.assign({}, n, { rows: order.map(id => rows.get(id)) });
     // מסמכים (1.116.0): מתמזגים לפי מסמך, כמו השורות
@@ -144,6 +144,15 @@
       if (!fu[k]) delete fu[k];
     }
     if (Object.keys(fu).length) out.fu = fu;
+    return out;
+  }
+  // (1.217, ori: מוסד 405530 חזר כ"טרם בוצע") השורה החדשה יותר (w) מנצחת כולה, אבל אם אין בה סקר משויך ובשורה הישנה (x) יש,
+  // זה כמעט תמיד מכשיר שעדכן את השורה (שכונה, תא…) לפני שקיבל את השיוך. הסקר נשאר, אלא אם נותק בכוונה (r.unlinkAt) אחרי השיוך
+  function keepSid(w, x) {
+    if (!x || w.sid || !x.sid || (w.unlinkAt && w.unlinkAt >= (x.u || 0))) return w;
+    const out = Object.assign({}, w, { sid: x.sid });
+    if (x.twins && !w.twins) out.twins = x.twins;
+    if (x.twinsAsked && !w.twinsAsked) out.twinsAsked = x.twinsAsked;
     return out;
   }
   // הגדרות של רשימה שנשמרות עם זמן שינוי משלהן (L.fu), כדי שמיזוג בין מכשירים לא יחזיר ערך ישן

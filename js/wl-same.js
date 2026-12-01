@@ -277,7 +277,7 @@
     for (const L of await live()) if (hoodOn(L)) { await ensureHood(L).catch(() => {}); await hoodToSurveys(L, local).catch(() => {}); }
     await kabatToSurveys(local).catch(e => console.warn('kabat', e));
   }
-  setTimeout(() => { sync(false).catch(() => {}).then(() => splitAll().catch(e => console.warn('split', e))).then(() => mirrorGeoAll().catch(e => console.warn('mirror', e))).then(autoHoods).catch(() => {}).then(srcAll); }, 6000);
+  setTimeout(() => { sync(false).catch(() => {}).then(async () => { try { const local = new Map((await DB.allSurveys()).map(s => [s.id, s])); await relinkRefs(await live(), local); } catch (e) { console.warn('relink', e); } }).then(() => splitAll().catch(e => console.warn('split', e))).then(() => mirrorGeoAll().catch(e => console.warn('mirror', e))).then(autoHoods).catch(() => {}).then(srcAll); }, 6000);
 
   // ---------- תיקייה לפי קב"ט (1.163, ori) ----------
   // ירושלים כללי: סקרי עצים / ירושלים / <קב"ט ראשון> / <שכונה>. שורה בלי קב"ט ודאי: "ללא שיוך" / <שכונה>.
@@ -574,6 +574,36 @@
     const msg = [n ? `✂ ${n} שורות עם כמה סמלי מוסד פוצלו לשורה לכל סמל` : '', closed ? `⛔ ${closed} שורות של "גן סגור" ירדו מהרשימה, מהמפה ומהמסלול (בצ'יפ "לא קיים")` : ''].filter(Boolean).join('. ');
     if (msg) U().toast(msg, 7000);
     if (msg && /^#\/lists/.test(location.hash) && !/\/(route|setup)$/.test(location.hash)) render(location.hash).catch(() => {});
+    return n;
+  }
+  // (1.217, ori: מוסד 405530 בוצע ב-24.11 וחזר במפה כ"טרם") סקר שנפתח משורה זוכר אותה (s.listRef). אם לשורה אין סקר
+  // (מכשיר אחר שמר אותה בלי השיוך, או רשימה שסונכרנה לפני הסקר), מחזירים את השיוך. לא כשהשורה נותקה בכוונה אחרי שהסקר נפתח
+  async function relinkRefs(lists, local) {
+    let n = 0;
+    for (const s of local.values()) {
+      const ref = s.listRef;
+      if (!ref || s.deleted) continue;
+      const L = lists.find(x => x.id === ref.list && !x.deleted), r = L && L.rows.find(x => x.id === ref.row && !x.deleted);
+      if (!r || r.sid || (r.unlinkAt && r.unlinkAt >= (s.created || 0))) continue;
+      r.sid = s.id; r.u = Date.now(); n++;
+      await save(L);
+    }
+    // (1.217, ori: 629477) אותו דבר לשורה-תאומה ברשימה אחרת (r.twins, "אותו מוסד" שאושר): הסקר נפתח מהשורה ברשימה אחת,
+    // והשורה ברשימה השנייה איבדה אותו בסנכרון
+    for (const L of lists) {
+      if (L.deleted) continue;
+      for (const r of L.rows) {
+        if (r.deleted || !r.sid || !(r.twins || []).length) continue;
+        const s = local.get(r.sid);
+        if (!s || s.deleted) continue;
+        for (const tw of r.twins) {
+          const L2 = lists.find(x => x.id === tw.list && !x.deleted), x = L2 && L2.rows.find(y => y.id === tw.row && !y.deleted);
+          if (!x || x.sid || (x.unlinkAt && x.unlinkAt >= (s.created || 0))) continue;
+          x.sid = s.id; x.u = Date.now(); n++;
+          await save(L2);
+        }
+      }
+    }
     return n;
   }
   // סטטוס לשורה (כמו בטבלת הרשימה): סימון ידני, ואז הסקר המשויך (בטאבלט או באינדקס בענן)
