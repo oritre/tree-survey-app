@@ -39,6 +39,8 @@
   }
   async function twinsOf(l, r) {
     const mine = new Set(codeKeys(l, r));
+    // (1.218.1, ori: תיכון גורן) בשורה אין סמל מוסד (ברשימת האורנים), אבל בסקר שנפתח ממנה הוקלד סמל: מחפשים לפי הסמל של הסקר
+    if (!mine.size && r.sid) { const s = await DB.getSurvey(r.sid).catch(() => null); if (s && !s.deleted) Core.codesOf(s.code || '').map(c => c.replace(/\D+/g, '')).filter(c => c.length >= 3).forEach(c => mine.add(c)); }
     if (!mine.size) return [];
     const out = [];
     for (const L of await live()) {
