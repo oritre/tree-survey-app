@@ -103,7 +103,7 @@ Vendor (don't edit): `vendor/` jszip, pdf-lib, fontkit, leaflet, proj4; lazy-loa
 | app-editor.js | `renderEditor` (tree card: species, notes, urgency, designation…), per-pine popup |
 | app-photos.js | tree GPS (`renderGps`, `pickOnMap`), `renderPhotos`, capture, markup, move photo between trees |
 | app-export.js | `renderExport`, `renderConstructionExport`, `buildReport`/`buildPdf`/ZIP/DXF, Yaala, approval letter, `viewPdf`, combined PDF, `renderMultiSend` |
-| app-settings.js | `renderSettings` (lists, Telegram, Drive, camera, backup/restore) |
+| app-settings.js | `renderSettings` (lists, Telegram, Drive, camera, tablet memory card `memCard`, backup/restore) |
 | app.js | `APP_VERSION`, `window.App` (API used by sync/cadlink/worklists), startup, one-time list migrations, SW update check. Loaded last |
 
 ## Work lists (shared global scope, in load order)
@@ -114,7 +114,7 @@ Vendor (don't edit): `vendor/` jszip, pdf-lib, fontkit, leaflet, proj4; lazy-loa
 | wl-same.js | same institution in several lists (mirror), שכונה, folder/colors per קב"ט, institution status, split rows with several codes |
 | wl-assign.js | add institution by hand, assign survey to lists/project/שכונה, link rows to previous-year surveys |
 | wl-screens.js | `render`, `renderLists`, `renderSetup`, `renderList`, `importFile` |
-| wl-prev.js | previous-surveys manager of a list, managers report |
+| wl-prev.js | previous-surveys manager of a list (auto link, approve+download), background pre-download (`prevAuto`, pill), cleanup of downloads no row needs (`prevCleanup`/`prevStorage`), managers report |
 | wl-pdf.js | one PDF for several surveys, send several by mail |
 | wl-geo.js | geocoding, stop order, drive times (OSRM / offline Roads), map tiles warmup |
 | wl-route.js | `renderRoute` (route map screen, pins, numbers, nearby stops) |
@@ -129,3 +129,4 @@ Vendor (don't edit): `vendor/` jszip, pdf-lib, fontkit, leaflet, proj4; lazy-loa
 - Export / PDF / mail buttons → app-export.js. Settings screen → app-settings.js.
 - Route map / pins / parking → wl-route.js + wl-geo.js + mapextras.js.
 - Offline / update problems → sw.js + app.js + tools/offline-test.js.
+- Tablet storage: finished surveys free full photos (`cleanupOld` app-home.js → `Sync.freeLocal`); pre-downloaded previous surveys (KV `wlPrev*`, index `wlPrevIdx`) → `prevCleanup` in wl-prev.js.
