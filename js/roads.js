@@ -28,47 +28,61 @@
     }
     return { N, M, lat, lon, off, to, t, cells, dist: new Float64Array(N).fill(Infinity), prev: new Int32Array(N).fill(-1) };
   }
-  async function cachedOrNet(url, timeout) {
-    const c = await caches.open(CACHE).catch(() => null);
-    const hit = c && await c.match(url);
-    if (hit) return hit;
-    const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), timeout);
-    try { const r = await fetch(url, { signal: ctl.signal, cache: 'no-cache' }); if (r.ok && c) await c.put(url, r.clone()); return r.ok ? r : null; }
-    finally { clearTimeout(tm); }
+  // (1.228) roadsIx = הקובץ שכבר שמור במכשיר. עד 1.227 index.json חדש מהאתר נרשם לפני שהקובץ שלו ירד, ואם ההורדה לא הושלמה
+  // ההגדרות הראו "רשת הכבישים עוד לא בטאבלט" אף שהקודמת שמורה. עכשיו נרשם רק אחרי שהקובץ החדש במטמון, ועד אז משתמשים בקודם
+  const getIx = () => { try { return JSON.parse(localStorage.getItem('roadsIx') || 'null'); } catch (_) { return null; } };
+  const setIx = ix => { try { localStorage.setItem('roadsIx', JSON.stringify(ix)); } catch (_) {} };
+  async function cachedFile(ix) {
+    const c = await caches.open(CACHE).catch(() => null); if (!c) return null;
+    if (ix && ix.file) { const hit = await c.match(BASE + ix.file); if (hit) return { res: hit, ix }; }
+    // קובץ כבישים כלשהו שכבר שמור (גם אם roadsIx אבד או מצביע על חדש שלא ירד)
+    const k = (await c.keys()).filter(q => /\/routing\/roads-.*\.bin$/.test(q.url)).sort((x, y) => x.url < y.url ? 1 : -1)[0];
+    if (!k) return null;
+    const file = k.url.split('/').pop();
+    return { res: await c.match(k), ix: ix && ix.file === file ? ix : { file, built: (file.match(/(\d{4})(\d\d)(\d\d)/) || []).slice(1).join('-') || '', t: (ix && ix.t) || 0 } };
   }
-  // טעינה: הקובץ מהטאבלט אם כבר ירד. index.json נבדק ברשת (שבוע לכל היותר) כדי לקבל רשת מעודכנת
+  // טעינה: הקובץ מהמכשיר. opts.check (מההגדרות): בודק באתר אם יש רשת חדשה ומוריד אותה. opts.local: בלי רשת בכלל
   async function load(opts = {}) {
-    if (G) return G;
+    if (G && !opts.check) return G;
     if (loading) return loading;
     loading = (async () => {
-      let ix = null;
-      try { ix = JSON.parse(localStorage.getItem('roadsIx') || 'null'); } catch (_) {}
-      const old = !ix || Date.now() - (ix.t || 0) > 7 * 864e5;
-      if ((old || opts.check) && navigator.onLine !== false) {
+      let have = await cachedFile(getIx());
+      if (opts.check && navigator.onLine !== false && !opts.local) {
+        let j = null;
         try {
           const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 8000);
           const r = await fetch(BASE + 'index.json', { signal: ctl.signal, cache: 'no-cache' }); clearTimeout(tm);
-          if (r.ok) { const j = await r.json(); if (j && j.file) { ix = Object.assign(j, { t: Date.now() }); try { localStorage.setItem('roadsIx', JSON.stringify(ix)); } catch (_) {} } }
+          if (r.ok) j = await r.json();
         } catch (_) {}
+        if (j && j.file && (!have || have.ix.file !== j.file)) {
+          const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), opts.timeout || 180000);
+          try {
+            const r = await fetch(BASE + j.file, { signal: ctl.signal, cache: 'no-cache' });
+            if (!r.ok) throw new Error('הורדת רשת הכבישים נכשלה (' + r.status + ')');
+            const c = await caches.open(CACHE); await c.put(BASE + j.file, r.clone());
+            have = { res: await c.match(BASE + j.file), ix: Object.assign(j, { t: Date.now() }) };
+            G = null;
+          } catch (e) { if (!have) throw e; } // נשארים עם הקודמת
+          finally { clearTimeout(tm); }
+        }
       }
-      if (!ix || !ix.file) throw new Error('רשת הכבישים עוד לא ירדה לטאבלט');
-      let res = await cachedOrNet(BASE + ix.file, opts.timeout || 120000);
-      if (!res) throw new Error('רשת הכבישים לא ירדה');
-      G = parse(await res.arrayBuffer());
-      info = ix;
+      if (!have) throw new Error('רשת הכבישים עוד לא ירדה למכשיר (הגדרות ← מפה וניתוב לאופליין)');
+      setIx(have.ix);
+      if (!G || !info || info.file !== have.ix.file) G = parse(await have.res.arrayBuffer());
+      info = have.ix;
       // מנקה גרסאות קודמות של הקובץ
-      caches.open(CACHE).then(c => c.keys().then(ks => ks.forEach(k => { if (/\/routing\/roads-.*\.bin$/.test(k.url) && !k.url.endsWith(ix.file)) c.delete(k); }))).catch(() => {});
+      const f = have.ix.file;
+      caches.open(CACHE).then(c => c.keys().then(ks => ks.forEach(k => { if (/\/routing\/roads-.*\.bin$/.test(k.url) && !k.url.endsWith(f)) c.delete(k); }))).catch(() => {});
       return G;
     })();
-    try { return await loading; } catch (e) { loading = null; throw e; }
+    try { return await loading; } catch (e) { throw e; } finally { loading = null; }
   }
-  // האם הקובץ כבר בטאבלט (בלי להוריד)
+  // האם הקובץ כבר במכשיר (בלי להוריד)
   async function have() {
     if (G) return true;
-    let ix = null; try { ix = JSON.parse(localStorage.getItem('roadsIx') || 'null'); } catch (_) {}
-    if (!ix || !ix.file) return false;
-    const c = await caches.open(CACHE).catch(() => null);
-    return !!(c && await c.match(BASE + ix.file));
+    const c = await cachedFile(getIx()).catch(() => null);
+    if (c) info = c.ix;
+    return !!c;
   }
   // הצומת הקרוב לנקודה (עד 2 ק"מ)
   function snap(p) {

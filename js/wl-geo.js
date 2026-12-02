@@ -341,40 +341,4 @@
     return out;
   }
 
-  // (1.210) כשיש קליטה טובה: מורידים מראש את אריחי מפת הרקע של אזור התחנות (זום 11-16), כדי שבשטח המפה תופיע גם בקליטה חלשה.
-  // נשמרים ב-Service Worker (sw.js, מטמון האריחים). פעם אחת לכל אזור בשבוע, ורק כשהחיבור לא חלש/חוסך נתונים.
-  // (1.210) כפתור "הורד מפה לאופליין": אותו דבר עכשיו, עד זום 17 (רמת בתים), כל הסמנים כולל רשימות משניות, עם התקדמות
-  const tilesWarmed = new Set();
-  function tileUrls(map, urlOf, b, zMax, cap) {
-    const urls = [];
-    for (let z = 11; z <= zMax && urls.length < cap; z++) {
-      const a = map.project(b.getNorthWest(), z).divideBy(256).floor(), c = map.project(b.getSouthEast(), z).divideBy(256).floor();
-      for (let x = a.x; x <= c.x; x++) for (let y = a.y; y <= c.y; y++) urls.push(urlOf({ x, y, z }));
-    }
-    if (urls.length > cap) urls.length = cap;
-    return urls;
-  }
-  const markerBounds = map => { const pts = []; map.eachLayer(m => { if (m instanceof L.Marker) pts.push(m.getLatLng()); }); return pts.length > 1 ? L.latLngBounds(pts).pad(0.1) : null; };
-  async function fetchTiles(urls, onProg) {
-    let i = 0, done = 0, bad = 0;
-    const worker = async () => { while (i < urls.length && bad < 30) { const u = urls[i++]; try { const r = await fetch(u, { mode: 'cors', credentials: 'omit' }); if (!r.ok) bad++; else { await r.blob(); bad = 0; } } catch (_) { bad++; } done++; if (onProg) onProg(done, urls.length); } };
-    await Promise.all([worker(), worker(), worker(), worker()]);
-    return bad < 30;
-  }
-  function tilesWarm(map, urlOf) {
-    let tm = null;
-    const run = async () => {
-      const cn = navigator.connection || {};
-      if (navigator.onLine === false || cn.saveData || /2g/.test(cn.effectiveType || '') || !navigator.serviceWorker || !navigator.serviceWorker.controller) return;
-      const b = markerBounds(map); if (!b) return;
-      const key = 'tilesWarm:' + [b.getSouth(), b.getWest(), b.getNorth(), b.getEast()].map(v => v.toFixed(2)).join(',');
-      if (tilesWarmed.has(key)) return; tilesWarmed.add(key);
-      const last = await DB.getKV(key).catch(() => 0);
-      if (last && Date.now() - last < 7 * 864e5) return;
-      if (await fetchTiles(tileUrls(map, urlOf, b, 16, 2500))) DB.setKV(key, Date.now()).catch(() => {});
-      else tilesWarmed.delete(key);
-    };
-    // אחרי שהסמנים עלו והמפה נרגעה
-    const later = () => { clearTimeout(tm); tm = setTimeout(() => run().catch(() => {}), 8000); };
-    later(); map.on('moveend', later);
-  }
+  // (1.228 ori) הורדה מראש של אריחי האזור ממסך המסלול בוטלה: מפת כל הארץ לאופליין יורדת רק מההגדרות (js/offmap.js)

@@ -2,36 +2,47 @@
 'use strict';
   // ---------- הגדרות וגיבוי ----------
   // (1.210 ori) מפה וניתוב לאופליין: מפת כל הארץ (js/offmap.js) + רשת הכבישים (js/roads.js). משמשות לבד כשאין קליטה
+  // (1.228 ori) רק כאן מורידים, פעם אחת בכל מכשיר. נשמרות קבוע (גם אחרי עדכוני גרסה), ומצב ברור: ירד / לא ירד
   function offlineCard() {
     const mb = b => Math.round(b / 1048576) + 'MB';
-    const mapSt = h('div', { class: 'small' }, 'בודק…'), roadSt = h('div', { class: 'small' }, 'בודק…');
+    const head = h('div', { style: 'font-weight:700;font-size:17px' }, 'בודק…');
+    const mapSt = h('div', { class: 'small' }), roadSt = h('div', { class: 'small' }), keepSt = h('div', { class: 'small muted' });
     const bar = h('progress', { max: 100, value: 0, style: 'width:100%', hidden: true });
     let busy = false;
+    const persisted = async () => { try { return !!(navigator.storage && navigator.storage.persisted && await navigator.storage.persisted()); } catch (_) { return false; } };
     async function show() {
       const m = window.OffMap ? await OffMap.status().catch(() => ({})) : {};
-      mapSt.textContent = m.have ? `✓ מפת כל הארץ בטאבלט (${mb(m.ix.bytes || 0)}, מעודכנת ל-${m.ix.built || '?'})` : '✗ מפת כל הארץ עוד לא בטאבלט';
-      const r = window.Roads && await Roads.have().catch(() => false);
+      const r = !!(window.Roads && await Roads.have().catch(() => false));
       const ri = window.Roads && Roads.info();
-      roadSt.textContent = r ? '✓ רשת הכבישים לניתוב בטאבלט' + (ri && ri.built ? ` (מעודכנת ל-${ri.built})` : '') : '✗ רשת הכבישים לניתוב עוד לא בטאבלט';
+      mapSt.textContent = m.have ? `✓ מפת כל הארץ במכשיר (${mb(m.ix.bytes || 0)}, מעודכנת ל-${m.ix.built || '?'})` : '✗ מפת כל הארץ עוד לא במכשיר';
+      roadSt.textContent = r ? '✓ רשת הכבישים לניתוב במכשיר' + (ri && ri.built ? ` (מעודכנת ל-${ri.built})` : '') : '✗ רשת הכבישים לניתוב עוד לא במכשיר';
+      const all = m.have && r;
+      head.textContent = all ? '✓ הכל במכשיר הזה. אין צורך להוריד שוב' : 'צריך להוריד פעם אחת במכשיר הזה';
+      head.style.color = all ? 'var(--ok, #2e7d32)' : '';
+      dl.textContent = all ? '↻ בדוק עדכון למפה ולניתוב' : '⬇ הורד מפה וניתוב לאופליין';
+      dl.className = 'btn ' + (all ? '' : 'primary');
+      del.style.display = m.have ? '' : 'none';
+      keepSt.textContent = m.have || r ? (await persisted() ? '🔒 שמור קבוע במכשיר: לא נמחק בעדכוני גרסה ולא כשהמכשיר מפנה מקום' : 'שמור במכשיר ולא נמחק בעדכוני גרסה') : '';
     }
     const dl = h('button', { class: 'btn primary', onclick: async () => {
       if (busy) return; busy = true; dl.disabled = true; bar.hidden = false;
       try {
         if (navigator.onLine === false) throw new Error('צריך קליטה (עדיף Wi‑Fi)');
+        try { if (navigator.storage && navigator.storage.persist) await navigator.storage.persist(); } catch (_) {}
         mapSt.textContent = 'מוריד את מפת כל הארץ…';
         await OffMap.download((d, n) => { bar.value = Math.round(d / n * 100); mapSt.textContent = `מוריד את מפת כל הארץ… ${mb(d)} מתוך ${mb(n)}`; });
         roadSt.textContent = 'מוריד את רשת הכבישים…';
-        await Roads.load({ check: true });
-        toast('המפה והניתוב לאופליין מוכנים. כשאין קליטה הם ישמשו לבד', 4000);
+        try { await Roads.load({ check: true }); } catch (e) { throw new Error('רשת הכבישים: ' + e.message); }
+        toast('המפה והניתוב לאופליין במכשיר. כשאין קליטה הם ישמשו לבד', 4000);
       } catch (e) { toast('ההורדה נעצרה: ' + e.message + '. לחיצה נוספת ממשיכה מאיפה שנעצר', 6000); }
       busy = false; dl.disabled = false; bar.hidden = true; show();
-    } }, '⬇ הורד / עדכן מפה וניתוב לאופליין');
-    const del = h('button', { class: 'btn', onclick: async () => { if (!confirm('למחוק מהטאבלט את מפת כל הארץ? (רשת הכבישים נשארת)')) return; await OffMap.remove(); show(); } }, 'מחק מפה');
+    } }, '⬇ הורד מפה וניתוב לאופליין');
+    const del = h('button', { class: 'btn', style: 'display:none', onclick: async () => { if (!confirm('למחוק מהמכשיר את מפת כל הארץ? (רשת הכבישים נשארת)')) return; await OffMap.remove(); show(); } }, 'מחק מפה');
     show();
     return h('div', { class: 'card stack' },
       h('h2', { style: 'margin:0;font-size:20px' }, 'מפה וניתוב לאופליין'),
-      h('div', { class: 'muted small' }, 'מפת כל הארץ (OpenStreetMap, כ-150MB) ורשת הכבישים לסידור המסלול. כשאין קליטה או שגוגל לא נטען, המפה מופיעה לבד בכל המפות באפליקציה, והסידור האוטומטי מחושב בטאבלט. עם קליטה רואים את גוגל כרגיל. עדיף להוריד ב-Wi‑Fi, ולעדכן פעם בכמה חודשים.'),
-      mapSt, roadSt, bar, h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' }, dl, del));
+      head, mapSt, roadSt, keepSt, bar, h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' }, dl, del),
+      h('div', { class: 'muted small' }, 'מפת כל הארץ כולל יהודה ושומרון והגולן (OpenStreetMap, כ-170MB) ורשת הכבישים לסידור המסלול. מורידים רק כאן, פעם אחת בכל מכשיר (עדיף ב-Wi‑Fi). כשאין קליטה או שגוגל לא נטען, המפה מופיעה לבד בכל המפות באפליקציה, והסידור האוטומטי מחושב במכשיר. עם קליטה רואים את גוגל כרגיל.'));
   }
   async function renderSettings() {
     const app = $('#app');

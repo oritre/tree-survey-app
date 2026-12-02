@@ -11,6 +11,8 @@ mkdir -p "$W/data/sources"
 if [ -n "${PBF:-}" ] && [ -f "$PBF" ]; then cp "$PBF" "$W/data/sources/israel-and-palestine.osm.pbf"; else
   bash "$(dirname "$0")/get-pbf.sh" "$W/data/sources/israel-and-palestine.osm.pbf"; fi
 (cd "$W" && java -Xmx6g -jar "$JAR" --download --area=israel-and-palestine --maxzoom=15 --output="$W/israel.pmtiles" 2>&1 | tail -40)
+# (1.228 ori) המפה חייבת לכסות את כל הארץ: גם יהודה ושומרון והגולן. אם לא, נכשל ולא מחליפים את הקודמת
+python3 "$(dirname "$0")/basemap-cover.py" "$W/israel.pmtiles"
 mkdir -p "$OUT"
 NAME="israel-$(date +%Y%m%d).pmtiles"
 # חלקים של 40MB (קבצים קטנים יותר לאתר, וההורדה בטאבלט ממשיכה מאיפה שנעצרה)

@@ -796,30 +796,13 @@
       const stop = () => { if (watch != null) { watch(); Geo.release(key); } watch = null; window.removeEventListener('hashchange', stop); };
       window.addEventListener('hashchange', stop);
     }
-    // (1.210) הורדת מפת הרקע של כל אזור הרשימה לטאבלט, לעבודה בלי קליטה
-    let tileUrlOf = null;
-    const offBtn = h('button', { class: 'btn small', title: 'שומר בטאבלט את מפת הרקע של כל המוסדות במפה (עד רמת בתים), כדי שתופיע גם בלי קליטה', onclick: async () => {
-      if (!map || !tileUrlOf) return;
-      if (navigator.onLine === false) { ui.toast('צריך קליטה כדי להוריד את המפה', 3000); return; }
-      if (!navigator.serviceWorker || !navigator.serviceWorker.controller) { ui.toast('סגור ופתח את האפליקציה פעם אחת ונסה שוב', 4000); return; }
-      const b = markerBounds(map); if (!b) { ui.toast('אין עדיין מוסדות במפה', 3000); return; }
-      const urls = tileUrls(map, tileUrlOf, b, 17, 12000);
-      offBtn.disabled = true;
-      const okAll = await fetchTiles(urls, (d, n) => { if (d % 20 === 0 || d === n) offBtn.textContent = `⬇ מוריד מפה… ${Math.round(d / n * 100)}%`; });
-      offBtn.disabled = false; offBtn.textContent = '⬇ מפה לאופליין';
-      offBtn.disabled = true; offBtn.textContent = '⬇ מוריד כבישים לניתוב…';
-      const okRoads = await warmRoads(true);
-      offBtn.disabled = false; offBtn.textContent = '⬇ מפה לאופליין';
-      ui.toast((okAll ? `מפת האזור נשמרה בטאבלט (${urls.length} חלקים).` : 'הורדת המפה נעצרה (קליטה חלשה?), מה שירד נשמר.') +
-        (okRoads ? ' רשת הכבישים של כל הארץ בטאבלט: סידור המסלול עובד גם בלי קליטה' : ' רשת הכבישים לא ירדה, לחץ שוב כשיש קליטה טובה'), 6000);
-      warmDrive(true);
-    } }, '⬇ מפה לאופליין');
+    // (1.228 ori) אין כאן הורדת מפה: מפת כל הארץ יורדת פעם אחת רק מההגדרות ("מפה וניתוב לאופליין")
     // (1.210) כשיש קליטה: זמני הנסיעה בין כל התחנות נשמרים מראש, כדי ש"סדר אוטומטי" יעבוד בכבישים גם בלי קליטה
     let driveWarm = false;
-    // (1.210) רשת הכבישים של הארץ לניתוב בלי קליטה: יורדת לבד פעם אחת כשיש קליטה (כ-10MB), ומתעדכנת פעם בשבוע
-    function warmRoads(check) {
-      if (!root.Roads || navigator.onLine === false) return Promise.resolve(false);
-      return Roads.load({ check }).then(() => true, () => false);
+    // (1.228) רשת הכבישים לניתוב בלי קליטה: יורדת רק מההגדרות. כאן רק נטענת לזיכרון אם כבר במכשיר (בלי רשת)
+    function warmRoads() {
+      if (!root.Roads) return Promise.resolve(false);
+      return Roads.load({ local: true }).then(() => true, () => false);
     }
     async function warmDrive(force) {
       if ((driveWarm && !force) || navigator.onLine === false) return;
@@ -832,8 +815,7 @@
       h('main', { class: 'wl-route' },
         h('div', { class: 'wl-route-mapcol' }, mapEl,
           h('div', { class: 'row', style: 'gap:8px;align-items:center' },
-            h('button', { class: 'btn small wl-route-docs', title: 'המסמכים של הרשימה (אישורי כניסה וכו\')', onclick: () => ListDocs.popup(l, back) }, `📁 מסמכים (${ListDocs.count(l)})`),
-            offBtn)),
+            h('button', { class: 'btn small wl-route-docs', title: 'המסמכים של הרשימה (אישורי כניסה וכו\')', onclick: () => ListDocs.popup(l, back) }, `📁 מסמכים (${ListDocs.count(l)})`))),
         h('div', { class: 'stack' },
           h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap;align-items:center' },
             h('button', { class: 'btn primary', onclick: ev => { ev.currentTarget.disabled = true; auto().finally(() => { ev.target.disabled = false; }); } }, '⚡ סדר אוטומטי (הכי מהר בכבישים)'),
@@ -888,7 +870,6 @@
         const esri = `https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/${c.z}/${c.y}/${c.x}`;
         if (n === 0) t.src = esri; else setTimeout(() => { if (t.isConnected) t.src = (n === 1 ? gUrl(c) : esri) + (n === 1 ? '&r=' + Date.now() : ''); }, 4000);
       });
-      tileUrlOf = gUrl; tilesWarm(map, gUrl);
       if (root.OffMap) OffMap.attach(map, base); // (1.210) בלי קליטה: מפת כל הארץ השמורה מתחת
       // (1.142) חיפוש חופשי + חניות חינם (js/mapextras.js)
       if (root.MapExtras) extras = root.MapExtras.attach(map, { ui, search: searchAll, onMoved: () => { userMoved = true; } });

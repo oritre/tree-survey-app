@@ -67,6 +67,12 @@ jobs:
           python tools/build-roads.py /tmp/il.osm.pbf /tmp/routing-new && rm -rf routing && mv /tmp/routing-new routing
           PBF=/tmp/il.osm.pbf bash tools/build-basemap.sh /tmp/basemap-new && rm -rf basemap && mv /tmp/basemap-new basemap
           ls -la routing basemap
+      # (1.228 ori) בדיקה שהמפה שעולה לאתר מכסה את כל הארץ (יהודה ושומרון, הגולן, אילת). רק דיווח ביומן, לא עוצר
+      - name: Offline map coverage
+        continue-on-error: true
+        run: |
+          F=$(python3 -c "import json;print(json.load(open('basemap/index.json'))['file'])")
+          cat basemap/"$F".* > /tmp/map.pmtiles && python3 tools/basemap-cover.py /tmp/map.pmtiles
       - if: steps.offbuild.outcome == 'success'
         uses: actions/cache/save@v4
         with:
