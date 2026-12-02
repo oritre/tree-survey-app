@@ -355,16 +355,20 @@
       const drawVals = () => {
         const w = norm(search.value);
         const vis = vals.filter(v => !w || norm(v).includes(w));
+        // (1.229, ori) חיפוש בלי תוצאות: הודעה במקום רשימה ריקה
+        if (!vis.length) { listBox.replaceChildren(h('div', { class: 'wl-pop-empty muted small' }, `אין ערך שמכיל "${search.value.trim()}" בעמודה הזו`)); return; }
         const all = h('input', { type: 'checkbox', checked: vis.every(v => chosen.has(v)), onchange: e => { for (const v of vis) e.target.checked ? chosen.add(v) : chosen.delete(v); drawVals(); } });
         listBox.replaceChildren(h('label', { class: 'wl-pop-row', style: 'font-weight:700' }, all, '(בחר הכל)'),
           ...vis.map(v => h('label', { class: 'wl-pop-row' }, h('input', { type: 'checkbox', checked: chosen.has(v), onchange: e => { e.target.checked ? chosen.add(v) : chosen.delete(v); } }), v || '(ריקים)')));
       };
       search.addEventListener('input', drawVals);
       drawVals();
-      const done = () => { pop.remove(); document.removeEventListener('pointerdown', outside, true); };
+      const vv = window.visualViewport;
+      const done = () => { pop.remove(); document.removeEventListener('pointerdown', outside, true); if (vv) vv.removeEventListener('resize', place); window.removeEventListener('resize', place); };
       const outside = e => { if (!pop.contains(e.target) && e.target !== btn) done(); };
       const sortBtn = (dir, label) => h('button', { class: 'btn block' + (view.sort && view.sort.col === cid && view.sort.dir === dir ? ' primary' : ''), onclick: () => { view.sort = { col: cid, dir }; saveView(); done(); draw(); } }, label);
-      const pop = h('div', { class: 'wl-pop card stack' },
+      // (1.229, ori) החלון נכנס בגובה המסך: החלק העליון נגלל בתוכו, וכפתורי אישור/נקה/ביטול תמיד גלויים למטה
+      const pop = h('div', { class: 'wl-pop card' }, h('div', { class: 'wl-pop-body stack' },
         h('b', {}, cid === '_st' ? 'סטטוס הסקר וסדר הנסיעה' : name),
         cid === '_st' && (l.route || []).length ? h('button', { class: 'btn block' + (view.sort && view.sort.col === '_route' ? ' primary' : ''), onclick: () => { view.sort = { col: '_route', dir: 1 }; saveView(); done(); draw(); } }, '🚗 מיון לפי סדר הנסיעה (1, 2, 3…)') : null,
         cid === '_st' ? null : h('label', { class: 'small', style: 'display:block' }, 'העמודה הזו היא (לפתיחת סקר):',
@@ -379,8 +383,8 @@
               return h('option', { value: f.key, selected: cs.includes(cid) ? '' : null }, f.label + (other.length && !cs.includes(cid) ? (f.key === 'siteName' ? ' (בנוסף ל"' + other.join('", "') + '")' : ' (במקום "' + other.join('", "') + '")') : '')); }))),
         sortBtn(1, '↓ מיון מהקטן לגדול (א→ת)'), sortBtn(-1, '↑ מיון מהגדול לקטן (ת→א)'),
         cid === '_st' ? null : h('button', { class: 'btn block', onclick: () => { l.hide = [...new Set([...(l.hide || []), cid])]; save(l); done(); draw(); ui.toast(`העמודה "${name}" הוסתרה. "הצג עמודות מוסתרות" מחזיר אותה`, 3000); } }, '🙈 הסתר את העמודה'),
-        search, listBox,
-        h('div', { class: 'row', style: 'gap:6px' },
+        search, listBox),
+        h('div', { class: 'row wl-pop-foot', style: 'gap:6px' },
           h('button', { class: 'btn primary', onclick: () => {
             if (vals.every(v => chosen.has(v))) delete view.filt[cid]; else view.filt[cid] = new Set(chosen);
             saveView(); done(); draw();
@@ -388,11 +392,23 @@
           h('button', { class: 'btn', onclick: () => { delete view.filt[cid]; if (view.sort && view.sort.col === cid) view.sort = null; saveView(); done(); draw(); } }, 'נקה'),
           h('button', { class: 'btn', onclick: done }, 'ביטול')));
       document.body.append(pop);
-      const r = btn.getBoundingClientRect();
       const w = Math.min(300, window.innerWidth - 16);
       pop.style.width = w + 'px';
-      pop.style.left = Math.max(8, Math.min(window.innerWidth - w - 8, r.right - w)) + 'px';
-      pop.style.top = Math.min(r.bottom + 4, window.innerHeight - 200) + 'px';
+      // מיקום לפי האזור הנראה בפועל (גם כשהמקלדת פתוחה): מתחת לכפתור, ואם אין מקום, מוזז למעלה
+      function place() {
+        if (!pop.isConnected) return;
+        const r = btn.getBoundingClientRect();
+        const top0 = vv ? vv.offsetTop : 0, vh = vv ? vv.height : window.innerHeight;
+        pop.style.left = Math.max(8, Math.min(window.innerWidth - w - 8, r.right - w)) + 'px';
+        pop.style.maxHeight = 'none'; pop.style.top = '0px';
+        const need = pop.scrollHeight, avail = vh - 16;
+        const top = Math.max(top0 + 8, Math.min(r.bottom + 4, top0 + vh - 8 - Math.min(need, avail)));
+        pop.style.top = top + 'px';
+        pop.style.maxHeight = Math.max(160, top0 + vh - 8 - top) + 'px';
+      }
+      place();
+      if (vv) vv.addEventListener('resize', place);
+      window.addEventListener('resize', place);
       setTimeout(() => document.addEventListener('pointerdown', outside, true), 0);
     }
     const headBtn = (cid, name) => {
