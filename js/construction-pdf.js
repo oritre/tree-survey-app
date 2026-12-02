@@ -7,7 +7,7 @@
   const PW = 842, PH = 595;                // A4 לרוחב, בנקודות
   const C = () => root.Construction;
   const CAT_BG = { 'גבוה מאוד': '#FF0000', 'גבוה': '#92D050', 'בינונית': '#A6A6A6', 'נמוכה': '#FFFF00' };
-  const ST = { 'שימור': ['#FF0000', '#000'], 'כריתה': ['#FFFF00', '#000'], 'העתקה': ['#FFC000', '#000'], 'לא נדרש ברישיון': ['#0070C0', '#fff'] };
+  const ST = { 'שימור': ['#FF0000', '#000'], 'כריתה': ['#FFFF00', '#000'], 'העתקה': ['#FFC000', '#000'], 'לא נדרש ברישיון': ['#0070C0', '#000'] };
   const esc = v => String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   const num = v => (v == null || v === '' || isNaN(+v)) ? null : Number(v);
   const fmtN = (v, d = 2) => v == null ? '' : String(Math.round(v * 10 ** d) / 10 ** d);
@@ -29,7 +29,10 @@
 #cpdfRoot h1{font-size:15pt;line-height:1.25}
 #cpdfRoot h2{font-size:13pt;margin-bottom:4pt}
 #cpdfRoot table{border-collapse:collapse;margin:0 auto;table-layout:fixed}
-#cpdfRoot td,#cpdfRoot th{border:0.75pt solid #000;padding:0 2pt;font-size:8.5pt;line-height:1.2;overflow:hidden;text-align:center;vertical-align:middle;font-weight:400}
+/* קווים: מסגרת חיצונית עבה (על הטבלה), קווים פנימיים רגילים. PdfVec מצייר את הגבול של כל תא בתוך התא,
+   כך ששני תאים שכנים יוצרים יחד קו של 0.75pt (ori, 1.225.0) */
+#cpdfRoot table{border:1.5pt solid #000}
+#cpdfRoot td,#cpdfRoot th{border:0.375pt solid #000;padding:0 2pt;font-size:8.5pt;line-height:1.2;overflow:hidden;text-align:center;vertical-align:middle;font-weight:400}
 #cpdfRoot th{background:#00B0F0;vertical-align:bottom;line-height:1.15}
 #cpdfRoot td.r{text-align:right}
 #cpdfRoot td.nw{white-space:nowrap}
@@ -40,7 +43,7 @@
 #cpdfRoot .sig{position:absolute;bottom:0;left:40pt;width:62pt}
 #cpdfRoot table.sum td,#cpdfRoot table.sum th{height:15pt;font-size:9pt}
 #cpdfRoot table.sum th{vertical-align:middle}
-#cpdfRoot td.cap{font-weight:700;font-size:12pt;border-bottom:0.75pt solid #000}
+#cpdfRoot td.cap{font-weight:700;font-size:12pt}
 `;
 
   // ---------- הנתונים (כמו בגיליון סקר) ----------
@@ -150,7 +153,8 @@
     return chrome(sumTable('טבלה מסכמת - קביעת ערכיות העצים', cats.map(c => [c[0], c[2]]).concat([['סה"כ', '#fff']]), body, [130, 78]));
   }
   function statusPage(d) {
-    const sts = [['שימור', '#FF0000', '#963634', '#fff'], ['כריתה', '#FFFF00', '#FFFF00'], ['העתקה', '#FFC000', '#E26B0A'], ['לא נדרש ברישיון', '#0070C0', '#31869B', '#fff']];
+    // כל הטקסט בטבלאות בשחור, גם על רקע כהה (ori, 1.225.0)
+    const sts = [['שימור', '#FF0000', '#963634'], ['כריתה', '#FFFF00', '#FFFF00'], ['העתקה', '#FFC000', '#E26B0A'], ['לא נדרש ברישיון', '#0070C0', '#31869B']];
     const cnt = (sp, k) => d.rows.filter(r => r.name === sp && r.status === k).reduce((a, r) => a + r.qty, 0);
     let body = '';
     for (const sp of d.species) {
@@ -164,8 +168,8 @@
     const vAll = val.reduce((a, b) => a + (b || 0), 0);
     body += `<tr><td class="r">סה"כ כמות עצים</td>${tots.map(x => `<td style="background:#92D050">${x}</td>`).join('')}<td style="background:#FFFF00">${all}</td></tr>`;
     body += `<tr><td class="r">סה"כ ערך חליפי</td>${val.map((x, i) => `<td class="nw" style="background:${sts[i][1]};color:${sts[i][3] || '#000'}">${x == null ? '' : `<span class="ltr">${moneyAcc(x)}</span>`}</td>`).join('')}` +
-      `<td class="nw" style="background:#0070C0;color:#fff"><span class="ltr">${moneyAcc(vAll)}</span></td></tr>`;
-    body += `<tr><td class="r">אחוזים מכלל העצים</td>${tots.map((x, i) => `<td style="background:${sts[i][2]};color:${i === 0 || i === 3 ? '#fff' : '#000'}">${pct(x, all)}</td>`).join('')}<td style="background:#0070C0;color:#fff">${all ? '100%' : '0%'}</td></tr>`;
+      `<td class="nw" style="background:#0070C0"><span class="ltr">${moneyAcc(vAll)}</span></td></tr>`;
+    body += `<tr><td class="r">אחוזים מכלל העצים</td>${tots.map((x, i) => `<td style="background:${sts[i][2]}">${pct(x, all)}</td>`).join('')}<td style="background:#0070C0">${all ? '100%' : '0%'}</td></tr>`;
     // עמודות רחבות מספיק לסכום שלם (בלי ### כמו באקסל): לפי הסכום הארוך ביותר
     const longest = Math.max(...val.concat(vAll).map(v => moneyAcc(v || 0).length));
     const w = Math.max(78, Math.ceil(longest * 6.2 + 12));
