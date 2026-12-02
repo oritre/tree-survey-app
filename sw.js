@@ -1,5 +1,5 @@
 // עבודה בלי קליטה: שומר את קבצי האפליקציה במטמון
-const CACHE = 'tree-survey-v1.227.0';
+const CACHE = 'tree-survey-v1.228.0';
 const FILES = ['./', 'index.html', 'style.css', 'manifest.webmanifest', 'vendor/jszip.min.js', 'js/core.js', 'js/excel.js',
   'js/db.js', 'js/undo.js', 'js/telegram.js', 'js/gis.js', 'js/geo.js', 'js/gdrive.js', 'js/sync.js', 'js/annotate.js', 'js/print.js', 'js/camera.js', 'js/reports.js', 'js/importer.js', 'js/construction-data.js', 'js/construction.js', 'js/construction-pdf.js', 'js/dwgplan.js', 'js/planformats.js', 'js/planview.js', 'template/construction.xltm', 'template/yaala.xlsx', 'js/pdfvec.js', 'vendor/pdf-lib.min.js', 'vendor/fontkit.umd.min.js', 'js/quotes.js', 'js/quote-print.js', 'js/quotes-ui.js', 'template/quotes/construction.dotx', 'template/quotes/construction-tlv.dotx', 'template/quotes/stability.dotx', 'js/cadlink.js', 'js/listdocs.js', 'js/mapextras.js', 'js/skills.js', 'js/roads.js', 'js/offmap.js', 'vendor/pmtiles.min.js', 'vendor/protomaps-leaflet.min.js', 'js/app-base.js', 'js/wl-base.js', 'js/wl-open.js', 'js/wl-same.js', 'js/wl-assign.js', 'js/wl-screens.js', 'js/wl-prev.js', 'js/wl-pdf.js', 'js/wl-geo.js', 'js/wl-route.js', 'js/worklists.js', 'js/app-home.js', 'js/app-plan.js', 'js/app-cloud.js', 'js/app-summary.js', 'js/app-survey.js', 'js/app-trees.js', 'js/app-editor.js', 'js/app-photos.js', 'js/app-export.js', 'js/app-settings.js', 'js/app.js', 'vendor/leaflet/leaflet.js', 'vendor/leaflet/leaflet.css', 'vendor/proj4.min.js', 'template/survey.xltm', 'template/layout.json', 'template/letterhead.png', 'template/footer.png', 'template/build-logo.png', 'template/build-footer.png', 'js/signature.js', 'fonts/arimo-hebrew-400.ttf', 'fonts/arimo-hebrew-700.ttf', 'fonts/arimo-latin-400.ttf', 'fonts/arimo-latin-700.ttf', 'fonts/arimo-hebrew-400-normal.woff2', 'fonts/arimo-hebrew-700-normal.woff2', 'fonts/arimo-latin-400-normal.woff2', 'fonts/arimo-latin-700-normal.woff2', 'icons/icon-192.png', 'icons/icon-512.png'];
 
@@ -14,18 +14,21 @@ const DWG = 'tree-survey-readers-1';
 // (1.210) אריחי מפת הרקע (גוגל / Esri) נשמרים בטאבלט במטמון משלהם שלא נמחק בעדכון גרסה:
 // אזור שכבר ראית במפה מופיע מיד גם בקליטה חלשה או בלי קליטה
 const TILES = 'tree-survey-tiles-1';
+// (1.228) מפת כל הארץ לאופליין (js/offmap.js). עד 1.227 נמחקה בכל עדכון גרסה, ולכן "נעלמה" אחרי שירדה
+const OFFMAP = 'tree-survey-offmap-1';
+const KEEP = [PRIVATE, DWG, TILES, OFFMAP];
 const TILE_HOST = /^(mt[0-3]\.google\.com|server\.arcgisonline\.com)$/;
 const TILE_MAX = 20000, TILE_AGE = 60 * 864e5;
 async function keepStamp(keys) {
   for (const k of keys) {
-    if (k === CACHE || k === PRIVATE || k === DWG || k === TILES) continue;
+    if (k === CACHE || KEEP.includes(k)) continue;
     const r = await (await caches.open(k)).match('template/stamp.png', { ignoreSearch: true });
     if (r && r.ok) { await (await caches.open(PRIVATE)).put('signature.png', r); return; }
   }
 }
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys()
-    .then(keys => keepStamp(keys).catch(() => {}).then(() => Promise.all(keys.filter(k => k !== CACHE && k !== PRIVATE && k !== DWG && k !== TILES).map(k => caches.delete(k)))))
+    .then(keys => keepStamp(keys).catch(() => {}).then(() => Promise.all(keys.filter(k => k !== CACHE && !KEEP.includes(k)).map(k => caches.delete(k)))))
     .then(() => self.clients.claim()));
 });
 // קודם מהרשת (כדי לקבל עדכונים), ואם אין קליטה מהמטמון

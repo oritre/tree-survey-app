@@ -23,10 +23,10 @@ let fail = 0; const ok = (c, m) => { console.log((c ? '✓ ' : '✗ ') + m); if 
   await p.goto(url); await p.evaluate(async () => { await navigator.serviceWorker.ready; });
   await p.waitForFunction(() => !!navigator.serviceWorker.controller, null, { timeout: 20000 }).catch(() => {});
   await p.evaluate(() => { location.hash = '#/settings'; });
-  await p.click('text=הורד / עדכן מפה וניתוב לאופליין');
+  await p.click('text=הורד מפה וניתוב לאופליין');
   const t0 = Date.now();
-  await p.waitForFunction(() => /✓ מפת כל הארץ בטאבלט/.test(document.body.textContent), null, { timeout: 180000 }).catch(() => {});
-  ok(await p.evaluate(() => /✓ מפת כל הארץ בטאבלט/.test(document.body.textContent)), `המפה ירדה (${Math.round((Date.now() - t0) / 1000)} שניות)`);
+  await p.waitForFunction(() => /✓ מפת כל הארץ במכשיר/.test(document.body.textContent), null, { timeout: 180000 }).catch(() => {});
+  ok(await p.evaluate(() => /✓ מפת כל הארץ במכשיר/.test(document.body.textContent)), `המפה ירדה (${Math.round((Date.now() - t0) / 1000)} שניות)`);
   await p.evaluate(async () => {
     const rows = [[31.7784, 35.2066], [31.7700, 35.2150], [31.7620, 35.2000]].map(([lat, lon], i) => ({ id: 'r' + i, cells: { c1: 'מוסד ' + i }, geo: { lat, lon, key: 'k' + i, exact: true, manual: true } }));
     await DB.setKV('workLists', [{ id: 'L1', name: 'בדיקה', cols: [{ id: 'c1', name: 'שם המוסד' }], map: {}, hide: [], mapV: 3, created: Date.now(), rows, route: rows.map(r => r.id), start: { mode: 'none', addr: '' } }]);
