@@ -114,7 +114,9 @@
   async function all() { if (!cache) cache = (await DB.getKV('workLists', [])) || []; return cache; }
   const live = async () => (await all()).filter(l => !l.deleted);
   const byId = async id => (await all()).find(l => l.id === id && !l.deleted) || null;
-  async function save(l) {
+  // noUndo: שמירה של ביטול/חזרה עצמם (js/undo.js), שלא נרשמת שוב
+  async function save(l, noUndo) {
+    if (!noUndo && root.Undo) Undo.recordObj('wl:' + l.id, ((await DB.getKV('workLists', [])) || []).find(x => x.id === l.id), l);
     l.updated = Date.now();
     const list = await all();
     const i = list.findIndex(x => x.id === l.id);
@@ -157,6 +159,22 @@
   }
   // הגדרות של רשימה שנשמרות עם זמן שינוי משלהן (L.fu), כדי שמיזוג בין מכשירים לא יחזיר ערך ישן
   const OWN_F = ['mapColor', 'kabatPins', 'kabatColors'];
+  // (1.223) ביטול/חזרה של שינוי ברשימה: שורה שהשתנתה מקבלת זמן עדכון חדש, ושורה שבוטלה נשארת מסומנת "נמחקה",
+  // כדי שהמיזוג עם הענן (mergeList) לא יחזיר את מה שבוטל
+  if (root.Undo) Undo.handler('wl', {
+    get: async id => (await all()).find(l => l.id === id) || null,
+    restore(L, data) {
+      const now = Date.now(), was = new Map((L.rows || []).map(r => [r.id, JSON.stringify(r)]));
+      const fu0 = {}; for (const k of OWN_F) fu0[k] = JSON.stringify(L[k]);
+      Undo.restoreInto(L, data);
+      L.rows = L.rows || [];
+      for (const r of L.rows) if (was.get(r.id) !== JSON.stringify(r)) r.u = now;
+      for (const [id, j] of was) if (!L.rows.some(r => r.id === id)) L.rows.push(Object.assign(JSON.parse(j), { deleted: true, u: now }));
+      for (const k of OWN_F) if (JSON.stringify(L[k]) !== fu0[k]) L.fu = Object.assign({}, L.fu, { [k]: now });
+    },
+    put: (id, L) => save(L, true),
+    label: (o, n) => { try { return 'רשימה ' + (JSON.parse(n).name || JSON.parse(o).name || ''); } catch (e) { return ''; } }
+  });
   function setF(L, k, v) { if (v === undefined) delete L[k]; else L[k] = v; L.fu = Object.assign({}, L.fu, { [k]: Date.now() }); }
   let pushT = null, pulledAt = 0, syncing = null;
   const pushSoon = () => { clearTimeout(pushT); pushT = setTimeout(() => sync(true).catch(() => {}), 1500); };

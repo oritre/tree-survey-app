@@ -104,6 +104,8 @@
   };
   const saveSoon = debounce(() => { if (cur) { DB.putSurvey(cur).catch(saveFailed); Sync.kick(); } }, 400);
   const saveNow = () => cur && DB.putSurvey(cur).catch(e => { saveFailed(e); throw e; });
+  // (1.223, ori) ביטול/חזרה (js/undo.js): הסקר הפתוח נערך במקום, הקלדה שממתינה נשמרת קודם, ואחרי ביטול המסך מצויר מחדש
+  if (window.Undo) Object.assign(Undo, { openSurvey: id => (cur && cur.id === id ? cur : null), flush: () => saveNow(), onApplied: () => route() });
 
   // תמונה מלאה: מהטאבלט, ואם כבר פונתה אחרי "סיום סקר" — מגוגל דרייב
   async function photoBlob(s, id) {
@@ -318,6 +320,7 @@
       back ? h('button', { class: 'icon-btn back', 'aria-label': 'חזרה', onclick: () => go(back) }, icon('back')) : null,
       back ? homeBtn() : null,
       h('h1', {}, h('span', { class: 't' }, t.title), t.sub ? h('span', { class: 'sub' }, t.sub) : null),
+      window.Undo ? Undo.buttons() : null, // (1.223) ↶ ↷ ביטול וחזרה, רק כשיש מה
       h('button', { class: 'sync-pill icon-btn ' + syncClass(), id: 'syncPill', title: 'מצב הגיבוי (לחיצה: בקרת גיבוי)', onclick: () => go('#/health') }, h('span', { class: 'dot' }), h('span', { class: 'txt' }, syncText())), ...right,
       refreshBtn(), powerBtn());
   }
