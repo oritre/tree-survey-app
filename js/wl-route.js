@@ -413,7 +413,50 @@
       }
       return null;
     }
-    const linksBox = h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' });
+    // (1.223, ori) במקום קישורי גוגל מפות לחלקי המסלול (1 מ-32…): חיפוש מוסד, כמו החיפוש בטבלה. לחיצה על תוצאה מביאה אותו במפה ופותחת אותו
+    // מחפש בתחנות המסלול, ברשימה הראשית וברשימות המשניות: שם, כתובת, סמל, מנהל וכל תא בשורה
+    const normQ = v => clean(v).toLowerCase().replace(/["'׳״`]/g, '');
+    const linksBox = h('div', { class: 'stack wl-route-find', style: 'gap:6px' });
+    {
+      const q = h('input', { class: 'in wl-search', type: 'search', placeholder: '🔎 חיפוש מוסד במסלול ובמפה (שם, כתובת, סמל, מנהל…)', 'aria-label': 'חיפוש מוסד במסלול', style: 'flex:1;min-width:200px' });
+      const res = h('div', { class: 'stack', style: 'gap:6px' });
+      const hay = (L, r) => normQ([labelIn(L, r).name, labelIn(L, r).addr, metaIn(L, r), ...Object.values(r.cells || {})].join(' '));
+      const find = () => {
+        const words = normQ(q.value).split(' ').filter(Boolean);
+        if (!words.length) { res.replaceChildren(); return; }
+        const hit = (L, r) => { const t = hay(L, r); return words.every(w => t.includes(w)); };
+        const out = [], seen = new Set();
+        // תחנות המסלול (גם של קב"ט אחר כשהמספרים על קב"ט אחד)
+        for (const id of l.route) {
+          const r = l.rows.find(x => x.id === id);
+          if (!r || r.deleted || seen.has(r.id) || !hit(l, r)) continue;
+          seen.add(r.id); out.push({ L: l, r, n: inFocus(id) ? ix(id) + 1 : 0, go: () => OTH && !inFocus(id) ? jumpSide(OTH, id) : jumpTo(id), tag: l.name || 'הרשימה' });
+        }
+        for (const S of SIDES) for (const r of rowsOf(S)) {
+          if (out.length >= 40) break;
+          if (!hit(S.L, r)) continue;
+          out.push({ L: S.L, r, n: 0, go: () => jumpSide(S, r.id), tag: S.L.name || 'רשימה', css: chipCss(S) });
+        }
+        // מהרשימה הזו אבל לא במסלול: אין סיכה במפה
+        for (const r of live()) {
+          if (out.length >= 40) break;
+          if (seen.has(r.id) || gone(r) || !hit(l, r)) continue;
+          seen.add(r.id); out.push({ L: l, r, n: 0, off: true, tag: l.name || 'הרשימה' });
+        }
+        res.replaceChildren(...(out.length ? out.slice(0, 30).map(o => {
+          const lb = labelIn(o.L, o.r), mt = metaIn(o.L, o.r);
+          const go = () => { if (o.off) { ui.toast('המוסד הזה לא במסלול ולכן אין לו סיכה במפה. אפשר להוסיף אותו מ"לא במסלול" למטה', 4500); return; } o.go(); };
+          return h('div', { class: 'wl-stop' + (o.off ? ' out' : ''), role: 'button', tabindex: '0', style: 'cursor:pointer', onclick: go, onkeydown: e => { if (e.key === 'Enter') go(); } },
+            h('div', { style: 'flex:1;min-width:0' }, h('b', {}, (o.n ? o.n + '. ' : '') + lb.name), SIDES.length ? srcTag(o.tag, o.css || 'background:var(--accent);color:var(--accent-ink)') : null,
+              mt ? h('div', { class: 'small' }, mt) : null, h('div', { class: 'muted small' }, lb.addr + (o.off ? ' · לא במסלול' : ''))),
+            o.off ? null : h('span', { class: 'small muted' }, '📍 במפה'));
+        }) : [h('div', { class: 'muted small' }, 'לא נמצא מוסד מתאים')]));
+      };
+      q.addEventListener('input', find);
+      q.addEventListener('keydown', e => { if (e.key === 'Enter') { const f = res.querySelector('.wl-stop:not(.out)'); if (f) f.click(); } });
+      linksBox.append(h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap;align-items:center' }, q,
+        h('button', { class: 'btn', title: 'קובץ CSV עם כל התחנות ממוספרות, לייבוא ל-Google My Maps (המפות שלי)', onclick: () => exportMyMaps() }, '⬇ כל התחנות ל-Google My Maps')), res);
+    }
     let map = null, layer = null, pickAfter = null, userMoved = false, extras = null;
     const persist = () => l === host ? save(l) : Promise.all([save(l), save(host)]);
     // (1.157, ori) מי שפתח לה מפה משלה היא רשימה ראשית: כפתור המפה במסך הרשימות יופיע לה גם אם היא משויכת כמשנית לרשימה אחרת
@@ -433,29 +476,6 @@
     const gNav = (g, addr) => 'https://www.google.com/maps/dir/?api=1&travelmode=driving&dir_action=navigate&destination=' + (g && (g.src === 'gps' || g.manual) ? `${(+g.lat).toFixed(6)},${(+g.lon).toFixed(6)}` : encodeURIComponent(addr));
     const gNavUrl = r => gNav(geo.get(r.id), label(r).addr);
     const stopOf = r => { const g = geo.get(r.id); return g && (g.src === 'gps' || g.manual) ? `${g.lat.toFixed(6)},${g.lon.toFixed(6)}` : label(r).addr; };
-    // גוגל מפות: עד 10 תחנות בקישור, ולכן מסלול ארוך מתחלק לכמה קישורים (כל חלק מתחיל איפה שהקודם נגמר)
-    function gmapsLinks() {
-      const rs = vis().map(id => l.rows.find(r => r.id === id)).filter(Boolean);
-      const stops = rs.map(stopOf);
-      // התחלה: כתובת שבחרתי = נקודת המוצא בקישור; המיקום שלי = בלי מוצא (גוגל מפות מתחיל מהמיקום הנוכחי)
-      if (l.start.mode === 'addr' && l.start.addr) stops.unshift(l.start.geo && l.start.geo.manual && l.start.geo.key === l.start.addr ? `${l.start.geo.lat.toFixed(6)},${l.start.geo.lon.toFixed(6)}` : l.start.addr);
-      if (l.start.mode === 'me' && stops.length) {
-        const part = stops.slice(0, 10), out = ['https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=' + encodeURIComponent(part[part.length - 1]) + (part.length > 1 ? '&waypoints=' + encodeURIComponent(part.slice(0, -1).join('|')) : '')];
-        for (let i = 9; i < stops.length - 1; i += 9) {
-          const p2 = stops.slice(i, i + 10);
-          out.push('https://www.google.com/maps/dir/?api=1&travelmode=driving&origin=' + encodeURIComponent(p2[0]) + '&destination=' + encodeURIComponent(p2[p2.length - 1]) + (p2.length > 2 ? '&waypoints=' + encodeURIComponent(p2.slice(1, -1).join('|')) : ''));
-        }
-        return out;
-      }
-      const out = [];
-      for (let i = 0; i < stops.length - 1 || (i === 0 && stops.length === 1); i += 9) {
-        const part = stops.slice(i, i + 10);
-        if (part.length === 1) { out.push('https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=' + encodeURIComponent(part[0])); break; }
-        out.push('https://www.google.com/maps/dir/?api=1&travelmode=driving&origin=' + encodeURIComponent(part[0]) + '&destination=' + encodeURIComponent(part[part.length - 1])
-          + (part.length > 2 ? '&waypoints=' + encodeURIComponent(part.slice(1, -1).join('|')) : ''));
-      }
-      return out;
-    }
     // תיקון מיקום ביד: לחיצה במפה / גרירה / חיפוש כתובת אחרת. נשמר בשורה (manual) ולא נדרס באיתור הבא
     let pickLoc = null;
     function pickOnMap(msg, fn) {
@@ -684,11 +704,6 @@
           h('div', { class: 'stack', style: 'margin-top:8px' }, ...gn.map(r => h('div', { class: 'wl-stop out' },
             h('div', { style: 'flex:1;min-width:0' }, label(r).name, h('div', { class: 'muted small' }, label(r).addr)),
             h('button', { class: 'btn', onclick: () => flagIt(l, r) }, 'סטטוס ▾')))))] : []));
-      const links = gmapsLinks();
-      linksBox.replaceChildren(
-        links.length > 1 ? h('div', { class: 'muted small', style: 'flex-basis:100%' }, `גוגל מפות מקבל עד 10 תחנות בקישור, ולכן המסלול מחולק ל-${links.length} קישורים לפי הסדר (כל חלק מתחיל איפה שהקודם נגמר):`) : '',
-        ...links.map((u, i) => h('a', { class: 'btn primary', href: u, target: '_blank', rel: 'noopener' }, '🧭 גוגל מפות' + (links.length > 1 ? ` ${i + 1}/${links.length}` : ''))),
-        h('button', { class: 'btn', title: 'קובץ CSV עם כל התחנות ממוספרות, לייבוא ל-Google My Maps (המפות שלי)', onclick: exportMyMaps }, '⬇ כל התחנות ל-Google My Maps'));
       airKm = tot; showStatus();
     }
     let drive = null, airKm = 0;
