@@ -85,7 +85,7 @@
   const pre = { run: false, off: false, hide: false, i: 0, n: 0, bad: 0, el: null, done: null, loaded: false, name: '', step: '', watch: null };
   const preTodo = async () => {
     const ix = await prevIndex(), seen = new Set(), out = [];
-    for (const l of await live()) for (const r of l.rows || [])
+    for (const l of await live()) if (!l.finished) for (const r of l.rows || [])
       if (!r.deleted && !r.sid && r.prev && r.prev.pre && r.prev.kind === 'file' && r.prev.f && !(ix[r.prev.f.id] && ix[r.prev.f.id].pdf && ix[r.prev.f.id].kit) && !seen.has(r.prev.f.id)) { seen.add(r.prev.f.id); out.push(r.prev.f); }
       else if (!r.deleted && !r.sid && r.prev && r.prev.pre && r.prev.kind === 'app' && r.prev.e && !r.prev.e.local && !ix[appKey(r.prev.e)] && !seen.has(appKey(r.prev.e))) { seen.add(appKey(r.prev.e)); out.push({ app: r.prev.e }); }
     return out;
@@ -138,8 +138,86 @@
       if (ok) { if (!pre.off) U().toast(`${ok} סקרים קודמים הורדו מראש` + (pre.bad ? `, ${pre.bad} נכשלו` : ''), 4000); if (pre.done) try { pre.done(); } catch (e) { /* המסך כבר נסגר */ } }
     } catch (e) { /* בלי רשת או בלי דרייב: בפעם הבאה */ } finally { pre.run = false; prePill(); if (pre.again) { pre.again = false; setTimeout(() => prevAuto(), 500); } }
   }
+  // ---------- פינוי סקרים קודמים שהורדו (1.232, ori: "שלא הכל יתפוצץ בגלל חוסר זיכרון") ----------
+  // סקר קודם שהורד מראש (אקסל, PDF, תמונות מוכנות / נתוני סקר מהאפליקציה ותמונותיו) נשאר בטאבלט רק כל עוד יש שורה שצריכה אותו:
+  // שורה ברשימה פעילה (לא "הסתיימה") שעוד לא נפתח בה סקר, או שהסקר שנפתח בה עוד לא הסתיים וכולו בדרייב.
+  // אותו קובץ ששויך לאותו מוסד ברשימה אחרת נשאר כל עוד שם צריכים אותו. כל מה שנמחק נשאר בדרייב ואפשר להוריד שוב
+  async function prevNeeded() {
+    const lists = await live();
+    if (!lists.length) return null; // הרשימות עוד לא נטענו במכשיר: לא מפנים כלום
+    const idx = await cloudIdx(false).catch(() => new Map()), done = new Map();
+    // הסקר החדש של השורה הסתיים וכל התמונות והנתונים שלו בדרייב (כמו בפינוי התמונות במסך הבית)
+    const finished = async sid => {
+      if (done.has(sid)) return done.get(sid);
+      const s = await DB.getSurvey(sid).catch(() => null);
+      let v;
+      if (s && !s.deleted) v = !!(s.finished && !s.finishPending && s.odDataHash === Sync.hashSurvey(s) && Sync.allInCloud(s));
+      else { const e = idx.get(sid); v = !!(e && e.finished && !e.deleted); } // לא במכשיר: לפי האינדקס בענן. לא ידוע = שומרים
+      done.set(sid, v); return v;
+    };
+    const need = new Set();
+    for (const l of lists) {
+      if (l.finished) continue;
+      for (const r of l.rows || []) {
+        if (r.deleted || !r.prev || r.prev.none) continue;
+        if (r.sid && await finished(r.sid)) continue;
+        const p = r.prev;
+        if (p.kind === 'file' && p.f) need.add(p.f.id); else if (p.e) need.add(appKey(p.e));
+      }
+    }
+    return need;
+  }
+  // מוחק מהטאבלט כל הורדה שאף שורה כבר לא צריכה. מחזיר כמה סקרים ובערך כמה MB
+  async function prevCleanup() {
+    const need = await prevNeeded();
+    if (!need) return { n: 0, mb: 0 };
+    const ix = await prevIndex();
+    let n = 0, bytes = 0;
+    const del = async k => { const b = await DB.getKV(k, null).catch(() => null); if (b == null) return; bytes += sizeOf(b); await DB.delKV(k).catch(() => {}); };
+    let used = null; // תמונות של סקרים שבטאבלט: לא נמחקות אף פעם
+    for (const id of Object.keys(ix)) {
+      if (need.has(id)) continue;
+      if (id.startsWith('app:')) {
+        const sid = id.slice(4);
+        const txt = await DB.getKV('wlPrevApp:' + sid, null).catch(() => null);
+        if (txt && !(await DB.getSurvey(sid).catch(() => null))) {
+          if (!used) { used = new Set(); for (const s of await DB.allSurveys()) for (const t of s.trees || []) for (const p of t.photos || []) used.add(p.id); }
+          let old = null; try { old = JSON.parse(txt); } catch (_) { /* נתונים פגומים: רק מוחקים */ }
+          for (const t of (old && old.trees) || []) for (const p of t.photos || []) {
+            if (used.has(p.id)) continue;
+            const d = await DB.getPhoto(p.id).catch(() => null);
+            if (d && d.blob) { bytes += sizeOf(d.blob); await DB.putPhoto({ id: d.id, thumb: d.thumb, w: d.w, h: d.h, cloud: true }).catch(() => {}); } // כמו פינוי התמונות אחרי סיום סקר: נשארת ממוזערת, המלאה בדרייב
+          }
+        }
+        await del('wlPrevApp:' + sid); await del('wlPrevKit:src:' + sid);
+      } else { await del(PKEY(id)); await del('wlPrevPdf:' + id); await del('wlPrevKit:' + id); }
+      delete ix[id]; n++;
+    }
+    if (n) await DB.setKV('wlPrevIdx', ix);
+    return { n, mb: Math.round(bytes / 1048576) };
+  }
+  // גודל משוער של ערך שמור: קובץ, טקסט, או ערכה עם תמונות מוכנות
+  function sizeOf(v) {
+    if (!v) return 0;
+    if (v instanceof Blob) return v.size;
+    if (typeof v === 'string') return v.length;
+    if (Array.isArray(v.trees)) return v.trees.reduce((a, t) => a + (t.images || []).reduce((b, im) => b + sizeOf(im.ready && im.ready.blob) + sizeOf(im.ready && im.ready.thumb), 0), 0);
+    return 0;
+  }
+  // להגדרות: כמה סקרים קודמים שמורים בטאבלט, בערך כמה מקום, וכמה מהם כבר לא נחוצים
+  async function prevStorage() {
+    const ix = await prevIndex(), need = await prevNeeded();
+    let bytes = 0, n = 0, extra = 0;
+    for (const id of Object.keys(ix)) {
+      n++; if (need && !need.has(id)) extra++;
+      if (id.startsWith('app:')) { bytes += sizeOf(await DB.getKV('wlPrevApp:' + id.slice(4), null).catch(() => null)); continue; }
+      for (const k of [PKEY(id), 'wlPrevPdf:' + id, 'wlPrevKit:' + id]) bytes += sizeOf(await DB.getKV(k, null).catch(() => null));
+    }
+    return { n, extra, mb: Math.round(bytes / 1048576) };
+  }
   // מתחיל לבד: כשהאפליקציה נפתחת, כשחוזרים אליה, וכשהרשת חוזרת. קודם סנכרון הרשימות, כדי לקבל סימונים ממכשיר אחר
-  const preKick = () => { if (document.visibilityState === 'hidden') return; sync(false).catch(() => {}).then(() => prevAuto()); };
+  // (1.232) אחרי סנכרון שהצליח גם מפנים את מה שכבר לא נחוץ. בלי סנכרון (בלי קליטה) לא מפנים: אולי הרשימות לא מעודכנות
+  const preKick = () => { if (document.visibilityState === 'hidden') return; sync(false).catch(() => {}).then(() => pulledAt && Date.now() - pulledAt < 5 * 60000 ? prevCleanup() : null).catch(() => {}).then(() => prevAuto()); };
   setTimeout(preKick, 3500);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') preKick(); });
   window.addEventListener('online', preKick);

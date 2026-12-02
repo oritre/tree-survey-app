@@ -180,6 +180,7 @@
             await DB.setKV('species', lines(speciesTa)); await DB.setKV('phrases', lines(phrasesTa)); await DB.setKV('constructionNotes', lines(cNotesTa)); refreshSuggestions(); Sync.listsChanged();
             toast('נשמר');
           } }, 'שמור רשימות')),
+        memCard(),
         h('div', { class: 'card stack' },
           h('h2', { style: 'margin:0;font-size:20px' }, 'גיבוי'),
           h('div', { class: 'muted small' }, 'כל הסקרים והתמונות בקובץ אחד. כדאי לשמור אותו בדרייב מדי פעם, ובטח לפני החלפת טאבלט או ניקוי של כרום.'),
@@ -188,6 +189,32 @@
             h('button', { class: 'btn', onclick: () => { $('#restoreInput').value = ''; $('#restoreInput').click(); } }, 'שחזור מגיבוי')),
           backupStatus),
         h('p', { class: 'muted small', style: 'text-align:center' }, 'גרסה ' + APP_VERSION)));
+  }
+
+  // (1.232, ori) זיכרון בטאבלט: כמה תופסים הסקרים הקודמים שהורדו מרשימות העבודה, ופינוי של מה שכבר לא צריך.
+  // הפינוי נעשה גם לבד (prevCleanup ב-wl-prev.js) אחרי שהסקר החדש של השורה הסתיים ועלה לדרייב
+  function memCard() {
+    const info = h('div', { class: 'small' }, 'בודק…');
+    const btn = h('button', { class: 'btn', style: 'display:none', onclick: async () => {
+      btn.disabled = true; info.textContent = 'מפנה…';
+      try { const r = await prevCleanup(); toast(r.n ? `פונו ${r.n} סקרים קודמים (בערך ${r.mb} MB)` : 'אין מה לפנות', 3500); } catch (e) { toast('הפינוי נכשל: ' + e.message, 4000); }
+      btn.disabled = false; draw();
+    } }, '🧹 פנה את מה שכבר לא צריך');
+    async function draw() {
+      try {
+        const [p, est] = await Promise.all([prevStorage(), navigator.storage && navigator.storage.estimate ? navigator.storage.estimate().catch(() => null) : null]);
+        info.replaceChildren(
+          est && est.usage != null ? h('div', {}, `בשימוש בטאבלט בסך הכול: ${Math.round(est.usage / 1048576)} MB` + (est.quota ? ` מתוך ${Math.round(est.quota / 1048576)} MB שמותרים לאפליקציה` : '')) : '',
+          h('div', {}, `סקרים קודמים שהורדו מראש מהרשימות: ${p.n}` + (p.n ? `, בערך ${p.mb} MB` : '')),
+          p.extra ? h('div', { class: 'muted' }, `${p.extra} מהם כבר לא נחוצים (הסקר החדש הסתיים ועלה לדרייב, או שהשורה / הרשימה כבר לא פעילה)`) : '');
+        btn.style.display = p.extra ? '' : 'none';
+      } catch (e) { info.textContent = 'לא הצלחתי לבדוק: ' + e.message; }
+    }
+    draw();
+    return h('div', { class: 'card stack' },
+      h('h2', { style: 'margin:0;font-size:20px' }, 'זיכרון בטאבלט'),
+      h('div', { class: 'muted small' }, 'סקר קודם שהורד מרשימת עבודה נמחק מהטאבלט לבד אחרי שהסקר החדש שלו הסתיים ועלה לדרייב, או כשהרשימה הסתיימה. הוא נשאר בדרייב. תמונות של סקרים שהסתיימו מפונות לבד מהיום שאחרי (נשארת תמונה קטנה, המלאה בדרייב).'),
+      info, h('div', { class: 'row' }, btn));
   }
 
   async function backup(status) {
