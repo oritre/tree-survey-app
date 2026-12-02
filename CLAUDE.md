@@ -59,6 +59,7 @@ sit in user data; they are ignored.
 | core.js | Core | tree numbers, ranges/split, pines, appendix photo slots (mirrors safety template formulas) |
 | excel.js | SurveyExcel | safety survey .xlsm from template/survey.xltm (sheet XML editing) |
 | db.js | DB | IndexedDB wrapper |
+| undo.js | Undo | undo/redo everywhere (Ctrl+Z/Y, ↶ ↷ in `bar()`): wraps `DB.putSurvey` (touch≠false) + `DB.deletePhoto` (keeps deleted photos), work lists via `save()` in wl-base.js + `Undo.handler('wl')`; steps per screen context |
 | telegram.js | TG | Bot API: sendPhoto/editPhoto/editCaption/findChat |
 | gis.js | Gis | GeoJSON / KML export |
 | geo.js | Geo | shared always-on GPS (watchPosition), accuracy |

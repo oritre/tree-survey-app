@@ -840,3 +840,12 @@ body:has(> .modal) .wl-mapview { visibility: hidden; }
 .modal > .card:has(> .mb-x) { position: relative; }
 .refresh-btn.spin svg { animation: refspin 1s linear infinite; }
 @keyframes refspin { to { transform: rotate(360deg); } }
+/* (1.223) ביטול וחזרה בסרגל העליון */
+.undo-btns { display: inline-flex; align-items: center; gap: 0; }
+.undo-btns[hidden] { display: none; }
+.undo-btns .icon-btn { min-width: 38px; padding: 0 6px; }
+.undo-btns .icon-btn:disabled { opacity: .35; cursor: default; }
+@media (max-width: 600px) {
+  .undo-btns .icon-btn { min-width: 32px; padding: 0 3px; }
+  .undo-btns .redo-btn:disabled { display: none; } /* בטלפון: "החזר" מופיע רק כשיש מה להחזיר */
+}
