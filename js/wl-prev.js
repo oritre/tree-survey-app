@@ -31,17 +31,18 @@
   }
   // (1.222, ori: "פתח סקר" לקח יותר מדקה) אחרי ההורדה גם קוראים את האקסל ומקטינים את התמונות (archiveKit ב-app-cloud.js),
   // כדי שהפתיחה בשטח תהיה מיידית. ix[id].kit = הוכן. קבצים שהורדו בגרסה קודמת מוכנים ברקע בהפעלה הבאה
-  async function prevKit(f) {
+  async function prevKit(f, step) {
     const ix = await prevIndex();
     if (ix[f.id] && ix[f.id].kit) return;
-    try { await archiveKit(f, () => {}, true); ix[f.id] = Object.assign(ix[f.id] || {}, { kit: 1 }); }
+    try { await archiveKit(f, step || (() => {}), true); ix[f.id] = Object.assign(ix[f.id] || {}, { kit: 1 }); }
     catch (e) { ix[f.id] = Object.assign(ix[f.id] || {}, { kit: 'bad' }); } // קובץ שלא נקרא: "פתח" ינסה רגיל ויראה את השגיאה
     await DB.setKV('wlPrevIdx', ix);
   }
   // (1.219, ori) סקר קודם מהאפליקציה שלא נמצא במכשיר: נתוני הסקר (KV wlPrevApp:<id>) והתמונות המלאות (במאגר התמונות,
   // לפי המזהה שלהן בסקר הקודם) יורדים מראש, כדי ש"פתח סקר" ייפתח עם התמונות גם בלי קליטה. ix['app:'+id] = הורד
   const appKey = e => 'app:' + e.id;
-  async function prevApp(e) {
+  async function prevApp(e, step) {
+    step = step || (() => {});
     const ix = await prevIndex();
     const here = await DB.getSurvey(e.id).catch(() => null);
     let old = here && here.trees ? here : null;
@@ -56,7 +57,10 @@
       }
       old = JSON.parse(txt);
     }
+    const nPh = (old.trees || []).reduce((a, t) => a + (t.photos || []).length, 0);
+    let iPh = 0;
     for (const t of old.trees || []) for (const p of t.photos || []) {
+      step(`מוריד תמונות… ${++iPh} מתוך ${nPh}`);
       const d = await DB.getPhoto(p.id);
       if ((d && d.blob) || !p.odId) continue;
       const b = await OD.download(p.odId);
@@ -73,7 +77,7 @@
   const prevHere = p => !!(p && prevIdx && (p.kind === 'file' ? p.f && prevIdx[p.f.id] : p.e && (p.e.local || prevIdx[appKey(p.e)])));
   // הורדה מראש שסומנה במכשיר אחר (r.prev.pre): מורידים ברקע את מה שחסר במכשיר הזה, לכל הרשימות, מיד כשהאפליקציה נפתחת (1.130)
   // קובץ אחרי קובץ, כדי לא להכביד. אפשר להשהות (נשמר במכשיר: KV wlPreOff) ולהמשיך
-  const pre = { run: false, off: false, hide: false, i: 0, n: 0, bad: 0, el: null, done: null, loaded: false };
+  const pre = { run: false, off: false, hide: false, i: 0, n: 0, bad: 0, el: null, done: null, loaded: false, name: '', step: '', watch: null };
   const preTodo = async () => {
     const ix = await prevIndex(), seen = new Set(), out = [];
     for (const l of await live()) for (const r of l.rows || [])
@@ -86,12 +90,16 @@
     if (!pre.el) { pre.el = h('div', { class: 'wl-prepill', role: 'status' }); document.body.append(pre.el); }
     const left = pre.n - pre.i;
     pre.el.hidden = pre.hide || (!pre.run && !(pre.off && left > 0));
+    // (1.228, ori: "לא מראה לי מה מצב ההורדה") גם חלון "סקרים קודמים" מציג את אותה התקדמות, בזמן אמת
+    if (pre.watch) try { pre.watch(); } catch (e) { pre.watch = null; }
     if (pre.el.hidden) return;
     pre.el.replaceChildren(
-      h('span', {}, pre.off ? `הורדת סקרים קודמים מושהית (נשארו ${left})` : `מוריד סקרים קודמים ${Math.min(pre.i + 1, pre.n)} מתוך ${pre.n}`),
+      h('span', { class: 'wl-pretxt' }, pre.off ? `הורדת סקרים קודמים מושהית (נשארו ${left})` : preText()),
       pre.off ? h('button', { class: 'btn', onclick: () => preSet(false) }, '▶ המשך') : h('button', { class: 'btn', onclick: () => preSet(true) }, '⏸ השהה'),
       h('button', { class: 'icon-btn', title: 'הסתר', 'aria-label': 'הסתר', onclick: () => { pre.hide = true; prePill(); } }, '✕'));
   }
+  // "מוריד סקר 3 מתוך 12: <שם> · מכין את התמונות… 5 מתוך 40"
+  const preText = () => `מוריד סקר ${Math.min(pre.i + 1, pre.n)} מתוך ${pre.n}` + (pre.name ? ': ' + pre.name : '') + (pre.step ? ' · ' + pre.step : '');
   async function preSet(off) { pre.off = off; pre.hide = false; await DB.setKV('wlPreOff', off); prePill(); if (!off) prevAuto(null, pre.done); }
   async function prevAuto(l, done) {
     if (done) pre.done = done;
@@ -106,10 +114,16 @@
       let ok = 0;
       for (const f of fs) {
         if (pre.off || navigator.onLine === false) break;
-        prePill();
-        try { if (f.app) await prevApp(f.app); else { await prevBlob(f); await prevPdf(f); await prevKit(f); } ok++; } catch (e) { pre.bad++; /* ננסה שוב בפתיחה הבאה */ }
-        pre.i++;
+        pre.name = f.app ? (f.app.siteName || f.app.site || 'סקר באפליקציה') : f.name.replace(/\.xls[xm]?$/i, '');
+        const step = t => { pre.step = t; prePill(); };
+        try {
+          if (f.app) await prevApp(f.app, step);
+          else { step('מוריד את האקסל…'); await prevBlob(f); step('מחפש PDF באותו שם…'); await prevPdf(f); await prevKit(f, step); }
+          ok++;
+        } catch (e) { pre.bad++; /* ננסה שוב בפתיחה הבאה */ }
+        pre.i++; pre.step = ''; prePill();
       }
+      pre.name = '';
       if (ok) { if (!pre.off) U().toast(`${ok} סקרים קודמים הורדו מראש` + (pre.bad ? `, ${pre.bad} נכשלו` : ''), 4000); if (pre.done) try { pre.done(); } catch (e) { /* המסך כבר נסגר */ } }
     } catch (e) { /* בלי רשת או בלי דרייב: בפעם הבאה */ } finally { pre.run = false; prePill(); if (pre.again) { pre.again = false; setTimeout(() => prevAuto(), 500); } }
   }
@@ -316,6 +330,19 @@
       pre.hide = false;
       prevAuto(null, () => { if (document.body.contains(ov)) draw(); });
     }
+    // התקדמות ההורדה ברקע, בחלון עצמו: הסקר הנוכחי, השלב, פס, וכמה כבר במכשיר (מתעדכן אחרי כל סקר)
+    const liveBox = h('div', { class: 'card small wl-prelive', role: 'status', hidden: true });
+    let lastI = -1;
+    pre.watch = () => {
+      if (!document.body.contains(ov)) { pre.watch = null; return; }
+      const left = pre.n - pre.i;
+      liveBox.hidden = !(pre.run && pre.n > 0) && !(pre.off && left > 0);
+      if (!liveBox.hidden) liveBox.replaceChildren(h('b', {}, pre.off ? `⏸ ההורדה מושהית, נשארו ${left}` : '⬇ ' + preText()),
+        h('div', { style: 'height:8px;border-radius:4px;background:var(--border, #ddd);margin-top:6px;overflow:hidden' },
+          h('div', { style: `height:100%;width:${Math.round(100 * pre.i / (pre.n || 1))}%;background:var(--accent, #2e7d32);transition:width .3s` })),
+        ...(pre.bad ? [h('div', { class: 'muted' }, `${pre.bad} נכשלו (ינסה שוב בפתיחה הבאה)`)] : []));
+      if (pre.i !== lastI) { lastI = pre.i; draw(); }
+    };
     async function zip() {
       const fs = filesOf();
       if (!fs.length) { status.textContent = 'סמן שורות עם קובץ משויך.'; return; }
@@ -391,10 +418,10 @@
         h('label', { class: 'row small', style: 'gap:8px;align-items:center;flex-wrap:wrap' }, 'להתעלם מקבצים שבשם שלהם יש:', skipInp),
         h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' }, btnAuto, btnOk),
         h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap;align-items:center' }, h('label', { class: 'row small', style: 'gap:6px;align-items:center' }, allBox, 'בחר את כל המשויכים'), btnGet, btnZip),
-        ready, status, fltBox, box,
+        ready, liveBox, status, fltBox, box,
         h('button', { class: 'btn', onclick: close }, 'סגור')));
     document.body.append(ov);
-    drawBy(); draw();
+    drawBy(); draw(); pre.watch();
   }
 
   // ---------- דוח מנהלים (1.98.0): כמו "דו"ח מנהלים, סקר יציבות עצים" של ori: שורה לכל עץ שדורש טיפול בכל מוסד ברשימה ----------
