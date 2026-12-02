@@ -419,7 +419,8 @@
   }
   // מצמיד תמונות מה-PDF לעצים שנקראו מהאקסל: לפי התווית (מספר מדויק, מספר בטווח, מין לעץ בלי מספר);
   // תווית שחוזרת (כמה עצים "תקין" מאותו מין) הולכת לעץ ה-k לפי הסדר בנספח
-  async function attachPdfPhotos(bytes, trees, warnings) {
+  // keep (1.231): עצים שכבר יש להם תמונות מהאקסל. התמונות שלהם ב-PDF מדולגות (לא כפולות, ולא נספרות כ"בלי עץ")
+  async function attachPdfPhotos(bytes, trees, warnings, keep) {
     const imgs = await pdfAppendixImages(bytes);
     const add = (m, k, t) => { if (!m.has(k)) m.set(k, []); if (!m.get(k).includes(t)) m.get(k).push(t); };
     const exact = new Map(), part = new Map(), bySp = new Map();
@@ -437,6 +438,7 @@
       if (!list) { lost++; continue; }
       const j = count.get(im.label) || 0; count.set(im.label, j + 1);
       const tree = list[Math.min(j, list.length - 1)];
+      if (keep && keep.has(tree)) continue;
       const sub = /^\d+$/.test(im.label) && Core.normNum(tree.num) !== im.label ? +im.label : null;
       (tree.images || (tree.images = [])).push({ blob: im.blob, sub, pdf: true });
       n++;

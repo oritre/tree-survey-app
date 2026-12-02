@@ -169,7 +169,8 @@
     const r = await Importer.parse(await b.arrayBuffer(), f.name, { photos: true });
     if (!r) throw new Error('הקובץ לא נראה כמו סקר בטיחות עצים');
     // אקסל בלי תמונות (מקושרות מהתיקייה Pictures ונכנסות רק בהדפסה): לוקחים אותן מה-PDF באותו שם שליד האקסל
-    if (r.trees.length && !r.trees.some(t => t.images && t.images.length)) {
+    // (1.231, ori: "חלק מופיעות וחלק לא") גם כשרק לחלק מהעצים אין תמונה באקסל: ה-PDF משלים רק את העצים החסרים
+    if (r.trees.some(t => !(t.images && t.images.length))) {
       step('מחפש את התמונות ב-PDF…');
       try { await photosFromPdf(f, r, keep); } catch (e) { r.warnings.push('התמונות מה-PDF לא נקראו: ' + e.message); }
     }
@@ -223,7 +224,9 @@
       if (b && keep) await DB.setKV('wlPrevPdf:' + f.id, b);
     }
     if (!b) return 0;
-    const n = await Importer.attachPdfPhotos(await b.arrayBuffer(), r.trees, r.warnings);
+    // עץ שכבר יש לו תמונה מהאקסל לא מקבל עוד אחת מה-PDF (אחרת התמונה תופיע פעמיים)
+    const has = new Set(r.trees.filter(t => t.images && t.images.length));
+    const n = await Importer.attachPdfPhotos(await b.arrayBuffer(), r.trees, r.warnings, has);
     if (!n) r.warnings.push('ב-PDF לא נמצאו תמונות של עצים');
     return n;
   }
