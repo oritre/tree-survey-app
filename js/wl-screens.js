@@ -471,7 +471,8 @@
         h('button', { class: 'chip' + (filter === k ? ' on' : ''), onclick: () => { filter = k; draw(); } }, `${t} (${n[k]})`)));
       const words = norm(q.value).split(' ').filter(Boolean);
       const hay = r => norm([...Object.values(r.cells), stateOf(r).t, valOf(r, '_route')].join(' '));
-      const shown = rs.filter(r => (filter === 'all' ? !(r.closedAuto && r.flag === 'gone') : stateOf(r).k === filter) && (!words.length || ((t) => words.every(w => t.includes(w)))(hay(r)))
+      // (1.231, ori: "גן סגור" בכללי ירושלים) שורות "גן סגור" מוסתרות מ"הכל" (עברו ל"לא קיים"), אבל חיפוש מוצא גם אותן
+      const shown = rs.filter(r => (filter === 'all' ? words.length || !(r.closedAuto && r.flag === 'gone') : stateOf(r).k === filter) && (!words.length || ((t) => words.every(w => t.includes(w)))(hay(r)))
         && Object.entries(view.filt).every(([cid, set]) => (cid !== '_st' && !l.cols.some(c => c.id === cid)) || set.has(valOf(r, cid))));
       if (view.sort && (view.sort.col === '_st' || view.sort.col === '_route' || l.cols.some(c => c.id === view.sort.col))) {
         const { col, dir } = view.sort;
