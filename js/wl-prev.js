@@ -244,8 +244,10 @@
     const linked = () => rows().filter(r => r.prev && !r.prev.none);
     const filesOf = () => linked().filter(r => sel.has(r.id) && r.prev.kind === 'file');
     const btnAuto = h('button', { class: 'btn primary', onclick: () => run(btnAuto, auto) }, '🔗 שיוך אוטומטי לשורות בלי סקר');
-    const btnOk = h('button', { class: 'btn primary', hidden: true, onclick: () => run(btnOk, confirmProps) }, 'אשר את ההצעות המסומנות');
-    const btnGet = h('button', { class: 'btn', onclick: () => run(btnGet, preload) }, '⬇ הורד מראש (גם לטאבלט)');
+    // (1.226, ori: "לשייך את כל הרשימה ולהוריד הכול לטאבלט לעבודה באופליין") אישור ההצעות גם מוריד מיד את כל המשויכים
+    const btnOk = h('button', { class: 'btn primary', hidden: true, onclick: () => run(btnOk, async () => { const n = await confirmProps(); if (n) await preload(true); }) }, 'אשר והורד למכשיר');
+    const btnGet = h('button', { class: 'btn', onclick: () => run(btnGet, () => preload(false)) }, '⬇ הורד מראש (גם לטאבלט)');
+    const ready = h('div', { class: 'small', role: 'status' });
     const btnZip = h('button', { class: 'btn', onclick: () => run(btnZip, zip) }, '💾 שמור כקבצים (ZIP)');
     // לפי מה לשייך: סימון = להתייחס, הסדר = העדיפות (הראשון שמוצא קובץ קובע)
     const byBox = h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap;align-items:center' });
@@ -289,18 +291,30 @@
       ok.clear();
       await save(l);
       for (const id of sel) { const r = l.rows.find(q => q.id === id); if (r && r.prev && r.prev.manual) await mirrorPrev(l, r).catch(() => 0); }
-      status.textContent = `${n} שורות שויכו. עכשיו אפשר להוריד אותן מראש.`;
+      status.textContent = n ? `${n} שורות שויכו.` : 'לא סומנה אף הצעה. סמן "✓ מתאים" בהצעות הנכונות.';
+      return n;
     }
-    async function preload() {
-      const fs = filesOf();
-      if (!fs.length) { status.textContent = 'סמן שורות עם קובץ משויך.'; return; }
-      let i = 0, bad = 0;
+    // (1.226) הורדה מראש: השורות שסימנת, ואם לא סימנת אף אחת, כל השורות המשויכות (גם סקרים קודמים מהאפליקציה).
+    // ההורדה עצמה ברקע (prevAuto, הפס למטה עם השהה/המשך), כך שאפשר לסגור את החלון ולהמשיך לעבוד.
+    // אותו קובץ ששויך לכמה שורות או לאותו מוסד בכמה רשימות יורד פעם אחת (לפי המזהה שלו בדרייב)
+    const keyOf = p => p.kind === 'file' ? p.f && p.f.id : p.e && appKey(p.e);
+    // מוכן לאופליין: אקסל + ה-PDF שלידו + הקריאה המוכנה (כמו ב-preTodo), או סקר מהאפליקציה עם התמונות
+    const full = p => p.kind === 'file' ? !!(p.f && ix[p.f.id] && ix[p.f.id].pdf && ix[p.f.id].kit) : prevHere(p);
+    async function preload(all) {
+      const ls = linked(), pick = !all && ls.some(r => sel.has(r.id)) ? ls.filter(r => sel.has(r.id)) : ls;
+      if (!pick.length) { status.textContent = 'אין שורות משויכות. קודם "שיוך אוטומטי", או "חפש" בשורה.'; return; }
       // הסימון נשמר בשורה ומסתנכרן: כל מכשיר אחר (הטאבלט) מוריד את הקבצים האלה לבד כשהרשימה נפתחת בו
-      for (const r of fs) if (!r.prev.pre) { r.prev.pre = true; r.u = Date.now(); }
+      for (const r of pick) if (!r.prev.pre) { r.prev.pre = true; r.u = Date.now(); }
       await save(l);
-      for (const r of fs) await mirrorPrev(l, r).catch(() => 0);
-      for (const r of fs) { status.textContent = `מוריד… ${++i} מתוך ${fs.length}`; try { await prevBlob(r.prev.f); await prevPdf(r.prev.f); await prevKit(r.prev.f); } catch (e) { bad++; } draw(); }
-      status.textContent = `הורדו ${fs.length - bad} קבצים למכשיר הזה. בטאבלט ובטלפון הם יורדו לבד בפעם הבאה שהרשימה תיפתח שם עם קליטה.` + (bad ? ` ${bad} נכשלו.` : '');
+      for (const r of pick) await mirrorPrev(l, r).catch(() => 0);
+      const miss = new Set(pick.filter(r => !full(r.prev)).map(r => keyOf(r.prev)).filter(Boolean)).size;
+      if (!miss) { status.textContent = 'כל הסקרים הקודמים של השורות האלה כבר במכשיר.'; return; }
+      const off = navigator.onLine === false || !(await OD.connected().catch(() => false));
+      if (pre.off) { status.textContent = `ההורדה ברקע מושהית: לחץ "▶ המשך" בפס שלמטה. ${miss} סקרים ממתינים.`; pre.hide = false; prePill(); return; }
+      status.textContent = off ? `אין קליטה או חיבור לדרייב: ${miss} סקרים יורדו לבד כשהרשת תחזור.`
+        : `מוריד ${miss} סקרים קודמים עם התמונות ברקע (ההתקדמות בפס שלמטה). אפשר לסגור את החלון. גם הטלפון / המחשב יורידו אותם לבד כשהאפליקציה תיפתח שם.`;
+      pre.hide = false;
+      prevAuto(null, () => { if (document.body.contains(ov)) draw(); });
     }
     async function zip() {
       const fs = filesOf();
@@ -313,8 +327,15 @@
     }
     function draw() {
       btnOk.hidden = !prop.size;
-      btnOk.textContent = `אשר את ההצעות המסומנות (${ok.size})`;
+      btnOk.textContent = `✓ אשר והורד למכשיר (${ok.size})`;
       const ls = linked();
+      // כמה מהמשויכים כבר במכשיר (מוכנים לעבודה בלי קליטה). אותו סקר בכמה שורות נספר פעם אחת
+      const keys = new Set(ls.map(r => keyOf(r.prev)).filter(Boolean)), here = new Set(ls.filter(r => full(r.prev)).map(r => keyOf(r.prev)));
+      const nSel = ls.filter(r => sel.has(r.id)).length;
+      btnGet.textContent = nSel ? `⬇ הורד את ${nSel} המסומנות למכשיר` : `⬇ הורד את כל המשויכים למכשיר (${keys.size - here.size} חסרים)`;
+      btnGet.disabled = !ls.length;
+      ready.replaceChildren(ls.length ? h('b', { style: here.size === keys.size ? 'color:var(--ok, #1b7f3b)' : '' },
+        here.size === keys.size ? `✓ כל ${keys.size} הסקרים הקודמים המשויכים במכשיר: אפשר לעבוד בלי קליטה` : `במכשיר: ${here.size} מתוך ${keys.size} סקרים קודמים משויכים`) : '');
       allBox.checked = ls.length > 0 && ls.every(r => sel.has(r.id));
       const fileLine = (p, extra) => h('div', { class: 'small wl-pfile' }, h('span', { class: 'muted' }, '📁 ' + prevPath(p) + (p.kind === 'file' ? ' / ' : '')), p.kind === 'file' ? h('b', {}, p.f.name) : h('b', {}, ' ' + p.name), extra || null);
       // סינון ומיון (1.134): מצב השורה, וכמה מהבדיקות (סמל, רחוב, שם) תואמות בהצעה
@@ -337,7 +358,7 @@
           p ? h('input', { type: 'checkbox', 'aria-label': 'בחר', checked: sel.has(r.id), onchange: e => { e.target.checked ? sel.add(r.id) : sel.delete(r.id); draw(); } })
             : h('span', { style: 'width:4px' }),
           h('div', { style: 'flex:1;min-width:0' }, h('b', {}, n.name), h('div', { class: 'muted small' }, n.sub),
-            p ? fileLine(p, p.kind === 'file' && ix[p.f.id] ? h('span', { class: 'wl-badge done', style: 'margin-inline-start:6px' }, '✓ הורד') : null)
+            p ? fileLine(p, full(p) ? h('span', { class: 'wl-badge done', style: 'margin-inline-start:6px' }, '✓ במכשיר') : p.pre ? h('span', { class: 'wl-badge', style: 'margin-inline-start:6px' }, '⬇ יורד') : null)
               : x ? h('div', {}, fileLine(prevOf(x)),
                 h('div', { class: 'small wl-match' }, 'בקובץ הקודם: ', ...PREV_BY.filter(c => x.m && x.m[c[0]] != null).map(c => h('span', { class: x.m[c[0]] ? 'yes' : 'no' }, (x.m[c[0]] ? '✓ ' : '✗ ') + c[1] + (x.m[c[0]] ? ' תואם' : ' שונה')))),
                 h('div', { class: 'small', style: 'color:#8a5200' }, (x.sure ? 'הצעה: ' : 'הצעה לבדיקה: ') + x.why + (x.year ? ' · ' + x.year : '')),
@@ -363,14 +384,14 @@
     }
     const ov = h('div', { class: 'modal', onclick: e => { if (e.target === ov) close(); } },
       h('div', { class: 'card stack', style: 'max-width:860px;width:96%' },
-        h('h2', { style: 'margin:0;font-size:21px' }, '📎 סקרים קודמים של הרשימה'),
-        h('div', { class: 'muted small' }, 'החיפוש ב: ' + (l.folder ? 'התיקייה "' + l.folder.name + '"' : 'הארכיון הרגיל') + '. שיוך אוטומטי רק מציע: שום סקר לא נפתח ושום דבר לא נשמר עד שתאשר. שורות שכבר נפתח להן סקר לא מופיעות כאן.'),
+        h('h2', { style: 'margin:0;font-size:21px' }, '📎 שיוך והורדת סקרים קודמים'),
+        h('div', { class: 'muted small' }, 'החיפוש ב: ' + (l.folder ? 'התיקייה "' + l.folder.name + '"' : 'הארכיון הרגיל') + '. שיוך אוטומטי רק מציע: שום סקר לא נפתח ושום דבר לא נשמר עד שתאשר. "אשר והורד" שומר ומוריד את כל המשויכים עם התמונות לעבודה בלי קליטה. שורות שכבר נפתח להן סקר לא מופיעות כאן. שיוך עובר גם לאותו מוסד ברשימות האחרות, וכל סקר יורד פעם אחת.'),
         byBox,
         h('div', { class: 'muted small' }, 'הסדר הוא העדיפות: קודם מחפשים לפי 1, ורק אם לא נמצא קובץ עוברים ל-2. מה שלא מסומן לא נבדק.'),
         h('label', { class: 'row small', style: 'gap:8px;align-items:center;flex-wrap:wrap' }, 'להתעלם מקבצים שבשם שלהם יש:', skipInp),
         h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' }, btnAuto, btnOk),
         h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap;align-items:center' }, h('label', { class: 'row small', style: 'gap:6px;align-items:center' }, allBox, 'בחר את כל המשויכים'), btnGet, btnZip),
-        status, fltBox, box,
+        ready, status, fltBox, box,
         h('button', { class: 'btn', onclick: close }, 'סגור')));
     document.body.append(ov);
     drawBy(); draw();
