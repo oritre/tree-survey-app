@@ -29,6 +29,34 @@
     }
     ix[f.id] = Object.assign(ix[f.id] || {}, { pdf: pf ? 1 : 'none' }); await DB.setKV('wlPrevIdx', ix);
   }
+  // (1.219, ori) סקר קודם מהאפליקציה שלא נמצא במכשיר: נתוני הסקר (KV wlPrevApp:<id>) והתמונות המלאות (במאגר התמונות,
+  // לפי המזהה שלהן בסקר הקודם) יורדים מראש, כדי ש"פתח סקר" ייפתח עם התמונות גם בלי קליטה. ix['app:'+id] = הורד
+  const appKey = e => 'app:' + e.id;
+  async function prevApp(e) {
+    const ix = await prevIndex();
+    const here = await DB.getSurvey(e.id).catch(() => null);
+    let old = here && here.trees ? here : null;
+    if (!old) {
+      let txt = await DB.getKV('wlPrevApp:' + e.id, null);
+      if (!txt) {
+        if (!e.dataId) throw new Error('לסקר הזה אין נתונים בענן');
+        const b = await OD.download(e.dataId);
+        if (!b) throw new Error('נתוני הסקר לא נמצאו בדרייב');
+        txt = await b.text(); JSON.parse(txt);
+        await DB.setKV('wlPrevApp:' + e.id, txt);
+      }
+      old = JSON.parse(txt);
+    }
+    for (const t of old.trees || []) for (const p of t.photos || []) {
+      const d = await DB.getPhoto(p.id);
+      if ((d && d.blob) || !p.odId) continue;
+      const b = await OD.download(p.odId);
+      if (b) { const n = Object.assign({}, d || {}, { id: p.id, blob: b, w: p.w, h: p.h }); delete n.cloud; await DB.putPhoto(n); }
+    }
+    ix[appKey(e)] = { t: Date.now(), pdf: 1 }; await DB.setKV('wlPrevIdx', ix);
+  }
+  // הסקר הקודם של השורה כבר במכשיר (הורד מראש)
+  const prevHere = p => !!(p && prevIdx && (p.kind === 'file' ? p.f && prevIdx[p.f.id] : p.e && (p.e.local || prevIdx[appKey(p.e)])));
   // הורדה מראש שסומנה במכשיר אחר (r.prev.pre): מורידים ברקע את מה שחסר במכשיר הזה, לכל הרשימות, מיד כשהאפליקציה נפתחת (1.130)
   // קובץ אחרי קובץ, כדי לא להכביד. אפשר להשהות (נשמר במכשיר: KV wlPreOff) ולהמשיך
   const pre = { run: false, off: false, hide: false, i: 0, n: 0, bad: 0, el: null, done: null, loaded: false };
@@ -36,6 +64,7 @@
     const ix = await prevIndex(), seen = new Set(), out = [];
     for (const l of await live()) for (const r of l.rows || [])
       if (!r.deleted && !r.sid && r.prev && r.prev.pre && r.prev.kind === 'file' && r.prev.f && !(ix[r.prev.f.id] && ix[r.prev.f.id].pdf) && !seen.has(r.prev.f.id)) { seen.add(r.prev.f.id); out.push(r.prev.f); }
+      else if (!r.deleted && !r.sid && r.prev && r.prev.pre && r.prev.kind === 'app' && r.prev.e && !r.prev.e.local && !ix[appKey(r.prev.e)] && !seen.has(appKey(r.prev.e))) { seen.add(appKey(r.prev.e)); out.push({ app: r.prev.e }); }
     return out;
   };
   function prePill() {
@@ -53,8 +82,8 @@
   async function prevAuto(l, done) {
     if (done) pre.done = done;
     if (!pre.loaded) { pre.off = !!(await DB.getKV('wlPreOff', false)); pre.loaded = true; }
-    if (pre.run) return;
-    pre.run = true;
+    if (pre.run) { pre.again = true; return; }
+    pre.run = true; pre.again = false;
     try {
       let fs = await preTodo();
       pre.i = 0; pre.n = fs.length; pre.bad = 0;
@@ -64,11 +93,11 @@
       for (const f of fs) {
         if (pre.off || navigator.onLine === false) break;
         prePill();
-        try { await prevBlob(f); await prevPdf(f); ok++; } catch (e) { pre.bad++; /* ננסה שוב בפתיחה הבאה */ }
+        try { if (f.app) await prevApp(f.app); else { await prevBlob(f); await prevPdf(f); } ok++; } catch (e) { pre.bad++; /* ננסה שוב בפתיחה הבאה */ }
         pre.i++;
       }
       if (ok) { if (!pre.off) U().toast(`${ok} סקרים קודמים הורדו מראש` + (pre.bad ? `, ${pre.bad} נכשלו` : ''), 4000); if (pre.done) try { pre.done(); } catch (e) { /* המסך כבר נסגר */ } }
-    } catch (e) { /* בלי רשת או בלי דרייב: בפעם הבאה */ } finally { pre.run = false; prePill(); }
+    } catch (e) { /* בלי רשת או בלי דרייב: בפעם הבאה */ } finally { pre.run = false; prePill(); if (pre.again) { pre.again = false; setTimeout(() => prevAuto(), 500); } }
   }
   // מתחיל לבד: כשהאפליקציה נפתחת, כשחוזרים אליה, וכשהרשת חוזרת. קודם סנכרון הרשימות, כדי לקבל סימונים ממכשיר אחר
   const preKick = () => { if (document.visibilityState === 'hidden') return; sync(false).catch(() => {}).then(() => prevAuto()); };

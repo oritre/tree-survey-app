@@ -454,10 +454,16 @@
   async function fromCloud(e, asNew, btn, apply) {
     btn.disabled = true;
     try {
-      if (!e.dataId) throw new Error('לסקר הזה אין עדיין נתונים בענן');
-      const blob = await OD.download(e.dataId);
-      if (!blob) throw new Error('קובץ נתוני הסקר לא נמצא בגוגל דרייב');
-      const old = JSON.parse(await blob.text());
+      // (1.219) סקר קודם שהורד מראש מרשימת עבודה (KV wlPrevApp:<id>): בלי הורדה, עובד גם בלי קליטה
+      const kept = asNew ? await DB.getKV('wlPrevApp:' + e.id, null).catch(() => null) : null;
+      let old;
+      if (kept) old = JSON.parse(kept);
+      else {
+        if (!e.dataId) throw new Error('לסקר הזה אין עדיין נתונים בענן');
+        const blob = await OD.download(e.dataId);
+        if (!blob) throw new Error('קובץ נתוני הסקר לא נמצא בגוגל דרייב');
+        old = JSON.parse(await blob.text());
+      }
       if (!asNew) {
         // פתיחת אותו סקר: הנתונים יורדים לטאבלט, והתמונות נשארות בענן ונטענות כשצריך
         for (const t of old.trees) for (const p of t.photos || []) {

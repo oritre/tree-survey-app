@@ -223,14 +223,14 @@
           h('div', { class: 'stack', style: 'gap:6px;border-inline-start:6px solid var(--accent);padding-inline-start:8px' },
             h('div', { class: 'muted small' }, here.length > 1 ? `ברשימה "${l.name || 'הראשית'}", ${here.length} מוסדות בנקודה הזו במפה` : `ברשימה "${l.name || 'הראשית'}"`),
             ...here.map(r => { const lb = label(r), mt = metaIn(l, r), n = ix(r.id) + 1; return h('div', { class: 'wl-stop' },
-              h('div', { style: 'flex:1;min-width:0' }, h('b', {}, (n ? n + '. ' : '') + lb.name + (done(r) ? ' ✓' : '')), srcTag(l.name || 'ראשית', 'background:var(--accent);color:var(--accent-ink)'), flagBadge(r, h), mt ? h('div', { class: 'small' }, mt) : null, h('div', { class: 'muted small' }, lb.addr)),
+              h('div', { style: 'flex:1;min-width:0' }, h('b', {}, (n ? n + '. ' : '') + lb.name + (done(r) ? ' ✓' : '')), srcTag(l.name || 'ראשית', 'background:var(--accent);color:var(--accent-ink)'), flagBadge(r, h), linkBadge(r, h), mt ? h('div', { class: 'small' }, mt) : null, h('div', { class: 'muted small' }, lb.addr)),
               flagBtn(l, r, close),
               h('button', { class: 'btn', onclick: () => { close(); jumpTo(r.id); } }, 'במפה'),
               h('button', { class: 'btn primary', onclick: () => { close(); openRow(l, r); } }, 'פתח סקר')); })),
           ...groups.map(({ S, rs }) => h('div', { class: 'stack', style: `gap:6px;border-inline-start:6px solid ${colOf(S)};padding-inline-start:8px` },
             h('div', { class: 'muted small' }, S.self ? `תחנות קרובות מאותה רשימה "${l.name || 'הראשית'}", עד ${mOf(S)} מ' מהתחנה` : S.other ? `מקב"טים אחרים ברשימה "${l.name || 'הראשית'}" (בלי מספרים עכשיו), עד ${mOf(S)} מ' מהתחנה` : `מהרשימה "${S.L.name}", עד ${mOf(S)} מ' מהתחנה`),
             ...rs.map(r => { const lb = labelIn(S.L, r), d = Math.round(km(geo.get(id), S.geo.get(r.id)) * 1000), n = S.self ? ix(r.id) + 1 : 0; return h('div', { class: 'wl-stop side', style: `border-color:${colOf(S)}` },
-              h('div', { style: 'flex:1;min-width:0' }, h('b', {}, (n ? n + '. ' : '') + lb.name + (S.self && done(r) ? ' ✓' : '')), srcTag(S.self ? (l.name || 'ראשית') : S.other ? kabName(keyOfId(r.id)) : (S.L.name || 'רשימה'), S.self ? 'background:var(--accent);color:var(--accent-ink)' : chipCss(S)), flagBadge(r, h), metaIn(S.L, r) ? h('div', { class: 'small' }, metaIn(S.L, r)) : null, h('div', { class: 'muted small' }, lb.addr + (d < 15 ? ' · באותו מקום' : ` · ${d} מ'`))),
+              h('div', { style: 'flex:1;min-width:0' }, h('b', {}, (n ? n + '. ' : '') + lb.name + (S.self && done(r) ? ' ✓' : '')), srcTag(S.self ? (l.name || 'ראשית') : S.other ? kabName(keyOfId(r.id)) : (S.L.name || 'רשימה'), S.self ? 'background:var(--accent);color:var(--accent-ink)' : chipCss(S)), flagBadge(r, h), linkBadge(r, h), metaIn(S.L, r) ? h('div', { class: 'small' }, metaIn(S.L, r)) : null, h('div', { class: 'muted small' }, lb.addr + (d < 15 ? ' · באותו מקום' : ` · ${d} מ'`))),
               flagBtn(S.L, r, close),
               h('button', { class: 'btn', onclick: () => { close(); S.self ? jumpTo(r.id) : jumpSide(S, r.id); } }, 'במפה'),
               h('button', { class: 'btn primary', onclick: () => { close(); S.self ? openRow(l, r) : openIn(S, r); } }, 'פתח סקר')); }))),
@@ -247,7 +247,7 @@
         const rs = rowsOf(S), C = colOf(S), near = nearIds.get(S);
         const bad = rs.filter(r => !S.geo.get(r.id) || S.geo.get(r.id).approx);
         const row = r => { const lb = labelIn(S.L, r), g = S.geo.get(r.id); return h('div', { class: 'wl-stop side', style: `border-color:${C}` },
-          h('div', { class: 'wl-stop-go', style: 'flex:1;min-width:0', role: 'button', tabindex: '0', title: 'הצג במפה', onclick: () => jumpSide(S, r.id) }, h('b', {}, lb.name), flagBadge(r, h), near.has(r.id) ? h('span', { class: 'wl-badge near', style: `margin-inline-start:6px;${chipCss(S)}` }, 'קרוב לתחנה') : null,
+          h('div', { class: 'wl-stop-go', style: 'flex:1;min-width:0', role: 'button', tabindex: '0', title: 'הצג במפה', onclick: () => jumpSide(S, r.id) }, h('b', {}, lb.name), flagBadge(r, h), linkBadge(r, h), near.has(r.id) ? h('span', { class: 'wl-badge near', style: `margin-inline-start:6px;${chipCss(S)}` }, 'קרוב לתחנה') : null,
             h('div', { class: 'muted small' }, lb.addr + (g ? (g.manual ? ' · מיקום שתיקנת' : g.approx ? ' · ' + approxTxt(g) : '') : S.geo.has(r.id) ? ' · לא נמצא במפה, לחץ 📍' : ' · מאתר…'))),
           h('button', { class: 'icon-btn', title: 'תקן מיקום במפה', 'aria-label': 'תקן מיקום', onclick: () => fixLoc(r, S) }, '📍'),
           flagBtn(S.L, r),
@@ -273,7 +273,7 @@
     function sidePop(m, mk) {
       const { side: S, r, g } = m, lb = labelIn(S.L, r), C0 = colOf(S), kk = pinKab(S.L, r);
       return h('div', { class: 'wl-popup', dir: 'rtl' },
-        h('b', {}, lb.name), h('div', {}, lb.addr), h('div', { class: 'small', style: `color:${C0};font-weight:700` }, S.other ? kabName(keyOfId(r.id)) + ' · בלי מספר עכשיו (המספרים על ' + kabName(fk) + ')' : (S.home ? 'הרשימה הראשית: ' : 'רשימה משנית: ') + S.L.name + (kk ? ' · קב"ט ' + (kix.names.get(kk) || kk) : '')), flagBadge(r, h), g.approx ? h('i', {}, approxTxt(g)) : null,
+        h('b', {}, lb.name), h('div', {}, lb.addr), h('div', { class: 'small', style: `color:${C0};font-weight:700` }, S.other ? kabName(keyOfId(r.id)) + ' · בלי מספר עכשיו (המספרים על ' + kabName(fk) + ')' : (S.home ? 'הרשימה הראשית: ' : 'רשימה משנית: ') + S.L.name + (kk ? ' · קב"ט ' + (kix.names.get(kk) || kk) : '')), flagBadge(r, h), linkBadge(r, h), g.approx ? h('i', {}, approxTxt(g)) : null,
         h('div', { class: 'row', style: 'gap:8px;align-items:center;margin-top:6px;flex-wrap:wrap' },
           h('button', { class: 'btn primary', onclick: () => { map.closePopup(); openIn(S, r); } }, 'פתח סקר'),
           flagBtn(S.L, r, () => map.closePopup()), assignBtn(r, () => map.closePopup()),
@@ -289,7 +289,7 @@
       const { side: S, r } = m, lb = labelIn(S.L, r), mt = metaIn(S.L, r), C = colOf(S);
       const one = e => { e.stopPropagation(); setTimeout(() => { mk._one = m; mk.setPopupContent(mk._pop()); }, 0); };
       return h('div', { class: 'wl-stop wl-pop-item', style: 'margin-top:6px' },
-        h('div', { style: 'flex:1;min-width:0' }, h('b', {}, lb.name + (sideDone(r) ? ' ✓' : '')), srcTag(sideTag(m), `background:${C};color:${textOn(C)}`), flagBadge(r, h),
+        h('div', { style: 'flex:1;min-width:0' }, h('b', {}, lb.name + (sideDone(r) ? ' ✓' : '')), srcTag(sideTag(m), `background:${C};color:${textOn(C)}`), flagBadge(r, h), linkBadge(r, h),
           mt ? h('div', { class: 'small' }, mt) : null, h('div', { class: 'muted small' }, lb.addr)),
         h('div', { class: 'stack', style: 'gap:4px' },
           h('button', { class: 'btn primary', onclick: e => { e.stopPropagation(); map.closePopup(); openIn(S, r); } }, 'פתח סקר'),
@@ -565,7 +565,7 @@
         const { id, r, g, i } = m, lb = label(r);
         const mv = pos => { if (moveInSeq(id, pos)) { persist(); map.closePopup(); redraw(); } };
         return h('div', { class: 'wl-popup', dir: 'rtl' },
-          h('b', {}, `${i + 1}. ${lb.name}`), flagBadge(r, h), metaIn(l, r) ? h('div', { class: 'small' }, metaIn(l, r)) : null, h('div', {}, lb.addr), g.approx ? h('i', {}, approxTxt(g)) : null,
+          h('b', {}, `${i + 1}. ${lb.name}`), flagBadge(r, h), linkBadge(r, h), metaIn(l, r) ? h('div', { class: 'small' }, metaIn(l, r)) : null, h('div', {}, lb.addr), g.approx ? h('i', {}, approxTxt(g)) : null,
           h('div', { class: 'row', style: 'gap:6px;align-items:center;margin-top:6px' }, 'מקום בסדר:',
             rnumHere(id, () => { persist(); map.closePopup(); redraw(); }),
             h('button', { class: 'btn', title: 'מוקדם יותר', disabled: i === 0 ? true : null, onclick: () => mv(i) }, '↑'),
@@ -609,7 +609,7 @@
           // (1.154, ori) כמו בחלון "קרובים": לכל מוסד שם, תגית הרשימה, סמל, גננת/מנהל וכתובת, ופתח סקר ישר מכאן
           ...ms.map(m => { const lb = label(m.r), mt = metaIn(l, m.r), one = e => { e.stopPropagation(); setTimeout(() => { mk._one = m; mk.setPopupContent(mk._pop()); }, 0); };
             return h('div', { class: 'wl-stop wl-pop-item', style: 'margin-top:6px' },
-              h('div', { style: 'flex:1;min-width:0' }, h('b', {}, `${m.i + 1}. ${lb.name}` + (done(m.r) ? ' ✓' : '')), srcTag(l.name || 'ראשית', 'background:var(--accent);color:var(--accent-ink)'), flagBadge(m.r, h),
+              h('div', { style: 'flex:1;min-width:0' }, h('b', {}, `${m.i + 1}. ${lb.name}` + (done(m.r) ? ' ✓' : '')), srcTag(l.name || 'ראשית', 'background:var(--accent);color:var(--accent-ink)'), flagBadge(m.r, h), linkBadge(m.r, h),
                 mt ? h('div', { class: 'small' }, mt) : null, h('div', { class: 'muted small' }, lb.addr)),
               h('div', { class: 'stack', style: 'gap:4px' },
                 h('button', { class: 'btn primary', onclick: e => { e.stopPropagation(); map.closePopup(); openRow(l, m.r); } }, 'פתח סקר'),
@@ -654,7 +654,7 @@
         const move = dlt => { const o = vs[k + dlt]; if (!o) return; const j = l.route.indexOf(o); [l.route[i], l.route[j]] = [l.route[j], l.route[i]]; persist(); redraw(); };
         return h('div', { class: 'wl-stop' + (done(r) ? ' done' : '') + (isCheck(r) ? ' check' : '') },
           rnumHere(id, () => { persist(); redraw(); }),
-          h('div', { class: 'wl-stop-go', style: 'flex:1;min-width:0', role: 'button', tabindex: '0', title: 'הצג במפה', onclick: () => jumpTo(id), onkeydown: e => { if (e.key === 'Enter') jumpTo(id); } }, h('b', {}, lb.name), done(r) ? h('span', { class: 'wl-badge done', style: 'margin-inline-start:6px' }, '✓ הסתיים') : null, flagBadge(r, h),
+          h('div', { class: 'wl-stop-go', style: 'flex:1;min-width:0', role: 'button', tabindex: '0', title: 'הצג במפה', onclick: () => jumpTo(id), onkeydown: e => { if (e.key === 'Enter') jumpTo(id); } }, h('b', {}, lb.name), done(r) ? h('span', { class: 'wl-badge done', style: 'margin-inline-start:6px' }, '✓ הסתיים') : null, flagBadge(r, h), linkBadge(r, h),
             h('div', { class: 'muted small' }, lb.addr + (g ? (g.manual ? ' · מיקום שתיקנת' : g.approx ? ' · ' + approxTxt(g) : '') : geo.has(id) ? ' · לא נמצא במפה, לחץ 📍' : '')),
             nearOf(id).length ? h('div', { class: 'row', style: 'gap:6px;flex-wrap:wrap' }, ...nearChips(id, 'chip wl-near')) : null),
           h('button', { class: 'icon-btn', title: 'למעלה', 'aria-label': 'הזז למעלה', disabled: k === 0 ? true : null, onclick: () => move(-1) }, '↑'),
@@ -666,7 +666,7 @@
       }));
       const out = live().filter(r => !idx.has(r.id) && !gone(r)), gn = live().filter(gone);
       outBox.replaceChildren(...(out.length ? [h('b', {}, `לא במסלול (${out.length})`), ...out.map(r => h('div', { class: 'wl-stop out' + (isCheck(r) ? ' check' : '') },
-        h('div', { style: 'flex:1;min-width:0' }, label(r).name, done(r) ? ' ✓' : '', flagBadge(r, h), h('div', { class: 'muted small' }, label(r).addr)),
+        h('div', { style: 'flex:1;min-width:0' }, label(r).name, done(r) ? ' ✓' : '', flagBadge(r, h), linkBadge(r, h), h('div', { class: 'muted small' }, label(r).addr)),
         h('button', { class: 'btn', onclick: async () => { l.route.push(r.id); persist(); await locateAll(); redraw(); } }, '➕ הוסף')))] : []),
         // (1.155) "לא קיים": לא במפה, אפשר להחזיר מכאן
         ...(gn.length ? [h('details', {}, h('summary', { class: 'small', style: 'cursor:pointer' }, `⛔ לא קיימים (${gn.length}), לא מוצגים במפה`),
