@@ -279,7 +279,7 @@
     for (const L of await live()) if (hoodOn(L)) { await ensureHood(L).catch(() => {}); await hoodToSurveys(L, local).catch(() => {}); }
     await kabatToSurveys(local).catch(e => console.warn('kabat', e));
   }
-  setTimeout(() => { sync(false).catch(() => {}).then(async () => { try { const local = new Map((await DB.allSurveys()).map(s => [s.id, s])); await cloudIdx(true); await relinkRefs(await live(), local); } catch (e) { console.warn('relink', e); } }).then(() => splitAll().catch(e => console.warn('split', e))).then(() => mirrorGeoAll().catch(e => console.warn('mirror', e))).then(autoHoods).catch(() => {}).then(srcAll); }, 6000);
+  setTimeout(() => { sync(false).catch(() => {}).then(async () => { try { const local = new Map((await DB.allSurveys()).map(s => [s.id, s])); await cloudIdx(true); await relinkRefs(await live(), local); } catch (e) { console.warn('relink', e); } }).then(() => splitAll().catch(e => console.warn('split', e))).then(() => mirrorGeoAll().catch(e => console.warn('mirror', e))).then(() => mirrorPrevAll().catch(e => console.warn('mirror prev', e))).then(autoHoods).catch(() => {}).then(srcAll); }, 6000);
 
   // ---------- תיקייה לפי קב"ט (1.163, ori) ----------
   // ירושלים כללי: סקרי עצים / ירושלים / <קב"ט ראשון> / <שכונה>. שורה בלי קב"ט ודאי: "ללא שיוך" / <שכונה>.
@@ -740,6 +740,25 @@
       p.r.cells[c] = v; p.r.u = Date.now(); lists.add(p.L); n++;
     }
     for (const L of lists) await save(L);
+    return n;
+  }
+  // (1.220, ori) סקר קודם שקושר לשורה ("קשר לשורה", כולל "הורד ברקע") עובר לשורות של אותו מוסד ברשימות האחרות,
+  // כדי שגם שם יופיע "קושר" ולא יקשרו שוב. לא נוגע בשורה שכבר נפתח בה סקר, או שקושר בה סקר קודם חדש יותר
+  const prevFill = (x, p) => !x.sid && !(x.prev && !x.prev.none && (x.prev.t || 0) >= (p.t || 0) && !(p.pre && !x.prev.pre && x.prev.t === p.t));
+  async function mirrorPrev(l, r) {
+    if (!r.prev || r.prev.none) return 0;
+    const lists = new Set();
+    for (const p of await peersOf(l, r)) {
+      if (!prevFill(p.r, r.prev)) continue;
+      p.r.prev = JSON.parse(JSON.stringify(r.prev)); p.r.u = Date.now(); lists.add(p.L);
+    }
+    for (const L of lists) await save(L);
+    return lists.size;
+  }
+  // פעם אחת אחרי סנכרון הרשימות: קישורים שנעשו לפני 1.220 (או במכשיר אחר) עוברים לשורות של אותו מוסד
+  async function mirrorPrevAll() {
+    let n = 0;
+    for (const L of await live()) for (const x of L.rows) if (!x.deleted && x.prev && !x.prev.none && x.prev.manual) n += await mirrorPrev(L, x);
     return n;
   }
   // פעם אחת (ואחרי כל סנכרון רשימות): מיקום שתוקן ביד באחת הרשימות נכנס לשורות של אותו מוסד ברשימות האחרות שאין להן מיקום ידני

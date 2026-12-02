@@ -288,7 +288,7 @@
       { value: 'open', primary: here, label: '📂 פתח את הסקר עכשיו', hint: 'סקר חדש מהיום על בסיס הסקר מ-' + yr + ', עם העצים והתמונות' },
       { value: null, label: 'לא עכשיו', hint: here ? 'הסקר הקודם כבר במכשיר' : '"פתח סקר" בשורה ימשיך מהסקר הזה' }].filter(Boolean));
     if (c === 'pre') {
-      if (!p.pre) { p.pre = true; r.u = Date.now(); await save(l); }
+      if (!p.pre) { p.pre = true; r.u = Date.now(); await save(l); await mirrorPrev(l, r).catch(() => 0); }
       ui.toast(navigator.onLine === false ? 'אין קליטה: הסקר יורד ברקע כשהרשת תחזור' : 'מוריד ברקע את הסקר הקודם עם התמונות…', 3500);
       prevAuto(null, onLinked);
     } else if (c === 'open') openFromPrev(l, r);
@@ -369,7 +369,9 @@
     const busy = async (btn, fn) => { for (const b of ov.querySelectorAll('button')) b.disabled = true; try { await fn(); } finally { if (document.body.contains(ov)) { close(); } } };
     // רק לקשר (בלי לפתוח עכשיו): "פתח" בטבלה ימשיך מהסקר הזה
     const linkBtn = x => r.sid ? null : ui.h('button', { class: 'btn', title: 'השורה תזכור את הסקר הזה, ו"פתח" ימשיך ממנו', onclick: async () => {
-      r.prev = Object.assign(prevOf(x), { manual: true }); r.u = Date.now(); await save(l); close(); if (onLinked) onLinked();
+      r.prev = Object.assign(prevOf(x), { manual: true }); r.u = Date.now(); await save(l); close();
+      const nOther = await mirrorPrev(l, r).catch(() => 0); if (onLinked) onLinked();
+      if (nOther) ui.toast(`הקישור עבר גם לאותו מוסד ב-${nOther} רשימות נוספות`, 3000);
       afterLink(l, r, onLinked);
     } }, '🔗 קשר לשורה');
     const recent = e => e.date && (Date.now() - new Date(e.date).getTime()) < 120 * 864e5;

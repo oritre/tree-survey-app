@@ -274,6 +274,7 @@
       for (const id of [...prop.keys()]) if (!bad.has(id)) prop.delete(id); // מה שסומן "לא מתאים" נשאר לתצוגה
       ok.clear();
       await save(l);
+      for (const id of sel) { const r = l.rows.find(q => q.id === id); if (r && r.prev && r.prev.manual) await mirrorPrev(l, r).catch(() => 0); }
       status.textContent = `${n} שורות שויכו. עכשיו אפשר להוריד אותן מראש.`;
     }
     async function preload() {
@@ -283,6 +284,7 @@
       // הסימון נשמר בשורה ומסתנכרן: כל מכשיר אחר (הטאבלט) מוריד את הקבצים האלה לבד כשהרשימה נפתחת בו
       for (const r of fs) if (!r.prev.pre) { r.prev.pre = true; r.u = Date.now(); }
       await save(l);
+      for (const r of fs) await mirrorPrev(l, r).catch(() => 0);
       for (const r of fs) { status.textContent = `מוריד… ${++i} מתוך ${fs.length}`; try { await prevBlob(r.prev.f); await prevPdf(r.prev.f); } catch (e) { bad++; } draw(); }
       status.textContent = `הורדו ${fs.length - bad} קבצים למכשיר הזה. בטאבלט ובטלפון הם יורדו לבד בפעם הבאה שהרשימה תיפתח שם עם קליטה.` + (bad ? ` ${bad} נכשלו.` : '');
     }
