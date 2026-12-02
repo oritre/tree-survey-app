@@ -54,6 +54,25 @@
     }
   }
 
+  // (ori) במסכים במסך מלא (מצלמה, סימון) צביטה לא מגדילה את כל הדף: אחרת כפתור הצילום / "שמור" יוצאים מהמסך.
+  // נועלים את ההגדלה של הדפדפן כל זמן שמסך כזה פתוח (וזה גם מחזיר דף שכבר הוגדל לגודל רגיל), והצביטה מגדילה את המצלמה / התמונה עצמן
+  const PageZoom = (() => {
+    let n = 0, orig = null;
+    const meta = () => document.querySelector('meta[name=viewport]');
+    return {
+      lock() {
+        const m = meta();
+        if (m && n++ === 0) { orig = m.getAttribute('content'); m.setAttribute('content', orig + ', maximum-scale=1, user-scalable=no'); }
+        let done = false;
+        return () => {
+          if (done || !m) return;
+          done = true;
+          if (--n === 0 && orig != null) m.setAttribute('content', orig);
+        };
+      },
+    };
+  })();
+
   // כפתור החזרה של הטאבלט סוגר את המסך העליון (מצלמה / סימון / חלון) במקום לצאת למסך הקודם.
   // push(fn) מוסיף רשומה בהיסטוריה (אותה כתובת); fn נקרא כשלוחצים חזרה. מחזיר release() לסגירה רגילה מהכפתורים.
   // (1.214, ori) מחסנית אחת לכל החלונות. סגירה בכפתור מוציאה את הרשומה מההיסטוריה רק אם לא עברו בינתיים מסך
@@ -171,6 +190,7 @@
 
       const ov = document.createElement('div');
       ov.className = 'annot';
+      const unlockZoom = PageZoom.lock();
       ov.innerHTML = `
         <div class="annot-bar">
           <div class="grp" data-g="tool"${opts.view ? ' hidden' : ''}>
@@ -309,6 +329,7 @@
         closed = true;
         window.removeEventListener('resize', layout);
         ov.remove();
+        unlockZoom();
         // התמונה המפוענחת בגודל מלא (עשרות מגה): משחררים מיד, לא מחכים לדפדפן
         if (img && img.close) img.close();
         if (release) release();
@@ -367,4 +388,5 @@
 
   root.Annotate = { open, flatten, briOf, drawImageBri };
   root.BackGuard = BackGuard;
+  root.PageZoom = PageZoom;
 })(self);

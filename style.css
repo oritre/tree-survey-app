@@ -386,7 +386,11 @@ a.btn { text-decoration: none; color: inherit; }
 .map-ov .annot-bar { color: #fff; }
 
 /* מצלמה בתוך האפליקציה (מתחת למסך הסימון, שנפתח מעליה) */
-.cam { position: fixed; inset: 0; z-index: 70; background: #000; display: flex; flex-direction: column; outline: none; }
+.cam { position: fixed; inset: 0; z-index: 70; background: #000; display: flex; flex-direction: column; outline: none; overflow: hidden; touch-action: none; }
+/* זום דיגיטלי בצביטה: הווידאו מוגדל מהמרכז, והכפתורים מעליו */
+.cam video { transform-origin: 50% 50%; }
+.cam-zoom { font-size: 17px; }
+.cam-zoom[hidden] { display: none; }
 .cam video { flex: 1 1 0; min-height: 0; min-width: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
 .cam-freeze { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; display: none; pointer-events: none; }
 .cam.busy .cam-freeze { display: block; }
@@ -398,7 +402,7 @@ a.btn { text-decoration: none; color: inherit; }
 .cam.hidden { visibility: hidden; }
 .cam-top { position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 8px; padding: 10px 14px; color: #fff; background: linear-gradient(#0009, #0000); }
 .cam-title { flex: 1; font-size: 18px; font-weight: 600; }
-.cam-bottom { flex: none; display: flex; align-items: center; justify-content: space-between; padding: 14px 24px; background: #000; }
+.cam-bottom { position: relative; z-index: 1; flex: none; display: flex; align-items: center; justify-content: space-between; padding: 14px 24px; background: #000; }
 .cam-btn { min-width: 56px; height: 52px; border: 0; border-radius: 12px; background: #333; color: #fff; font-size: 22px; }
 .cam-btn.txt { font-size: 18px; padding: 0 22px; }
 .cam-btn.on { background: #ffd400; color: #000; }
