@@ -31,12 +31,17 @@
   }
   // (1.222, ori: "פתח סקר" לקח יותר מדקה) אחרי ההורדה גם קוראים את האקסל ומקטינים את התמונות (archiveKit ב-app-cloud.js),
   // כדי שהפתיחה בשטח תהיה מיידית. ix[id].kit = הוכן. קבצים שהורדו בגרסה קודמת מוכנים ברקע בהפעלה הבאה
+  // (1.231, ori: "האקסל וגם ה-PDF רק בגלל התמונות, עדיף שההורדה תהיה מהירה") ה-PDF יורד רק כשבאקסל אין תמונות:
+  // archiveKit קורא את האקסל, ורק אם אין בו תמונות מביא את ה-PDF באותו שם (ושומר אותו, keep). ix[id].pdf: 1 = נשמר, 'skip' = לא נחוץ
   async function prevKit(f, step) {
     const ix = await prevIndex();
-    if (ix[f.id] && ix[f.id].kit) return;
-    try { await archiveKit(f, step || (() => {}), true); ix[f.id] = Object.assign(ix[f.id] || {}, { kit: 1 }); }
+    if (ix[f.id] && ix[f.id].kit) { if (!ix[f.id].pdf) { ix[f.id].pdf = 'skip'; await DB.setKV('wlPrevIdx', ix); } return; }
+    let ok = false;
+    try { await archiveKit(f, step || (() => {}), true); ix[f.id] = Object.assign(ix[f.id] || {}, { kit: 1 }); ok = true; }
     catch (e) { ix[f.id] = Object.assign(ix[f.id] || {}, { kit: 'bad' }); } // קובץ שלא נקרא: "פתח" ינסה רגיל ויראה את השגיאה
     await DB.setKV('wlPrevIdx', ix);
+    if (!ok) { if (step) step('מחפש PDF באותו שם…'); await prevPdf(f); return; } // האקסל לא נקרא: לפחות ה-PDF במכשיר
+    if (!(ix[f.id] && ix[f.id].pdf)) { ix[f.id].pdf = (await DB.getKV('wlPrevPdf:' + f.id, null)) ? 1 : 'skip'; await DB.setKV('wlPrevIdx', ix); }
   }
   // (1.219, ori) סקר קודם מהאפליקציה שלא נמצא במכשיר: נתוני הסקר (KV wlPrevApp:<id>) והתמונות המלאות (במאגר התמונות,
   // לפי המזהה שלהן בסקר הקודם) יורדים מראש, כדי ש"פתח סקר" ייפתח עם התמונות גם בלי קליטה. ix['app:'+id] = הורד
@@ -112,17 +117,23 @@
       if (!fs.length || pre.off || navigator.onLine === false || !(await OD.connected())) return;
       prePill();
       let ok = 0;
-      for (const f of fs) {
-        if (pre.off || navigator.onLine === false) break;
-        pre.name = f.app ? (f.app.siteName || f.app.site || 'סקר באפליקציה') : f.name.replace(/\.xls[xm]?$/i, '');
-        const step = t => { pre.step = t; prePill(); };
-        try {
-          if (f.app) await prevApp(f.app, step);
-          else { step('מוריד את האקסל…'); await prevBlob(f); step('מחפש PDF באותו שם…'); await prevPdf(f); await prevKit(f, step); }
-          ok++;
-        } catch (e) { pre.bad++; /* ננסה שוב בפתיחה הבאה */ }
-        pre.i++; pre.step = ''; prePill();
-      }
+      // (1.231) שני סקרים במקביל: ההורדה מהדרייב איטית יותר מהעיבוד, כך שכל אחד מחכה פחות
+      const queue = fs.slice();
+      const worker = async () => {
+        while (queue.length) {
+          if (pre.off || navigator.onLine === false) return;
+          const f = queue.shift();
+          pre.name = f.app ? (f.app.siteName || f.app.site || 'סקר באפליקציה') : f.name.replace(/\.xls[xm]?$/i, '');
+          const step = t => { pre.step = t; prePill(); };
+          try {
+            if (f.app) await prevApp(f.app, step);
+            else { step('מוריד את האקסל…'); await prevBlob(f); await prevKit(f, step); }
+            ok++;
+          } catch (e) { pre.bad++; /* ננסה שוב בפתיחה הבאה */ }
+          pre.i++; pre.step = ''; prePill();
+        }
+      };
+      await Promise.all([worker(), worker()]);
       pre.name = '';
       if (ok) { if (!pre.off) U().toast(`${ok} סקרים קודמים הורדו מראש` + (pre.bad ? `, ${pre.bad} נכשלו` : ''), 4000); if (pre.done) try { pre.done(); } catch (e) { /* המסך כבר נסגר */ } }
     } catch (e) { /* בלי רשת או בלי דרייב: בפעם הבאה */ } finally { pre.run = false; prePill(); if (pre.again) { pre.again = false; setTimeout(() => prevAuto(), 500); } }

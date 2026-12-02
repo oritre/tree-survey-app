@@ -171,7 +171,7 @@
     // אקסל בלי תמונות (מקושרות מהתיקייה Pictures ונכנסות רק בהדפסה): לוקחים אותן מה-PDF באותו שם שליד האקסל
     if (r.trees.length && !r.trees.some(t => t.images && t.images.length)) {
       step('מחפש את התמונות ב-PDF…');
-      try { await photosFromPdf(f, r); } catch (e) { r.warnings.push('התמונות מה-PDF לא נקראו: ' + e.message); }
+      try { await photosFromPdf(f, r, keep); } catch (e) { r.warnings.push('התמונות מה-PDF לא נקראו: ' + e.message); }
     }
     const all = r.trees.reduce((a, t) => a + (t.images || []).length, 0);
     let i = 0;
@@ -210,7 +210,8 @@
   }
 
   // ה-PDF שליד האקסל בארכיון (אותו שם, סיומת pdf): הורדה מראש מהרשימה (wlPrev:<id>) או מגוגל דרייב
-  async function photosFromPdf(f, r) {
+  // keep (הורדה מראש מרשימת עבודה, 1.231): ה-PDF שהורד נשמר במכשיר, כדי שהתמונות וכפתור "PDF" יעבדו גם בלי קליטה
+  async function photosFromPdf(f, r, keep) {
     const base = f.name.replace(/\.xls[xm]?$/i, '');
     // (1.206) ה-PDF שהורד מראש עם האקסל מרשימת עבודה: בלי לחפש בדרייב, כך שזה עובד גם בלי קליטה
     let b = await DB.getKV('wlPrevPdf:' + f.id, null);
@@ -219,6 +220,7 @@
       for (const par of f.parents || []) { pf = await OD.findFile(par, base + '.pdf'); if (pf) break; }
       if (!pf) { r.warnings.push('אין תמונות באקסל ולא נמצא PDF באותו שם'); return 0; }
       b = (await DB.getKV('wlPrev:' + pf.id, null)) || await OD.download(pf.id);
+      if (b && keep) await DB.setKV('wlPrevPdf:' + f.id, b);
     }
     if (!b) return 0;
     const n = await Importer.attachPdfPhotos(await b.arrayBuffer(), r.trees, r.warnings);
