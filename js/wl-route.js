@@ -26,7 +26,10 @@
     // נקודת התחלה: רשימה משנית בלי נקודה משלה מקבלת את של הראשית
     if (l !== host && host.start && (!l.start || l.start.mode === 'none') && host.start.mode !== 'none') l.start = JSON.parse(JSON.stringify(host.start));
     const live = () => l.rows.filter(r => !r.deleted);
-    const done = r => { const s = r.sid && local.get(r.sid); return !!(s && (s.finished || s.finishPending)); };
+    // (1.218.2) סקר שהסתיים במכשיר אחר ולא נמצא כאן: לפי האינדקס בענן
+    const cidx = await cloudIdx(false);
+    const doneSid = sid => { const s = sid && local.get(sid); if (s) return !!(s.finished || s.finishPending); const e = sid && cidx.get(sid); return !!(e && e.finished && !e.deleted); };
+    const done = r => doneSid(r.sid);
     // (1.155) "לא קיים" לא במפה ולא במסלול. "לבדיקה" נשאר, בצהוב
     const gone = r => !!(r && r.flag === 'gone');
     const isCheck = r => !!(r && r.flag === 'check');
@@ -68,7 +71,7 @@
     const pinsWanted = L => L.kabatPins != null ? !!L.kabatPins : !!skillRule(L, 'kabatPins');
     const kabOn = L => pinsWanted(L) && kabatCapable(L, kix);
     const pinKab = (L, r) => kabOn(L) ? rowKabatKey(L, r, kix) : '';
-    const sideDone = r => { const s = r.sid && local.get(r.sid); return !!(s && (s.finished || s.finishPending)); };
+    const sideDone = r => doneSid(r.sid);
     // (1.194, ori) "מספרים על" קב"ט אחד (l.numKabat): רק התחנות שלו ממוספרות ומסודרות, שאר תחנות המסלול כנקודות + רגילות (OTH)
     const NO_KAB = '∅';
     const kabKeyOf = new Map();
