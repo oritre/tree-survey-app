@@ -277,6 +277,26 @@
       else await ui.lists.fromApp(p.e, b, applier(l, r, v, true));
     } catch (e) { ui.toast('הפתיחה מהסקר הקודם נכשלה: ' + e.message + '. בחר סקר אחר.', 5000); openRow(l, r, true); }
   }
+  // (1.219, ori) אחרי "קשר לשורה": כמו אחרי שיוך, שואלים מה עכשיו. "הורד ברקע" מוריד את הסקר הקודם עם התמונות
+  // למכשיר (r.prev.pre מסתנכרן, אז גם המכשיר השני מוריד לבד), כדי שיהיה מוכן לפני שמגיעים. השורה לא מסומנת כבוצעה:
+  // היא נשארת במפה כמו שהיא עד "סיום סקר" בסקר החדש
+  async function afterLink(l, r, onLinked) {
+    const ui = U(), p = r.prev, yr = p.year || 'שנה קודמת';
+    const here = prevHere(p);
+    const c = await ui.askChoice('השורה קושרה לסקר מ-' + yr, 'במפה המוסד נשאר "לא בוצע" עד שתלחץ "סיום סקר" בסקר החדש.', [
+      here ? null : { value: 'pre', primary: true, label: '⬇ הורד את הסקר עם התמונות ברקע', hint: 'יישמר במכשיר ויהיה מוכן לפני שתגיע, גם בלי קליטה. גם הטאבלט / הטלפון יורידו אותו לבד כשהאפליקציה תיפתח שם.' },
+      { value: 'open', primary: here, label: '📂 פתח את הסקר עכשיו', hint: 'סקר חדש מהיום על בסיס הסקר מ-' + yr + ', עם העצים והתמונות' },
+      { value: null, label: 'לא עכשיו', hint: here ? 'הסקר הקודם כבר במכשיר' : '"פתח סקר" בשורה ימשיך מהסקר הזה' }].filter(Boolean));
+    if (c === 'pre') {
+      if (!p.pre) { p.pre = true; r.u = Date.now(); await save(l); }
+      ui.toast(navigator.onLine === false ? 'אין קליטה: הסקר יורד ברקע כשהרשת תחזור' : 'מוריד ברקע את הסקר הקודם עם התמונות…', 3500);
+      prevAuto(null, onLinked);
+    } else if (c === 'open') openFromPrev(l, r);
+    else ui.toast('השורה קושרה לסקר מ-' + yr, 2500);
+  }
+  // (1.219, ori) במפה ובחלון "מוסדות באותה כתובת": סימון שהשורה כבר שויכה, כדי לא לשייך אותה שוב
+  const linkBadge = (r, h) => r.sid ? h('span', { class: 'wl-badge linked', title: 'לשורה משויך סקר' }, '📋 שויך סקר')
+    : r.prev && !r.prev.none ? h('span', { class: 'wl-badge linked', title: r.prev.name || null }, '🔗 קושר לסקר מ-' + (r.prev.year || 'שנה קודמת') + (prevHere(r.prev) ? ' · ⬇ במכשיר' : r.prev.pre ? ' · ⬇ יורד' : '')) : null;
   let hoodIx = null;
   async function openRow(l, r, choose, onLinked) {
     if (l.type !== 'construction') hoodIx = await hoodIndex(l).catch(() => null);
@@ -349,7 +369,8 @@
     const busy = async (btn, fn) => { for (const b of ov.querySelectorAll('button')) b.disabled = true; try { await fn(); } finally { if (document.body.contains(ov)) { close(); } } };
     // רק לקשר (בלי לפתוח עכשיו): "פתח" בטבלה ימשיך מהסקר הזה
     const linkBtn = x => r.sid ? null : ui.h('button', { class: 'btn', title: 'השורה תזכור את הסקר הזה, ו"פתח" ימשיך ממנו', onclick: async () => {
-      r.prev = Object.assign(prevOf(x), { manual: true }); r.u = Date.now(); await save(l); close(); ui.toast('השורה קושרה לסקר מ-' + (r.prev.year || 'שנה קודמת'), 2500); if (onLinked) onLinked();
+      r.prev = Object.assign(prevOf(x), { manual: true }); r.u = Date.now(); await save(l); close(); if (onLinked) onLinked();
+      afterLink(l, r, onLinked);
     } }, '🔗 קשר לשורה');
     const recent = e => e.date && (Date.now() - new Date(e.date).getTime()) < 120 * 864e5;
     const appCard = e => {
