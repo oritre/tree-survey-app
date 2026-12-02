@@ -1,5 +1,7 @@
 // מסך מפת מסלול הנסיעה (renderRoute)
 'use strict';
+  // (1.221) המקום והזום האחרונים של מפת המסלול, לכל רשימה, כדי לחזור אליהם מיד אחרי סקר
+  const ROUTE_VIEW = new Map();
   async function renderRoute(host) {
     const ui = U(), { h } = ui;
     const back = '#/lists/' + encodeURIComponent(host.id);
@@ -821,14 +823,29 @@
     drawList();
     try {
       await ui.leaflet();
-      map = L.map(mapEl, { zoomControl: true }).setView([32.3, 35.0], 8);
-      map.on('dragstart', () => { userMoved = true; });
       // (1.218.1, ori) המפה זוכרת את הזום והמקום האחרונים (לכל רשימה), גם אחרי יציאה מהמסך או סגירת האפליקציה.
       // יש מקום שמור: נפתחים בו ולא מתאימים את המפה לכל התחנות. זום בכפתורים, בצביטה או בגלגלת נשמר גם הוא
+      // (1.221, ori) גם אחרי כניסה לסקר וחזרה. הבאג: זום בצביטה או בכפתורים לא נחשב "הזזה", אז העדכון הבא של התחנות
+      // (איתור כתובות כל כמה שניות) החזיר את המפה לכל התחנות ושמר את זה. עכשיו כל נגיעה במפה עוצרת את ההתאמה האוטומטית,
+      // המקום נשמר מיד בכל תזוזה, נשמר גם בזיכרון, והמפה נפתחת ישר בו
       const viewKey = 'wlMapView:' + host.id;
-      try { const v = await DB.getKV(viewKey, null); if (v && isFinite(v.lat) && isFinite(v.lon) && isFinite(v.z)) { map.setView([v.lat, v.lon], v.z, { animate: false }); userMoved = true; } } catch (_) {}
-      let viewT = null;
-      map.on('moveend', () => { clearTimeout(viewT); viewT = setTimeout(() => { if (!map) return; const c = map.getCenter(); DB.setKV(viewKey, { lat: +c.lat.toFixed(6), lon: +c.lng.toFixed(6), z: map.getZoom(), at: Date.now() }).catch(() => {}); }, 600); });
+      const okV = v => v && isFinite(v.lat) && isFinite(v.lon) && isFinite(v.z);
+      let v0 = ROUTE_VIEW.get(host.id);
+      if (!okV(v0)) { try { v0 = await DB.getKV(viewKey, null); } catch (_) { v0 = null; } }
+      map = L.map(mapEl, { zoomControl: true });
+      if (okV(v0)) { map.setView([v0.lat, v0.lon], v0.z, { animate: false }); userMoved = true; } else map.setView([32.3, 35.0], 8);
+      map.on('dragstart', () => { userMoved = true; });
+      const keepView = () => {
+        if (!map || !mapEl.isConnected || !userMoved) return; // מפה של מסך שכבר נסגר, או התאמה אוטומטית לתחנות לפני שהזזת: לא דורסים
+        const c = map.getCenter(), v = { lat: +c.lat.toFixed(6), lon: +c.lng.toFixed(6), z: map.getZoom(), at: Date.now() };
+        if (!okV(v)) return;
+        ROUTE_VIEW.set(host.id, v); DB.setKV(viewKey, v).catch(() => {});
+      };
+      map.on('moveend', keepView);
+      // נגיעה / לחיצה במפה (צביטה, כפתורי הזום, גרירה, סיכה): מעכשיו המפה נשארת איפה שהשארת אותה
+      mapEl.addEventListener('pointerdown', () => { userMoved = true; }, { passive: true, capture: true });
+      // אם המסך קיבל את הגודל הסופי רק אחרי שהמפה נוצרה: מתקנים, והמרכז נשאר במקומו
+      requestAnimationFrame(() => { if (map && mapEl.isConnected) map.invalidateSize(); });
       map.on('zoomend', () => { const z = map.getZoom(), b = z >= 17 ? 2 : z >= 15 ? 1 : 0; if (b !== zoomBand) { zoomBand = b; pinDraws.forEach(f => f()); } });
       map.on('popupclose', () => { if (hlPin) { hlPin = null; pinDraws.forEach(f => f()); } });
       map.on('click', e => { if (!pickLoc) return; const f = pickLoc; pickLoc = null; mapEl.classList.remove('picking'); userMoved = true; f(e.latlng); }); mapEl.addEventListener('wheel', () => { userMoved = true; }, { passive: true });

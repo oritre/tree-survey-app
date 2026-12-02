@@ -114,22 +114,24 @@
         // (1.199) הפקה מהסקר עצמו: מכאן והלאה האורנים שלו נכנסים לריכוז כרגיל
         if (s.pinesHold) { delete s.pinesHold; s.updated = Date.now(); }
         await saveNow();
-        const f = await pinesFile(s);
-        if (!drive) { await deliver(f.blob, f.name); status.textContent = `✓ ריכוז האורנים הורד: ${f.name} (${f.list.length} מוסדות)`; return; }
+        // (1.221, ori) מהסקר עצמו: ריכוז האורנים של המוסד הזה בלבד. ריכוז של כמה מוסדות רק מהרשימה ("אורנים ומפות")
+        const name = safeName('ריכוז אורנים - ' + fileBase(s)) + '.xlsx';
+        const blob = await Reports.surveyPinesXlsx(s);
+        if (!drive) { await deliver(blob, name); status.textContent = `✓ ריכוז האורנים של המוסד הורד: ${name}`; return; }
         if (!(await OD.connected())) { toast('צריך לחבר את גוגל דרייב בהגדרות', 4000); return; }
         status.textContent = 'שומר את ריכוז האורנים בגוגל דרייב…';
-        const where = await saveSummaryToCloud(f.list, f.name, f.blob);
-        status.textContent = where ? `✓ ריכוז האורנים (${f.list.length} מוסדות) נשמר בגוגל דרייב בתיקייה "${where}".` : 'השמירה בגוגל דרייב נכשלה (ראה יומן סנכרון).';
+        const r = await Sync.uploadFile(s, name, blob);
+        status.textContent = `✓ ריכוז האורנים של המוסד נשמר בגוגל דרייב${r && r.path ? ' בתיקייה "' + r.path + '"' : ', בתיקיית הסקר'}.`;
       } catch (err) { console.error(err); status.textContent = 'נכשל: ' + err.message; }
       finally { btn.disabled = false; }
     };
     return h('div', { class: 'card stack' },
       h('h2', { style: 'margin:0;font-size:20px' }, '🌲 ריכוז אורנים'),
-      h('div', { class: 'muted small' }, `במוסד הזה ${n} אורנים ב-${rows.length} שורות. ריכוז האורנים הוא אקסל אחד לכל המוסדות ${s.listRef ? 'של הרשימה "' + (s.listRef.name || '') + '"' : 'של הפרויקט'}: גיליון "מוסדות" (סמלים, שם, כתובת, מספר אורנים, גובה וקוטר ממוצעים) וגיליון "כל האורנים" (מיקום, גובה, גזעים, נ"צ וקישור לגוגל מפות). מתעדכן לבד בגוגל דרייב בכל "סיום סקר", בקובץ אחד בתיקיית הפרויקט.`),
-      s.pinesHold ? h('div', { class: 'small', style: 'color:var(--danger)' }, '🔒 הסקר מרשימה שאינה רשימת האורנים, ולכן האורנים שלו עוד לא נכנסים לריכוז האורנים הכללי ולא עולים ב"סיום סקר". לחיצה על אחד הכפתורים כאן מפיקה את הריכוז, ומאז הסקר נכנס לריכוז כרגיל.') : null,
+      h('div', { class: 'muted small' }, `במוסד הזה ${n} אורנים ב-${rows.length} שורות. כאן יוצא אקסל ריכוז אורנים של המוסד הזה בלבד: פרטי המוסד וכל אורן (מיקום, גובה, גזעים, נ"צ וקישור לגוגל מפות). ריכוז של כמה מוסדות יחד מורידים מהרשימה, בכפתור "אורנים ומפות".`),
+      s.pinesHold ? h('div', { class: 'small', style: 'color:var(--danger)' }, '🔒 הסקר מרשימה שאינה רשימת האורנים, ולכן האורנים שלו עוד לא נכנסים לריכוז האורנים הכללי ולא עולים ב"סיום סקר". לחיצה על אחד הכפתורים כאן מפיקה את ריכוז האורנים שלו, ומאז הסקר נכנס לריכוז הכללי כרגיל.') : null,
       miss ? h('div', { class: 'small', style: 'color:var(--danger)' }, `ב-${miss} אורנים חסרים פרטים (ראה "בדיקה לפני הפקה").`) : null,
       h('div', { class: 'row' },
-        h('button', { class: 'btn primary big', onclick: run(false) }, 'הורד ריכוז אורנים של כל המוסדות'),
+        h('button', { class: 'btn primary big', onclick: run(false) }, 'הורד ריכוז אורנים של המוסד'),
         h('button', { class: 'btn big', onclick: run(true) }, '⬆ שמור בגוגל דרייב')));
   }
 
