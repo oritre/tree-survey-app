@@ -110,8 +110,10 @@
     // מוסדות מכל רשימה משנית שקרובים לתחנה (אותה כתובת או עד המרחק של אותה רשימה): [{ S, rs }]
     // (1.197) מוסדות באותה נקודה (עד SAME_M מטר) כבר מופיעים בחלון של הסיכה עצמה, אז לא נספרים כאן כ"קרובים"
     const SAME_M = 15;
-    const sameSpot = (a, b) => km(a, b) * 1000 <= SAME_M;
-    const nearIn = (S, id) => { const g = geo.get(id); return g ? rowsOf(S).filter(r => { const x = S.geo.get(r.id); return x && !sameSpot(g, x) && km(g, x) * 1000 <= mOf(S); }) : []; };
+    // (1.222, ori: חזרה למפה מסקר איטית) בדיקה מהירה לפני חישוב המרחק המדויק: נקודה רחוקה יותר מהמרחק בקו רוחב או אורך לא נבדקת בכלל
+    const farOff = (g, x, m) => Math.abs(g.lat - x.lat) * 111000 > m || Math.abs(g.lon - x.lon) * 92000 > m;
+    const sameSpot = (a, b) => !farOff(a, b, SAME_M) && km(a, b) * 1000 <= SAME_M;
+    const nearIn = (S, id) => { const g = geo.get(id), m = mOf(S); return g ? memoRows(S).filter(r => { const x = S.geo.get(r.id); return x && !farOff(g, x, m) && !sameSpot(g, x) && km(g, x) * 1000 <= m; }) : []; };
     // (1.164, ori) גם תחנות אחרות מאותה רשימה ראשית שקרובות (לא באותה נקודה בדיוק, אלה כבר מופיעות כ"באותה נקודה"): l.selfM מטר, 0 = כבוי
     if (l.selfM == null) l.selfM = 150;
     const SELF = { self: true, c: { color: '#222222' }, L: l, geo, pins: new Map() };
@@ -119,9 +121,16 @@
     const nearSelf = id => {
       const g = geo.get(id), m = +l.selfM || 0; if (!g || !m) return [];
       const k0 = pkOf(g);
-      return seq().filter(x => x !== id).map(x => l.rows.find(r => r.id === x)).filter(r => { if (!r || r.deleted) return false; const x = geo.get(r.id); return x && !sameSpot(g, x) && km(g, x) * 1000 <= m; });
+      return seq().filter(x => x !== id).map(x => rowById(x)).filter(r => { if (!r || r.deleted) return false; const x = geo.get(r.id); return x && !farOff(g, x, m) && !sameSpot(g, x) && km(g, x) * 1000 <= m; });
     };
-    const nearOf = id => { const out = PLAIN().map(S => ({ S, rs: nearIn(S, id) })).filter(x => x.rs.length), me = nearSelf(id); return me.length ? [{ S: SELF, rs: me }, ...out] : out; };
+    const nearOf0 = id => { const out = PLAIN().map(S => ({ S, rs: nearIn(S, id) })).filter(x => x.rs.length), me = nearSelf(id); return me.length ? [{ S: SELF, rs: me }, ...out] : out; };
+    // (1.222) ציור אחד של המפה והרשימה שואל על הקרובים של כל תחנה כמה פעמים (סיכה, טבעת, חלון, שורה ברשימה), ועם רשימות משניות
+    // של מאות מוסדות זה היה מאות אלפי חישובי מרחק בכל ציור. התשובה נשמרת עד סוף הציור הנוכחי בלבד (המיקומים לא משתנים באמצעו)
+    let memo = null;
+    const memoGet = (k, f) => { if (!memo) { memo = new Map(); setTimeout(() => { memo = null; }, 0); } if (!memo.has(k)) memo.set(k, f()); return memo.get(k); };
+    const memoRows = S => memoGet(S, () => rowsOf(S));
+    const rowById = id => memoGet('rows', () => new Map(l.rows.map(r => [r.id, r]))).get(id);
+    const nearOf = id => memoGet('n:' + id, () => nearOf0(id));
     const nearTxt = n => n === 1 ? '➕ מוסד קרוב אחד' : `➕ ${n} מוסדות קרובים`;
     const chipCss = S => `background:${colOf(S)};color:${textOn(colOf(S))};border-color:${colOf(S)}`;
     // כפתור לכל רשימה שיש בה מוסדות קרובים, בצבע שלה
@@ -689,6 +698,10 @@
       status.textContent = (job && !job.done ? `מאתר כתובות במפה… ${job.i} מתוך ${job.n} (ממשיך גם אם יוצאים מהמסך) · ` : '') + (day ? `${day}: ` : '') + `${vis().length} תחנות במסלול` + (drive ? ` · ${Math.round(drive.km)} ק"מ נסיעה בכבישים · כ-${hm(drive.min)} (בלי עצירות)` : airKm ? ` · כ-${Math.round(airKm)} ק"מ בקו אווירי` : '');
     }
     const redraw = () => { drawList(); drawMap(); drawSide(); showGeoCount(); };
+    // (1.222, ori: חזרה למפה מסקר איטית) עדכונים מהרקע (איתור כתובות, רשימות משניות, סוף האיתור) מגיעים כמה ביחד בפתיחת המסך,
+    // וכל ציור בונה מחדש את כל הסיכות והרשימה. כמה בקשות קרובות = ציור אחד
+    let soonT = 0;
+    const redrawSoon = () => { if (soonT) return; soonT = setTimeout(() => { soonT = 0; if (mapEl.isConnected) redraw(); }, 150); };
     // כל התחנות (בלי הגבלה) ממוספרות לפי הסדר: CSV לייבוא ב-Google My Maps (שכבה חדשה > ייבוא, מיקום לפי Latitude/Longitude, כותרת לפי "שם")
     function exportMyMaps() {
       const q = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
@@ -712,7 +725,7 @@
       if (!document.body.contains(status)) { job && job.subs.delete(onGeo); return; }
       if (r) geo.set(r.id, g);
       showGeoCount();
-      if (!r || Date.now() - lastDraw > 2500) { lastDraw = Date.now(); redraw(); }
+      if (!r || Date.now() - lastDraw > 2500) { lastDraw = Date.now(); redrawSoon(); }
       if (job.err && r) status.textContent = 'שגיאה באיתור: ' + job.err;
     }
     async function auto() {
@@ -870,13 +883,13 @@
     if (navigator.onLine === false) { status.textContent = 'אין קליטה: אי אפשר לאתר כתובות במפה'; for (const id of l.route) { const r = l.rows.find(x => x.id === id); if (r && r.geo) geo.set(id, r.geo); } redraw(); return; }
     for (const id of l.route) { const r = l.rows.find(x => x.id === id); if (r && r.geo) geo.set(id, r.geo); }
     redraw();
-    if (l.start.mode === 'addr' && l.start.addr && !(l.start.geo && l.start.geo.key === l.start.addr)) startPoint().then(g => { if (g) redraw(); });
+    if (l.start.mode === 'addr' && l.start.addr && !(l.start.geo && l.start.geo.key === l.start.addr)) startPoint().then(g => { if (g) redrawSoon(); });
     let lastS = 0;
     for (const S of SIDES) {
       const sj = geoJob(S.L, local, true);
-      const onS = (r, g) => { if (!document.body.contains(status)) { sj.subs.delete(onS); return; } if (r) S.geo.set(r.id, g || null); showGeoCount(); if (!r || Date.now() - lastS > 2500) { lastS = Date.now(); redraw(); } };
+      const onS = (r, g) => { if (!document.body.contains(status)) { sj.subs.delete(onS); return; } if (r) S.geo.set(r.id, g || null); showGeoCount(); if (!r || Date.now() - lastS > 2500) { lastS = Date.now(); redrawSoon(); } };
       sj.subs.add(onS);
     }
-    if (SIDES.length) redraw();
-    locateAll().then(() => { showStatus(); redraw(); if (job && job.err) status.textContent += ' · שגיאה באיתור: ' + job.err; if (extras) extras.prefetch([...geo.values()]); warmDrive(); warmRoads(); });
+    if (SIDES.length) redrawSoon();
+    locateAll().then(() => { showStatus(); redrawSoon(); if (job && job.err) status.textContent += ' · שגיאה באיתור: ' + job.err; if (extras) extras.prefetch([...geo.values()]); warmDrive(); warmRoads(); });
   }

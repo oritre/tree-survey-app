@@ -222,7 +222,8 @@
       const t = s.trees.filter(x => keyOf(x) === k)[j];
       if (!t) continue;
       for (const im of pt.images) {
-        const p = await processImage(im.blob);
+        // (1.222) תמונה שכבר הוקטנה בהורדה מראש (archiveKit): רק מזהה חדש
+        const p = im.ready ? Object.assign({ id: uid() }, im.ready) : await processImage(im.blob);
         await DB.putPhoto({ id: p.id, blob: p.blob, thumb: p.thumb, w: p.w, h: p.h });
         const sub = im.sub != null && Core.splitActive(t) ? im.sub : null;
         const np = { id: p.id, w: p.w, h: p.h, sub, inReport: false, note: '', taken: Date.now(), fromOld: oldDate || '' };

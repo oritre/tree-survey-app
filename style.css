@@ -834,3 +834,5 @@ body:has(> .modal) .wl-mapview { visibility: hidden; }
 /* (1.214) ✕ שנוסף לכל חלון: אם השורה הראשונה אינה כותרת (למשל שורה עם כפתורים), מפנים לו מקום */
 .modal > .card > .mb-x + :not(h2) { padding-left: 44px; min-height: 40px; }
 .modal > .card:has(> .mb-x) { position: relative; }
+.refresh-btn.spin svg { animation: refspin 1s linear infinite; }
+@keyframes refspin { to { transform: rotate(360deg); } }

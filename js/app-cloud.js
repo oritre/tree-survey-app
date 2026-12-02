@@ -154,21 +154,44 @@
     finally { btn.disabled = false; }
   }
   // keepDate: עריכה של הסקר המקורי בתאריך שלו (הקובץ בארכיון לא משתנה; הסקר נשמר כקובץ של האפליקציה בתאריך המקורי)
+  // (1.222, ori: "פתח סקר" על שורה שקושרה לסקר מהארכיון והורד מראש לקח יותר מדקה) העבודה הכבדה: קריאת האקסל (עם התמונות),
+  // התמונות מה-PDF והקטנת כל תמונה. בהורדה מראש מהרשימה היא נעשית כבר ברקע ונשמרת (KV wlPrevKit:<id>), ו"פתח" רק מעתיק
+  const KIT_V = 1;
+  const kitKey = id => 'wlPrevKit:' + id;
+  async function archiveKit(f, step, keep) {
+    const kept = await DB.getKV(kitKey(f.id), null).catch(() => null);
+    if (kept && kept.v === KIT_V) return kept;
+    step('מוריד…');
+    // קובץ שהורד מראש מהרשימה ("סקרים קודמים"): בלי הורדה נוספת, עובד גם בלי קליטה
+    const b = (await DB.getKV('wlPrev:' + f.id, null)) || await OD.download(f.id);
+    if (!b) throw new Error('הקובץ לא נמצא');
+    step('קורא את הקובץ…');
+    const r = await Importer.parse(await b.arrayBuffer(), f.name, { photos: true });
+    if (!r) throw new Error('הקובץ לא נראה כמו סקר בטיחות עצים');
+    // אקסל בלי תמונות (מקושרות מהתיקייה Pictures ונכנסות רק בהדפסה): לוקחים אותן מה-PDF באותו שם שליד האקסל
+    if (r.trees.length && !r.trees.some(t => t.images && t.images.length)) {
+      step('מחפש את התמונות ב-PDF…');
+      try { await photosFromPdf(f, r); } catch (e) { r.warnings.push('התמונות מה-PDF לא נקראו: ' + e.message); }
+    }
+    const all = r.trees.reduce((a, t) => a + (t.images || []).length, 0);
+    let i = 0;
+    for (const t of r.trees) for (const im of t.images || []) {
+      step(`מכין את התמונות… ${++i} מתוך ${all}`);
+      const p = await processImage(im.blob);
+      im.ready = { blob: p.blob, thumb: p.thumb, w: p.w, h: p.h }; delete im.blob;
+    }
+    const kit = { v: KIT_V, survey: r.survey, trees: r.trees, warnings: r.warnings, at: Date.now() };
+    if (keep) await DB.setKV(kitKey(f.id), kit);
+    return kit;
+  }
   async function fromArchive(f, path, btn, keepDate, apply) {
     btn.disabled = true; const label = btn.textContent;
+    // הכפתור לא תמיד על המסך (פתיחה מהמפה): ההתקדמות גם בחלון המתנה
+    const wait = h('div', { class: 'modal' }, h('div', { class: 'card stack', style: 'max-width:420px;width:90%;text-align:center' }, h('b', {}, 'פותח סקר חדש על בסיס ' + f.name.replace(/\.xls[xm]$/i, '')), h('div', { class: 'muted' }, '')));
+    const step = t => { btn.textContent = t; wait.querySelector('.muted').textContent = t; };
+    const waitT = setTimeout(() => document.body.append(wait), 400);
     try {
-      btn.textContent = 'מוריד…';
-      // קובץ שהורד מראש מהרשימה ("סקרים קודמים"): בלי הורדה נוספת, עובד גם בלי קליטה
-      const b = (await DB.getKV('wlPrev:' + f.id, null)) || await OD.download(f.id);
-      if (!b) throw new Error('הקובץ לא נמצא');
-      btn.textContent = 'קורא את הקובץ…';
-      const r = await Importer.parse(await b.arrayBuffer(), f.name, { photos: true });
-      if (!r) throw new Error('הקובץ לא נראה כמו סקר בטיחות עצים');
-      // אקסל בלי תמונות (מקושרות מהתיקייה Pictures ונכנסות רק בהדפסה): לוקחים אותן מה-PDF באותו שם שליד האקסל
-      if (r.trees.length && !r.trees.some(t => t.images && t.images.length)) {
-        btn.textContent = 'מחפש את התמונות ב-PDF…';
-        try { await photosFromPdf(f, r); } catch (e) { r.warnings.push('התמונות מה-PDF לא נקראו: ' + e.message); }
-      }
+      const r = await archiveKit(f, step, false);
       const yi = path.findIndex(n => /^\s*(19|20)\d\d\s*$/.test(n));
       const old = Object.assign({}, r.survey, { id: 'file', project: (yi >= 0 && path[yi + 1]) || path[path.length - 1] || '', date: r.survey.date || (f.lastModifiedDateTime || '').slice(0, 10) });
       old.trees = r.trees.map(t => Object.assign({ id: uid(), photos: [] }, t));
@@ -176,13 +199,14 @@
       if (keepDate) { delete s.prev; s.date = old.date || s.date; s.source = { file: f.name, fileId: f.id }; s.dateAskedDay = today(); } // בלי השאלה על עדכון התאריך
       else s.prev = { file: f.name, fileId: f.id, date: old.date };
       if (apply) apply(s);
-      btn.textContent = 'מוסיף את התמונות…';
+      step('מוסיף את התמונות…');
       const n = await addOldPhotos(s, r.trees, old.date);
       const w = r.warnings.filter(x => !/^עץ בלי מספר/.test(x));
       toast((keepDate ? `נפתח הסקר המקורי ${f.name} בתאריך ${fmtDate(s.date)}: ${s.trees.length} עצים, ${n} תמונות. הקובץ בארכיון לא משתנה.`
         : `נפתח סקר חדש להיום על בסיס ${f.name} (${fmtDate(old.date)}): ${s.trees.length} עצים, ${n} תמונות.`) + (w.length ? ' ' + w.join('; ') : ''), 6000);
       go('#/s/' + s.id + '/details');
     } catch (e) { toast('נכשל: ' + e.message, 5000); btn.textContent = label; btn.disabled = false; }
+    finally { clearTimeout(waitT); wait.remove(); }
   }
 
   // ה-PDF שליד האקסל בארכיון (אותו שם, סיומת pdf): הורדה מראש מהרשימה (wlPrev:<id>) או מגוגל דרייב
@@ -478,9 +502,10 @@
       if (old.imported && old.odFolderId && old.odSrcName && !s.trees.some(t => t.photos.length)) {
         btn.textContent = 'מוציא את התמונות מהאקסל…';
         try {
-          const f = await OD.findFile(old.odFolderId, old.odSrcName);
-          const b = f && await OD.download(f.id);
-          if (b) await addOldPhotos(s, (await Importer.parse(await b.arrayBuffer(), old.odSrcName, { photos: true })).trees, old.date);
+          // (1.222) הוכן כבר בהורדה מראש מהרשימה (prevApp): בלי הורדה וקריאה של האקסל
+          const kit = (await DB.getKV(kitKey('src:' + old.id), null).catch(() => null))
+            || await (async () => { const f = await OD.findFile(old.odFolderId, old.odSrcName); return f ? archiveKit(f, t => { btn.textContent = t; }, false) : null; })();
+          if (kit) await addOldPhotos(s, kit.trees, old.date);
         } catch (err) { toast('התמונות מהאקסל הישן לא נקראו: ' + err.message, 5000); }
       }
       if (apply) apply(s);

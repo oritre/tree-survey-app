@@ -331,7 +331,9 @@
 
   // (1.208, ori) כפתור רענון ליד הכיבוי: "משיכה לרענון" כבויה, אז מרעננים מכאן. שומר קודם ואז טוען מחדש
   function refreshBtn() {
-    const b = h('button', { class: 'icon-btn power-btn refresh-btn', title: 'רענון', 'aria-label': 'רענון האפליקציה', onclick: async () => {
+    // (1.222) יש גרסה חדשה: הרענון גם מעדכן אליה (refreshApp ב-app.js)
+    const b = h('button', { class: 'icon-btn power-btn refresh-btn', title: 'רענון (ועדכון, אם יש גרסה חדשה)', 'aria-label': 'רענון האפליקציה', onclick: async () => {
+      if (typeof refreshApp === 'function') return refreshApp(b);
       try { await saveNow(); } catch (e) {}
       location.reload();
     } });

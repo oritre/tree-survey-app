@@ -1,6 +1,6 @@
 // אפליקציית סקר בטיחות עצים לטאבלט: גרסה, window.App והפעלה. נטען אחרון (אחרי app-*.js). מפת הקוד: CLAUDE.md
 'use strict';
-  const APP_VERSION = '1.221.0';
+  const APP_VERSION = '1.222.0';
 
   Sync.onChange(() => { const el = $('#syncPill'); if (el) { $('.txt', el).textContent = syncText(); el.className = 'sync-pill icon-btn ' + syncClass(); } });
 
@@ -137,6 +137,7 @@
   if (navigator.serviceWorker && location.protocol !== 'file:') navigator.serviceWorker.addEventListener('controllerchange', () => {
     if (!hadSw || swReady) return; // התקנה ראשונה: הקבצים כבר מהרשת, אין מה לטעון
     swReady = true;
+    if (wantSw) return applySw(); // (1.222) לחצו על כפתור הרענון וחיכו לגרסה החדשה
     if (document.visibilityState === 'hidden') return trySw(true);
     toast('גרסה חדשה של האפליקציה מוכנה', 10000, 'טען עכשיו', applySw);
   });
@@ -161,6 +162,29 @@
   }
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkUpdate(); });
   setTimeout(checkUpdate, 20000);
+  // (1.222, ori) כפתור הרענון: אם יש גרסה חדשה באתר, מורידים אותה ונטענים ישר בה (אחרת רענון רגיל היה פותח שוב
+  // את הגרסה השמורה בטלפון, והחדשה הייתה נכנסת רק אחר כך). בלי קליטה / אין גרסה חדשה / ההורדה נתקעה: רענון רגיל
+  let wantSw = false;
+  async function refreshApp(btn) {
+    try { await saveNow(); } catch (_) {}
+    if (swReady) return applySw(); // הגרסה החדשה כבר ירדה ומחכה לרגע שקט
+    let ver = null;
+    if (navigator.onLine !== false && swReg && location.protocol !== 'file:') {
+      try {
+        const c = new AbortController(), t = setTimeout(() => c.abort(), 6000);
+        const txt = await (await fetch('sw.js', { cache: 'no-store', signal: c.signal })).text(); clearTimeout(t);
+        const m = /tree-survey-v(\d+\.\d+\.\d+)/.exec(txt);
+        if (m && newer(m[1], APP_VERSION)) ver = m[1];
+      } catch (_) {}
+    }
+    if (!ver) { location.reload(); return; }
+    wantSw = true;
+    if (btn) btn.classList.add('spin');
+    toast(`מוריד את הגרסה החדשה (${ver})…`, 90000);
+    swReg.update().catch(() => {});
+    // ההורדה נכשלה או לוקחת יותר מדי (קליטה חלשה): רענון רגיל, והגרסה החדשה תיכנס לבד כשתסיים לרדת
+    setTimeout(() => { if (wantSw && !swReady) location.reload(); }, 90000);
+  }
   // 40 ההערות הנפוצות בסקרי בטיחות 2026 (פעם אחת בכל מכשיר): נוספות לרשימה שבהגדרות, בלי למחוק מה שכבר שם.
   // מכשיר שכבר סונכרן מסמן את הרשימה כחדשה כדי שתעלה לענן; מכשיר שעוד לא סונכרן מתאחד עם הענן בסנכרון הראשון
   const TOP_SAFETY_NOTES = ['הפחתת משקלים', 'כריתה', 'עקירה', 'לא נדרש רישיון', 'מנוון', 'שיח רעיל', 'דילול פריצות', 'חידוש גיזום',
