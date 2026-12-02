@@ -29,6 +29,15 @@
     }
     ix[f.id] = Object.assign(ix[f.id] || {}, { pdf: pf ? 1 : 'none' }); await DB.setKV('wlPrevIdx', ix);
   }
+  // (1.222, ori: "פתח סקר" לקח יותר מדקה) אחרי ההורדה גם קוראים את האקסל ומקטינים את התמונות (archiveKit ב-app-cloud.js),
+  // כדי שהפתיחה בשטח תהיה מיידית. ix[id].kit = הוכן. קבצים שהורדו בגרסה קודמת מוכנים ברקע בהפעלה הבאה
+  async function prevKit(f) {
+    const ix = await prevIndex();
+    if (ix[f.id] && ix[f.id].kit) return;
+    try { await archiveKit(f, () => {}, true); ix[f.id] = Object.assign(ix[f.id] || {}, { kit: 1 }); }
+    catch (e) { ix[f.id] = Object.assign(ix[f.id] || {}, { kit: 'bad' }); } // קובץ שלא נקרא: "פתח" ינסה רגיל ויראה את השגיאה
+    await DB.setKV('wlPrevIdx', ix);
+  }
   // (1.219, ori) סקר קודם מהאפליקציה שלא נמצא במכשיר: נתוני הסקר (KV wlPrevApp:<id>) והתמונות המלאות (במאגר התמונות,
   // לפי המזהה שלהן בסקר הקודם) יורדים מראש, כדי ש"פתח סקר" ייפתח עם התמונות גם בלי קליטה. ix['app:'+id] = הורד
   const appKey = e => 'app:' + e.id;
@@ -53,6 +62,11 @@
       const b = await OD.download(p.odId);
       if (b) { const n = Object.assign({}, d || {}, { id: p.id, blob: b, w: p.w, h: p.h }); delete n.cloud; await DB.putPhoto(n); }
     }
+    // (1.222) סקר שיובא מאקסל ישן: התמונות רק בתוך האקסל המקורי בדרייב. גם הוא נקרא ומוכן עכשיו, ולא בלחיצה על "פתח סקר"
+    if (old.imported && old.odFolderId && old.odSrcName && !(old.trees || []).some(t => (t.photos || []).length) && !(await DB.getKV('wlPrevKit:src:' + old.id, null))) {
+      const f = await OD.findFile(old.odFolderId, old.odSrcName).catch(() => null);
+      if (f) { const kit = await archiveKit(f, () => {}, false).catch(() => null); if (kit) await DB.setKV('wlPrevKit:src:' + old.id, kit); }
+    }
     ix[appKey(e)] = { t: Date.now(), pdf: 1 }; await DB.setKV('wlPrevIdx', ix);
   }
   // הסקר הקודם של השורה כבר במכשיר (הורד מראש)
@@ -63,7 +77,7 @@
   const preTodo = async () => {
     const ix = await prevIndex(), seen = new Set(), out = [];
     for (const l of await live()) for (const r of l.rows || [])
-      if (!r.deleted && !r.sid && r.prev && r.prev.pre && r.prev.kind === 'file' && r.prev.f && !(ix[r.prev.f.id] && ix[r.prev.f.id].pdf) && !seen.has(r.prev.f.id)) { seen.add(r.prev.f.id); out.push(r.prev.f); }
+      if (!r.deleted && !r.sid && r.prev && r.prev.pre && r.prev.kind === 'file' && r.prev.f && !(ix[r.prev.f.id] && ix[r.prev.f.id].pdf && ix[r.prev.f.id].kit) && !seen.has(r.prev.f.id)) { seen.add(r.prev.f.id); out.push(r.prev.f); }
       else if (!r.deleted && !r.sid && r.prev && r.prev.pre && r.prev.kind === 'app' && r.prev.e && !r.prev.e.local && !ix[appKey(r.prev.e)] && !seen.has(appKey(r.prev.e))) { seen.add(appKey(r.prev.e)); out.push({ app: r.prev.e }); }
     return out;
   };
@@ -93,7 +107,7 @@
       for (const f of fs) {
         if (pre.off || navigator.onLine === false) break;
         prePill();
-        try { if (f.app) await prevApp(f.app); else { await prevBlob(f); await prevPdf(f); } ok++; } catch (e) { pre.bad++; /* ננסה שוב בפתיחה הבאה */ }
+        try { if (f.app) await prevApp(f.app); else { await prevBlob(f); await prevPdf(f); await prevKit(f); } ok++; } catch (e) { pre.bad++; /* ננסה שוב בפתיחה הבאה */ }
         pre.i++;
       }
       if (ok) { if (!pre.off) U().toast(`${ok} סקרים קודמים הורדו מראש` + (pre.bad ? `, ${pre.bad} נכשלו` : ''), 4000); if (pre.done) try { pre.done(); } catch (e) { /* המסך כבר נסגר */ } }
@@ -285,7 +299,7 @@
       for (const r of fs) if (!r.prev.pre) { r.prev.pre = true; r.u = Date.now(); }
       await save(l);
       for (const r of fs) await mirrorPrev(l, r).catch(() => 0);
-      for (const r of fs) { status.textContent = `מוריד… ${++i} מתוך ${fs.length}`; try { await prevBlob(r.prev.f); await prevPdf(r.prev.f); } catch (e) { bad++; } draw(); }
+      for (const r of fs) { status.textContent = `מוריד… ${++i} מתוך ${fs.length}`; try { await prevBlob(r.prev.f); await prevPdf(r.prev.f); await prevKit(r.prev.f); } catch (e) { bad++; } draw(); }
       status.textContent = `הורדו ${fs.length - bad} קבצים למכשיר הזה. בטאבלט ובטלפון הם יורדו לבד בפעם הבאה שהרשימה תיפתח שם עם קליטה.` + (bad ? ` ${bad} נכשלו.` : '');
     }
     async function zip() {

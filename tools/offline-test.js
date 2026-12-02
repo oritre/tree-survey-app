@@ -89,6 +89,16 @@ const server = http.createServer((req, res) => {
     ok(await page.evaluate(() => !window.__old).catch(() => false) && js.includes(`APP_VERSION = '${NEW}'`), 'הגרסה החדשה נטענה לבד');
     const old = await page.evaluate(v => caches.has('tree-survey-v' + v), VER);
     ok(!old, 'המטמון של הגרסה הקודמת נמחק');
+    // (1.222) כפתור הרענון כשיש גרסה חדשה באתר: מוריד אותה ונטען ישר בה
+    const NEW2 = '99.1.0';
+    srv.newVer = NEW2;
+    await page.evaluate(() => { window.__old = 1; });
+    await page.waitForSelector('.refresh-btn', { timeout: 10000 }).catch(() => {});
+    await page.click('.refresh-btn').catch(() => {});
+    await page.waitForFunction(() => !window.__old, null, { timeout: 40000 }).catch(() => {});
+    await opened(10000);
+    const js2 = await page.evaluate(() => fetch('js/app.js').then(r => r.text())).catch(() => '');
+    ok(js2.includes(`APP_VERSION = '${NEW2}'`), 'כפתור הרענון מעדכן לגרסה החדשה');
     ok(!errs.length, 'אין שגיאות' + (errs.length ? ': ' + errs.slice(0, 3).join(' | ') : ''));
   } finally {
     await browser.close();
