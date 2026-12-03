@@ -332,7 +332,7 @@
       h('div', { class: 'grid4' }, Construction.MEASURES.map(measure)),
       h('div', { class: 'grid2 scores' }, Construction.SCORES.map(score)),
       field('היתכנות העתקה', trSeg),
-      field('ייעוד (סטטוס מוצע)', h('div', { class: 'stack', style: 'gap:4px' }, cadOk() ? h('div', { class: 'row cad-row' }, stSeg, cadBtn(t)) : stSeg, stNote)),
+      field('ייעוד (סטטוס מוצע)', h('div', { class: 'stack', style: 'gap:4px' }, h('div', { class: 'row cad-row' }, stSeg, planBtn(t)), stNote)),
       autoBox);
   }
 
