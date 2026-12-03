@@ -163,7 +163,8 @@
     if (kept && kept.v === KIT_V) return kept;
     step('מוריד…');
     // קובץ שהורד מראש מהרשימה ("סקרים קודמים"): בלי הורדה נוספת, עובד גם בלי קליטה
-    const b = (await DB.getKV('wlPrev:' + f.id, null)) || await OD.download(f.id);
+    // (1.233) או האקסל בלי התמונות (wlPrevLite): אז כל התמונות נלקחות מה-PDF (התנאי למטה: לעצים אין תמונות)
+    const b = (await DB.getKV('wlPrev:' + f.id, null)) || (await DB.getKV('wlPrevLite:' + f.id, null)) || await OD.download(f.id);
     if (!b) throw new Error('הקובץ לא נמצא');
     step('קורא את הקובץ…');
     const r = await Importer.parse(await b.arrayBuffer(), f.name, { photos: true });

@@ -11,8 +11,70 @@
     b = await OD.download(f.id);
     if (!b) throw new Error('הקובץ לא נמצא בדרייב');
     await DB.setKV(PKEY(f.id), b);
-    const ix = await prevIndex(); ix[f.id] = { size: b.size, t: Date.now() }; await DB.setKV('wlPrevIdx', ix);
+    const ix = await prevIndex(); ix[f.id] = Object.assign(ix[f.id] || {}, { size: b.size, t: Date.now() }); await DB.setKV('wlPrevIdx', ix);
     return b;
+  }
+  // ---------- אקסל בלי התמונות (1.233, ori: "התמונות רק מה-PDF, הרבה יותר מהיר") ----------
+  // קובץ אקסל הוא ZIP. קוראים מהדרייב רק את סוף הקובץ (רשימת הקבצים שבתוכו), ואז רק את החלקים שאינם תמונות (xl/media),
+  // ובונים מהם קובץ אקסל קטן ותקין: כל הנתונים של העצים בדיוק כמו באקסל, בלי התמונות (הן נלקחות מה-PDF).
+  // בקובץ עם תמונות בפנים זה בערך פי 4-10 פחות להוריד. כל תקלה = הורדה רגילה של כל הקובץ (prevBlob)
+  const LKEY = id => 'wlPrevLite:' + id;
+  async function zipLite(id) {
+    const size = await OD.size(id);
+    if (!size) throw new Error('גודל הקובץ לא ידוע');
+    const u16 = (b, o) => b[o] | (b[o + 1] << 8), u32 = (b, o) => (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)) >>> 0;
+    const tailLen = Math.min(size, 66000);
+    const t = await OD.range(id, size - tailLen, size - 1);
+    if (!t) throw new Error('הקובץ לא נמצא בדרייב');
+    if (t.full) return { whole: t.buf };
+    const tail = t.buf;
+    let e = -1;
+    for (let i = tail.length - 22; i >= 0; i--) if (u32(tail, i) === 0x06054b50) { e = i; break; }
+    if (e < 0) throw new Error('לא קובץ ZIP');
+    const count = u16(tail, e + 10), cdSize = u32(tail, e + 12), cdOff = u32(tail, e + 16);
+    if (count === 0xffff || cdOff === 0xffffffff) throw new Error('ZIP64');
+    // רשימת הקבצים (central directory): בתוך הסוף שכבר ירד, או בבקשה נוספת
+    let cd;
+    if (cdOff >= size - tailLen) cd = tail.subarray(cdOff - (size - tailLen), cdOff - (size - tailLen) + cdSize);
+    else { const r = await OD.range(id, cdOff, cdOff + cdSize - 1); if (!r || r.full) throw new Error('לא נקרא'); cd = r.buf; }
+    const ents = [];
+    for (let p = 0, i = 0; i < count; i++) {
+      if (u32(cd, p) !== 0x02014b50) throw new Error('רשימת קבצים פגומה');
+      const nl = u16(cd, p + 28), xl = u16(cd, p + 30), cl = u16(cd, p + 32), len = 46 + nl + xl + cl;
+      const name = new TextDecoder().decode(cd.subarray(p + 46, p + 46 + nl));
+      ents.push({ name, off: u32(cd, p + 42), rec: cd.subarray(p, p + len) });
+      p += len;
+    }
+    ents.sort((a, b) => a.off - b.off);
+    ents.forEach((x, i) => { x.end = i + 1 < ents.length ? ents[i + 1].off : cdOff; });
+    const keep = ents.filter(x => !/^xl\/media\//i.test(x.name) && !/^xl\/printerSettings\//i.test(x.name));
+    // חלקים צמודים מורידים בבקשה אחת
+    const spans = [];
+    for (const x of keep) { const s = spans[spans.length - 1]; if (s && s.end === x.off) { s.end = x.end; s.xs.push(x); } else spans.push({ off: x.off, end: x.end, xs: [x] }); }
+    if (spans.length > 40) throw new Error('יותר מדי חלקים');
+    const chunks = [], cds = [];
+    let pos = 0;
+    for (const s of spans) {
+      const r = await OD.range(id, s.off, s.end - 1);
+      if (!r || r.full || r.buf.length !== s.end - s.off) throw new Error('לא נקרא');
+      for (const x of s.xs) {
+        chunks.push(r.buf.subarray(x.off - s.off, x.end - s.off));
+        const rec = x.rec.slice(); new DataView(rec.buffer).setUint32(42, pos, true); cds.push(rec);
+        pos += x.end - x.off;
+      }
+    }
+    const cdLen = cds.reduce((a, c) => a + c.length, 0), eocd = new Uint8Array(22), dv = new DataView(eocd.buffer);
+    dv.setUint32(0, 0x06054b50, true); dv.setUint16(8, cds.length, true); dv.setUint16(10, cds.length, true); dv.setUint32(12, cdLen, true); dv.setUint32(16, pos, true);
+    return { lite: new Blob([...chunks, ...cds, eocd], { type: 'application/vnd.ms-excel.sheet.macroEnabled.12' }), size };
+  }
+  // נשמר ב-KV wlPrevLite:<id>. archiveKit משתמש בו כשאין אקסל מלא, ומשלים את כל התמונות מה-PDF
+  async function prevLite(f) {
+    if (await DB.getKV(PKEY(f.id), null) || await DB.getKV(LKEY(f.id), null)) return;
+    let z = null;
+    try { z = await zipLite(f.id); } catch (e) { z = null; }
+    if (!z || z.whole) { await prevBlob(f); return; } // לא הצליח (או שהשרת שלח הכול): הקובץ המלא
+    await DB.setKV(LKEY(f.id), z.lite);
+    const ix = await prevIndex(); ix[f.id] = Object.assign(ix[f.id] || {}, { size: z.lite.size, full: z.size, lite: 1, t: Date.now() }); await DB.setKV('wlPrevIdx', ix);
   }
   // (1.206) ה-PDF שליד האקסל (אותו שם): יורד מראש יחד איתו (KV wlPrevPdf:<id של האקסל>), כדי שסקר ישן שהתמונות שלו
   // רק ב-PDF ייפתח עם התמונות גם בלי קליטה, ושכפתור "PDF" יעבוד בלי קליטה. ix[id].pdf: 1 = הורד, 'none' = אין PDF כזה
@@ -33,6 +95,13 @@
   // כדי שהפתיחה בשטח תהיה מיידית. ix[id].kit = הוכן. קבצים שהורדו בגרסה קודמת מוכנים ברקע בהפעלה הבאה
   // (1.231, ori: "האקסל וגם ה-PDF רק בגלל התמונות, עדיף שההורדה תהיה מהירה") ה-PDF יורד רק כשבאקסל אין תמונות:
   // archiveKit קורא את האקסל, ורק אם אין בו תמונות מביא את ה-PDF באותו שם (ושומר אותו, keep). ix[id].pdf: 1 = נשמר, 'skip' = לא נחוץ
+  // (1.233) עבר ל"תמונות מהאקסל": מה שהוכן מהאקסל הקטן + ה-PDF נזרק, ומכינים מחדש מהאקסל המלא
+  async function prevFull(f) {
+    const ix = await prevIndex(), x = ix[f.id];
+    if (!x || !x.lite) return;
+    await DB.delKV(LKEY(f.id)).catch(() => {}); await DB.delKV('wlPrevKit:' + f.id).catch(() => {});
+    delete x.lite; delete x.kit; delete x.pdf; await DB.setKV('wlPrevIdx', ix);
+  }
   async function prevKit(f, step) {
     const ix = await prevIndex();
     if (ix[f.id] && ix[f.id].kit) { if (!ix[f.id].pdf) { ix[f.id].pdf = 'skip'; await DB.setKV('wlPrevIdx', ix); } return; }
@@ -83,10 +152,13 @@
   // הורדה מראש שסומנה במכשיר אחר (r.prev.pre): מורידים ברקע את מה שחסר במכשיר הזה, לכל הרשימות, מיד כשהאפליקציה נפתחת (1.130)
   // קובץ אחרי קובץ, כדי לא להכביד. אפשר להשהות (נשמר במכשיר: KV wlPreOff) ולהמשיך
   const pre = { run: false, off: false, hide: false, i: 0, n: 0, bad: 0, el: null, done: null, loaded: false, name: '', step: '', watch: null };
+  // (1.233) f.xl = סומן "תמונות מהאקסל" (r.prev.xlPhotos) באחת השורות: מורידים את האקסל המלא, והתמונות ממנו
+  const xlWanted = async () => { const w = new Set(); for (const l of await live()) for (const r of l.rows || []) if (!r.deleted && r.prev && r.prev.kind === 'file' && r.prev.f && r.prev.xlPhotos) w.add(r.prev.f.id); return w; };
   const preTodo = async () => {
-    const ix = await prevIndex(), seen = new Set(), out = [];
+    const ix = await prevIndex(), seen = new Set(), out = [], xl = await xlWanted();
+    const ready = id => ix[id] && ix[id].pdf && ix[id].kit && (!xl.has(id) || !ix[id].lite);
     for (const l of await live()) if (!l.finished) for (const r of l.rows || [])
-      if (!r.deleted && !r.sid && r.prev && r.prev.pre && r.prev.kind === 'file' && r.prev.f && !(ix[r.prev.f.id] && ix[r.prev.f.id].pdf && ix[r.prev.f.id].kit) && !seen.has(r.prev.f.id)) { seen.add(r.prev.f.id); out.push(r.prev.f); }
+      if (!r.deleted && !r.sid && r.prev && r.prev.pre && r.prev.kind === 'file' && r.prev.f && !ready(r.prev.f.id) && !seen.has(r.prev.f.id)) { seen.add(r.prev.f.id); out.push(Object.assign({}, r.prev.f, { xl: xl.has(r.prev.f.id) })); }
       else if (!r.deleted && !r.sid && r.prev && r.prev.pre && r.prev.kind === 'app' && r.prev.e && !r.prev.e.local && !ix[appKey(r.prev.e)] && !seen.has(appKey(r.prev.e))) { seen.add(appKey(r.prev.e)); out.push({ app: r.prev.e }); }
     return out;
   };
@@ -127,7 +199,8 @@
           const step = t => { pre.step = t; prePill(); };
           try {
             if (f.app) await prevApp(f.app, step);
-            else { step('מוריד את האקסל…'); await prevBlob(f); await prevKit(f, step); }
+            else if (f.xl) { await prevFull(f); step('מוריד את האקסל המלא…'); await prevBlob(f); await prevKit(f, step); }
+            else { step('מוריד את נתוני האקסל (בלי התמונות)…'); await prevLite(f); await prevKit(f, step); }
             ok++;
           } catch (e) { pre.bad++; /* ננסה שוב בפתיחה הבאה */ }
           pre.i++; pre.step = ''; prePill();
@@ -190,7 +263,7 @@
           }
         }
         await del('wlPrevApp:' + sid); await del('wlPrevKit:src:' + sid);
-      } else { await del(PKEY(id)); await del('wlPrevPdf:' + id); await del('wlPrevKit:' + id); }
+      } else { await del(PKEY(id)); await del(LKEY(id)); await del('wlPrevPdf:' + id); await del('wlPrevKit:' + id); }
       delete ix[id]; n++;
     }
     if (n) await DB.setKV('wlPrevIdx', ix);
@@ -211,7 +284,7 @@
     for (const id of Object.keys(ix)) {
       n++; if (need && !need.has(id)) extra++;
       if (id.startsWith('app:')) { bytes += sizeOf(await DB.getKV('wlPrevApp:' + id.slice(4), null).catch(() => null)); continue; }
-      for (const k of [PKEY(id), 'wlPrevPdf:' + id, 'wlPrevKit:' + id]) bytes += sizeOf(await DB.getKV(k, null).catch(() => null));
+      for (const k of [PKEY(id), LKEY(id), 'wlPrevPdf:' + id, 'wlPrevKit:' + id]) bytes += sizeOf(await DB.getKV(k, null).catch(() => null));
     }
     return { n, extra, mb: Math.round(bytes / 1048576) };
   }
@@ -488,6 +561,15 @@
                     y === x ? h('span', { class: 'wl-badge done' }, 'נבחר') : h('button', { class: 'btn', onclick: () => { prop.set(r.id, Object.assign(y, { alts: x.alts, byCode: x.byCode, sure: true, why: 'בחרת את הקובץ הזה' })); ok.add(r.id); draw(); } }, 'בחר את זה')))) : null)
               : h('div', { class: 'muted small' }, 'אין סקר קודם משויך', (r.prevNo || []).length ? h('span', {}, ` · סימנת ${r.prevNo.length} קבצים כלא מתאימים `, h('button', { class: 'link-btn small', onclick: () => { delete r.prevNo; r.u = Date.now(); save(l); draw(); } }, 'נקה')) : null)),
           p && p.kind === 'file' ? h('button', { class: 'btn', onclick: () => openPrevFile(p, 'xlsx').then(draw) }, 'אקסל') : null,
+          // (1.233) ברירת המחדל: נתונים מהאקסל בלי התמונות, תמונות מה-PDF. בסקר שיש בו בעיה (תמונה חסרה / לא על העץ הנכון): כל האקסל
+          p && p.kind === 'file' ? h('button', { class: 'btn' + (p.xlPhotos ? ' yes' : ''), 'aria-pressed': String(!!p.xlPhotos),
+            title: p.xlPhotos ? 'התמונות נלקחות מהאקסל המלא. לחיצה מחזירה לתמונות מה-PDF (הורדה קטנה יותר)' : 'התמונות נלקחות מה-PDF. לחיצה מורידה את האקסל המלא והתמונות ממנו (לסקר שיש בו בעיה בתמונות)',
+            onclick: async () => {
+              if (p.xlPhotos) delete p.xlPhotos; else { p.xlPhotos = true; p.pre = true; }
+              r.u = Date.now(); await save(l);
+              status.textContent = p.xlPhotos ? `"${r.prev.name || 'הסקר'}": מוריד את האקסל המלא עם התמונות ממנו…` : `"${r.prev.name || 'הסקר'}": התמונות מה-PDF (מה שכבר ירד נשאר)`;
+              draw(); if (p.xlPhotos) prevAuto(null, () => { if (document.body.contains(ov)) draw(); });
+            } }, p.xlPhotos ? '📷 תמונות מהאקסל ✓' : '📷 תמונות מהאקסל') : null,
           p && p.kind === 'file' ? h('button', { class: 'btn', onclick: () => openPrevFile(p, 'pdf') }, 'PDF') : null,
           // הצעה: שלושה מצבים. מתאים (ייכנס לאישור) / לא מתאים (נשמר לשורה, לא יוצע לה שוב) / בלי החלטה = לבדיקה
           x && !p ? h('div', { class: 'wl-verdict' },

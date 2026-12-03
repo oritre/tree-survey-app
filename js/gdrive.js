@@ -278,6 +278,16 @@
       const res = await OD.api('GET', `/files/${itemId}?alt=media&supportsAllDrives=true`, null, null, true);
       return res ? res.blob() : null;
     },
+    // (1.233) חלק מקובץ (בתים start..end כולל): להורדה חלקית של אקסל בלי התמונות. full=true: השרת החזיר את כל הקובץ
+    async range(itemId, start, end) {
+      const res = await OD.api('GET', `/files/${itemId}?alt=media&supportsAllDrives=true`, null, { Range: `bytes=${start}-${end}` }, true);
+      if (!res) return null;
+      return { buf: new Uint8Array(await res.arrayBuffer()), full: res.status === 200 };
+    },
+    async size(itemId) {
+      const j = await OD.api('GET', `/files/${itemId}?fields=size&supportsAllDrives=true`);
+      return j && j.size != null ? +j.size : null;
+    },
 
     async readJson(parentId, name) {
       // קובץ מוכר: הורדה ישירה בלי לחפש אותו קודם
