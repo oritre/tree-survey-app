@@ -96,7 +96,7 @@ Vendor (don't edit): `vendor/` jszip, pdf-lib, fontkit, leaflet, proj4; lazy-loa
 | app-base.js | helpers (`h`, `$`, `toast`, `busy`, `icon`, `uid`), state (`cur`, `tab`, `curTreeId`, settings, suggestions, `saveNow`), navigation `route()`/`go()`, clear-X on inputs |
 | app-home.js | `renderHome` (survey cards, filters, offHome), `renderHealth` (backup check), power button, map accuracy for coordinates |
 | app-plan.js | load/switch DWG plans of a construction survey (screen itself: planview.js) |
-| app-cloud.js | `renderCloud` (cloud/archive search), construction Excel copies (Drive/Desktop), Drive archive index, `browseDrive` (Drive folder browser: back/forward, up to parent, clickable path; used by `pickDriveFolder` and the link-previous-survey dialog `openRow` in wl-assign.js), `renderImport` (old Excels) |
+| app-cloud.js | `renderCloud` (cloud/archive search), construction Excel copies (Drive/Desktop), Drive archive index, `browseDrive` (Drive folder browser: back/forward, up to parent, clickable path; used by `pickDriveFolder`, the cloud search screen and the link-previous-survey dialog `openRow` in wl-assign.js; `archCard` = archive file card), `renderImport` (old Excels) |
 | app-summary.js | `renderSummary` (pines across surveys, share map), planned surveys from Drive json |
 | app-survey.js | `renderSurvey` (frame, tabs), `renderDetails`, `newSurvey` |
 | app-trees.js | `renderTrees`, `renderTreeList`, species/genus/plural helpers, add/delete/duplicate/insert-after, multi-select |

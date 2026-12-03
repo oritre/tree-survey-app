@@ -25,12 +25,18 @@
     };
     q.addEventListener('input', drawOff);
     const archBtn = h('button', { class: 'btn primary', onclick: () => searchArchive(q.value, arch, archBtn) }, '🔎 חפש גם בארכיון בגוגל דרייב (קובצי אקסל)');
+    // (1.240, ori) עיון בתיקיות של הארכיון: כשהקובץ רשום אחרת והחיפוש לא מוצא אותו
+    const browseBtn = h('button', { class: 'btn', onclick: async () => {
+      if (!navigator.onLine || !(await OD.connected())) { toast('העיון בתיקיות צריך קליטה וחיבור לגוגל דרייב', 3000); return; }
+      arch.replaceChildren(h('div', { class: 'muted small' }, 'עיון בתיקיות: 📁 נכנס לתיקייה, ⬆ עולה לתיקייה שמעל, → אחורה ← קדימה, ולחיצה על חלק בנתיב קופצת אליו. לחיצה על קובץ אקסל מראה מה אפשר לעשות איתו.'),
+        browseDrive({ start: await DB.getKV('gdArchive', null), files: /\.xls[xm]?$/i, onFile: (f, path) => archCard(f, path.slice(-5)) }));
+    } }, '📂 עיון בתיקיות');
     const archive = await DB.getKV('gdArchive', null);
     const archWhere = h('div', { class: 'muted small' }, 'הארכיון: ' + (archive ? 'התיקייה "' + archive.name + '" ותתי התיקיות שלה' : 'כל הדרייב') + ' · ',
       h('a', { href: '#/settings' }, 'שינוי בהגדרות'));
     q.addEventListener('keydown', e => { if (e.key === 'Enter') searchArchive(q.value, arch, archBtn); });
     app.replaceChildren(bar('חיפוש סקרים בענן', '#/'), h('main', { class: 'stack', style: 'max-width:820px;margin:0 auto' }, q,
-      h('div', { class: 'row' }, archBtn, h('button', { class: 'btn', onclick: () => go('#/import') }, '📥 ייבוא סקרים ישנים מאקסל')), archWhere, arch, offBox, msg, list));
+      h('div', { class: 'row' }, archBtn, browseBtn, h('button', { class: 'btn', onclick: () => go('#/import') }, '📥 ייבוא סקרים ישנים מאקסל')), archWhere, arch, offBox, msg, list));
     drawOff();
     if (!(await OD.connected())) { msg.textContent = 'צריך לחבר את גוגל דרייב בהגדרות כדי לחפש בענן.'; return; }
     if (archive && navigator.onLine) OD.folderTree(archive.id).catch(() => {}); // מכין מראש את מבנה התיקיות של הארכיון, כדי שהחיפוש יהיה מהיר
@@ -220,6 +226,15 @@
     return el;
   }
 
+  // כרטיס של קובץ אקסל מהארכיון (בחיפוש ובעיון בתיקיות)
+  const archCard = (f, path) => h('div', { class: 'card stack' },
+    h('div', { class: 't', style: 'font-weight:600;overflow-wrap:anywhere' }, '📄 ' + f.name.replace(/\.xls[xm]$/i, '')),
+    h('div', { class: 'muted small' }, [path.join(' / '), f.lastModifiedDateTime ? fmtDate(f.lastModifiedDateTime.slice(0, 10)) : ''].filter(Boolean).join(' · ')),
+    h('div', { class: 'row' },
+      h('button', { class: 'btn primary', onclick: ev => fromArchive(f, path, ev.currentTarget) }, '📂 סקר חדש מהיום (עם העצים והתמונות)'),
+      h('button', { class: 'btn', onclick: ev => fromArchive(f, path, ev.currentTarget, true) }, '✏️ ערוך את הסקר המקורי (בתאריך שלו)'),
+      // הורדה אחרי המתנה לרשת נחסמת בדפדפן בטלפון, אז פותחים את הקובץ בגוגל דרייב (משם אפשר להוריד)
+      h('a', { class: 'btn', href: 'https://drive.google.com/file/d/' + encodeURIComponent(f.id) + '/view', target: '_blank', rel: 'noopener' }, 'הצג את האקסל בדרייב')));
   async function searchArchive(text, box, btn) {
     text = text.trim();
     if (!text) { toast('כתוב שם מוסד, סמל או רחוב'); return; }
@@ -233,14 +248,7 @@
       const rows = files.map((f, i) => ({ f, path: paths[i] }))
         .filter(r => !r.path.some(n => /^גיבוי אפליקציית סקרי עצים$/.test(n))); // עותקים של האפליקציה עצמה מופיעים למעלה
       box.replaceChildren(h('div', { class: 'muted small' }, rows.length ? `${rows.length} קבצים בארכיון` : 'לא נמצאו קבצים בארכיון'),
-        ...rows.slice(0, 40).map(({ f, path }) => h('div', { class: 'card stack' },
-          h('div', { class: 't', style: 'font-weight:600;overflow-wrap:anywhere' }, '📄 ' + f.name.replace(/\.xls[xm]$/i, '')),
-          h('div', { class: 'muted small' }, [path.join(' / '), f.lastModifiedDateTime ? fmtDate(f.lastModifiedDateTime.slice(0, 10)) : ''].filter(Boolean).join(' · ')),
-          h('div', { class: 'row' },
-            h('button', { class: 'btn primary', onclick: ev => fromArchive(f, path, ev.currentTarget) }, '📂 סקר חדש מהיום (עם העצים והתמונות)'),
-            h('button', { class: 'btn', onclick: ev => fromArchive(f, path, ev.currentTarget, true) }, '✏️ ערוך את הסקר המקורי (בתאריך שלו)'),
-            // הורדה אחרי המתנה לרשת נחסמת בדפדפן בטלפון, אז פותחים את הקובץ בגוגל דרייב (משם אפשר להוריד)
-            h('a', { class: 'btn', href: 'https://drive.google.com/file/d/' + encodeURIComponent(f.id) + '/view', target: '_blank', rel: 'noopener' }, 'הצג את האקסל בדרייב')))));
+        ...rows.slice(0, 40).map(({ f, path }) => archCard(f, path)));
     } catch (e) { box.replaceChildren(h('div', {}, (e instanceof OD.AuthError ? 'צריך להתחבר מחדש לגוגל דרייב בהגדרות. ' : 'החיפוש נכשל: ') + e.message)); }
     finally { btn.disabled = false; }
   }
@@ -252,19 +260,33 @@
   async function archiveKit(f, step, keep) {
     const kept = await DB.getKV(kitKey(f.id), null).catch(() => null);
     if (kept && kept.v === KIT_V) return kept;
-    step('מוריד…');
     // קובץ שהורד מראש מהרשימה ("סקרים קודמים"): בלי הורדה נוספת, עובד גם בלי קליטה
     // (1.233) או האקסל בלי התמונות (wlPrevLite): אז כל התמונות נלקחות מה-PDF (התנאי למטה: לעצים אין תמונות)
-    const b = (await DB.getKV('wlPrev:' + f.id, null)) || (await DB.getKV('wlPrevLite:' + f.id, null)) || await OD.download(f.id);
+    let b = (await DB.getKV('wlPrev:' + f.id, null)) || (await DB.getKV('wlPrevLite:' + f.id, null));
+    let lite = !!b && !(await DB.getKV('wlPrev:' + f.id, null));
+    // (1.240, ori: "גם פה על אותו עיקרון") פתיחה מהארכיון / מהעיון בתיקיות: מהאקסל רק הנתונים (zipLite ב-wl-prev.js,
+    // בלי xl/media), והתמונות רק מה-PDF שבאותו שם. אין PDF עם תמונות = מורידים את האקסל המלא (למטה)
+    if (!b) {
+      step('מוריד את נתוני האקסל (בלי התמונות)…');
+      try { const z = await zipLite(f.id); if (z.lite) { b = z.lite; lite = true; } else if (z.whole) b = new Blob([z.whole]); } catch (e) { b = null; }
+    }
+    if (!b) { step('מוריד…'); b = await OD.download(f.id); lite = false; }
     if (!b) throw new Error('הקובץ לא נמצא');
     step('קורא את הקובץ…');
-    const r = await Importer.parse(await b.arrayBuffer(), f.name, { photos: true });
+    let r = await Importer.parse(await b.arrayBuffer(), f.name, { photos: true });
     if (!r) throw new Error('הקובץ לא נראה כמו סקר בטיחות עצים');
     // אקסל בלי תמונות (מקושרות מהתיקייה Pictures ונכנסות רק בהדפסה): לוקחים אותן מה-PDF באותו שם שליד האקסל
     // (1.231, ori: "חלק מופיעות וחלק לא") גם כשרק לחלק מהעצים אין תמונה באקסל: ה-PDF משלים רק את העצים החסרים
     if (r.trees.some(t => !(t.images && t.images.length))) {
-      step('מחפש את התמונות ב-PDF…');
-      try { await photosFromPdf(f, r, keep); } catch (e) { r.warnings.push('התמונות מה-PDF לא נקראו: ' + e.message); }
+      step('מוריד את התמונות מה-PDF…');
+      let n = 0;
+      try { n = await photosFromPdf(f, r, keep); } catch (e) { r.warnings.push('התמונות מה-PDF לא נקראו: ' + e.message); }
+      if (lite && !n && navigator.onLine !== false) {
+        step('אין PDF עם תמונות: מוריד את האקסל המלא…');
+        const full = await OD.download(f.id).catch(() => null);
+        const r2 = full && await Importer.parse(await full.arrayBuffer(), f.name, { photos: true });
+        if (r2) r = r2;
+      }
     }
     const all = r.trees.reduce((a, t) => a + (t.images || []).length, 0);
     let i = 0;
