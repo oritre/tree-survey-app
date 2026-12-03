@@ -72,8 +72,10 @@
   const NOT_REQ = 'לא נדרש ברישיון';
   const nkey = v => key(v).replace(/[-\u05be\u2010-\u2014]/g, ' ').replace(/\s+/g, ' ').trim();
   const RES_EXEMPT = new Set([...D.ALWAYS_EXEMPT, ...Object.keys(D.PALMS), 'יוקה דרומית', 'יוקה פילית'].map(nkey));
+  // ori (1.238.0): בינתיים בלי ייעוד אוטומטי בכלל, הייעוד רק ידני. להחזרה: true
+  const AUTO_STATUS = false;
   function autoStatus(t, st) {
-    if (!t) return null;
+    if (!t || !AUTO_STATUS) return null;
     st = st || settingsOf(null);
     if (st.resExempt && (t.species || '').trim() && RES_EXEMPT.has(nkey(t.species))) return { status: NOT_REQ, why: 'פטור בתכנית בייעוד מגורים' };
     const F = num(t.f1);
@@ -824,7 +826,7 @@
   }
 
   root.Construction = {
-    TYPES, typeOf, isTaba, rtlSlash, plainSlash, titleOf, idLine, TRANSPLANT, transplantOf, STATUSES, statusOf, autoStatus, manualStatus, validStatus, readStatuses, patchStatuses, dateSerial, markOf, isConstruction, SETTINGS, settingsOf, MEASURES, SCORES, FIELDS, SPECIES, canonSpecies,
+    TYPES, typeOf, isTaba, rtlSlash, plainSlash, titleOf, idLine, TRANSPLANT, transplantOf, STATUSES, statusOf, autoStatus, AUTO_STATUS, manualStatus, validStatus, readStatuses, patchStatuses, dateSerial, markOf, isConstruction, SETTINGS, settingsOf, MEASURES, SCORES, FIELDS, SPECIES, canonSpecies,
     compute, category, warnings, buildWorkbook, buildYaala, yaalaRow, PHOTO_ASPECT, TREE_ROWS: TREE_ROWS.slice(0, MAX_TREES), MAX_TREES, pagesFor, photoSlots, SLOT_CELLS, pictureName, coveredNums, photoName, manualName,
   };
 })(this);
