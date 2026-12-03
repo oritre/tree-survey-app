@@ -325,6 +325,13 @@
         : man && auto && auto.status !== eff ? [h('button', { type: 'button', class: 'linkish', onclick: () => { delete t.status; t.statusAt = Date.now(); upd(); saveNow(); Sync.statusChanged(cur); } }, `חזרה לייעוד האוטומטי (${auto.status})`)] : []));
     };
     drawSt();
+    // עץ מחוץ לגבולות המגרש: בלי פטור אוטומטי לעץ לא בוגר (קוטר קטן מהסף), 1.236.0
+    const outLot = h('label', { class: 'row', style: 'cursor:pointer;gap:8px' },
+      h('input', { type: 'checkbox', checked: !!t.outLot, style: 'width:24px;height:24px', onchange: e => {
+        if (e.target.checked) t.outLot = true; else delete t.outLot;
+        t.statusAt = Date.now(); upd(); saveNow();
+      } }),
+      h('span', {}, 'העץ מחוץ לגבולות המגרש (בלי פטור אוטומטי לעץ לא בוגר)'));
     // מין העץ: כשנבחר שם מהרשימה, נשמר בדיוק כמו בתבנית
     spIn.addEventListener('change', () => { const c = Construction.canonSpecies(t.species); if (c !== t.species) { t.species = c; spIn.value = c; changed(); } showAuto(); drawSt(); });
     constructionFields.refresh = showAuto;
@@ -332,7 +339,7 @@
       h('div', { class: 'grid4' }, Construction.MEASURES.map(measure)),
       h('div', { class: 'grid2 scores' }, Construction.SCORES.map(score)),
       field('היתכנות העתקה', trSeg),
-      field('ייעוד (סטטוס מוצע)', h('div', { class: 'stack', style: 'gap:4px' }, h('div', { class: 'row cad-row' }, stSeg, planBtn(t)), stNote)),
+      field('ייעוד (סטטוס מוצע)', h('div', { class: 'stack', style: 'gap:4px' }, h('div', { class: 'row cad-row' }, stSeg, planBtn(t)), stNote, outLot)),
       autoBox);
   }
 

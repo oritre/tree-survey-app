@@ -68,6 +68,7 @@
   // ייעוד אוטומטי (ori, 1.81.0), כל עוד לא נבחר ייעוד ידנית (t.status לא מוגדר):
   // 1. "פטור מרישיון בתכנית בייעוד מגורים": המינים הפטורים, כל הדקלים, ויוקה דרומית/פילית -> לא נדרש ברישיון
   // 2. גזע 1 קטן מ-20 ס"מ (עם "ערך חליפי מ-10 ס"מ": קטן מ-10) -> לא נדרש ברישיון, חוץ מזית אירופי וחרוב מצוי
+  //    עץ מחוץ לגבולות המגרש (t.outLot, סימון בכרטיס העץ) לא מקבל את הפטור הזה (ori, 1.236.0)
   const NOT_REQ = 'לא נדרש ברישיון';
   const nkey = v => key(v).replace(/[-\u05be\u2010-\u2014]/g, ' ').replace(/\s+/g, ' ').trim();
   const RES_EXEMPT = new Set([...D.ALWAYS_EXEMPT, ...Object.keys(D.PALMS), 'יוקה דרומית', 'יוקה פילית'].map(nkey));
@@ -76,14 +77,14 @@
     st = st || settingsOf(null);
     if (st.resExempt && (t.species || '').trim() && RES_EXEMPT.has(nkey(t.species))) return { status: NOT_REQ, why: 'פטור בתכנית בייעוד מגורים' };
     const F = num(t.f1);
-    if (F == null || OLIVE_CAROB.includes(canonSpecies(t.species))) return null;
+    if (F == null || t.outLot || OLIVE_CAROB.includes(canonSpecies(t.species))) return null;
     const lim = st.repl10 ? 10 : 20;
     return F < lim ? { status: NOT_REQ, why: `גזע 1 קטן מ-${lim} ס"מ` } : null;
   }
   const manualStatus = t => !!t && t.status != null;
   // הייעוד בפועל: ידני אם נבחר (גם ריק), אחרת האוטומטי. בלי הגדרות הסקר (st) רק הידני
   const statusOf = (t, st) => manualStatus(t) ? validStatus(t.status) : st ? ((autoStatus(t, st) || {}).status || '') : '';
-  const FIELDS = MEASURES.map(m => m[0]).concat(SCORES.map(s => s[0]), ['transplant', 'status']);
+  const FIELDS = MEASURES.map(m => m[0]).concat(SCORES.map(s => s[0]), ['transplant', 'status', 'outLot']);
 
   const num = v => (v == null || v === '' || isNaN(+v)) ? null : Number(v);
   const z = v => num(v) || 0; // תא ריק באקסל = 0
