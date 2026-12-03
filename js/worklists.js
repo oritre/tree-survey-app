@@ -59,6 +59,22 @@
       for (const L of lists) if (L.rows.some(r => !r.deleted && r.sid === s.id)) add(L);
       return out;
     },
+    // (1.241.0, ori) טלפונים מהשורה ברשימה (עמודות טלפון / נייד), להצגה בלבד מתחת למנהל/ת בפרטי הסקר: [{ label, num }]
+    phones: async s => {
+      if (!s) return [];
+      const lists = (await live()).filter(L => !L.deleted), rows = [];
+      if (s.listRef) { const L = lists.find(x => x.id === s.listRef.list), r = L && L.rows.find(x => x.id === s.listRef.row && !x.deleted); if (r) rows.push({ L, r }); }
+      for (const L of lists) for (const r of L.rows) if (!r.deleted && r.sid === s.id && !rows.some(x => x.r === r)) rows.push({ L, r });
+      const out = [], seen = new Set();
+      for (const { L, r } of rows) for (const c of L.cols || []) {
+        if (!/טל|נייד|פלאפון|סלולר|phone|mobile/i.test(c.name || '') || /פקס|fax/i.test(c.name || '')) continue;
+        for (const num of clean(r.cells[c.id]).split(/[,;\/\n]+/).map(x => x.trim()).filter(x => x.replace(/\D/g, '').length >= 7)) {
+          const k = num.replace(/\D/g, ''); if (seen.has(k)) continue; seen.add(k);
+          out.push({ label: clean(c.name), num });
+        }
+      }
+      return out;
+    },
     // (1.199.0, ori) מאיזה סוג רשימות הסקר: 'pines' = שייך לרשימת אורנים (רשימה שיש בה שורה שכתוב בה אורנים, או כישור "אורנים ומפות" דולק),
     // 'other' = שייך רק לרשימות אחרות, 'none' = לא שייך לאף רשימה
     pinesListKind: async s => {
