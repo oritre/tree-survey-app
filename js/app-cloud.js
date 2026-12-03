@@ -129,6 +129,97 @@
     if (!pathCache.has(pid)) pathCache.set(pid, OD.folderPath(pid, 5).catch(() => []));
     return pathCache.get(pid);
   }
+  // ---------- עיון בתיקיות בדרייב (1.239, ori) ----------
+  // כשהחיפוש לא מוצא קובץ ששמו קצת אחר: נכנסים לתיקיות, ⬆ לתיקייה שמעל, → ← אחורה וקדימה כמו בדפדפן,
+  // והנתיב המלא למעלה (כל חלק בו לחיץ). מתחיל בתיקייה שנותנים (למשל התיקייה של הרשימה) ומשם אפשר לעלות.
+  // פרטי תיקייה (שם + תיקיית אב) נשמרים בזיכרון, ותיקיות שכבר ראינו ברשימה לא נקראות שוב
+  const driveMeta = new Map();
+  function driveMetaOf(id) {
+    if (!driveMeta.has(id)) driveMeta.set(id, OD.api('GET', `/files/${encodeURIComponent(id)}?fields=id,name,parents&supportsAllDrives=true`)
+      .catch(e => { driveMeta.delete(id); throw e; }));
+    return driveMeta.get(id);
+  }
+  // הנתיב מהדרייב שלי עד התיקייה: [{id,name}], הראשון תמיד הדרייב שלי (id null)
+  async function driveChain(id) {
+    const top = { id: null, name: 'הדרייב שלי' };
+    if (!id) return [top];
+    const myRoot = await driveMetaOf('root').catch(() => null);
+    const out = [];
+    for (let i = 0; id && i < 20; i++) {
+      if (myRoot && id === myRoot.id) break;
+      const f = await driveMetaOf(id).catch(() => null);
+      if (!f) break;
+      out.unshift({ id: f.id, name: f.name });
+      id = (f.parents || [])[0];
+    }
+    return [top, ...out];
+  }
+  // start: {id,name} או null. files: אילו קבצים להציג (regex על השם; בלי = רק תיקיות).
+  // onFile(f, path): לחיצה על קובץ, מחזיר אלמנט שנפתח מתחתיו. onFolder({id,name}): בכל מעבר תיקייה (name = הנתיב)
+  function browseDrive({ start, files, onFile, onFolder } = {}) {
+    const hist = []; let pos = -1, seq = 0, chain = [], items = [];
+    const btn = (label, title, fn, off) => h('button', { class: 'btn', type: 'button', title, 'aria-label': title, disabled: !!off, onclick: fn }, label);
+    const nav = h('div', { class: 'row', style: 'gap:6px;flex-wrap:wrap;align-items:center' });
+    const crumbs = h('div', { class: 'row', style: 'gap:4px;flex-wrap:wrap;align-items:center' });
+    const filt = h('input', { class: 'in', type: 'search', placeholder: 'סנן בתיקייה הזו (חלק מהשם)', oninput: () => drawList() });
+    const list = h('div', { class: 'drive-pick', style: 'display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;align-content:start;max-height:55vh;overflow-y:auto;overflow-x:hidden;scrollbar-gutter:stable;padding:2px' });
+    const el = h('div', { class: 'card stack' }, nav, crumbs, filt, list);
+    const open = id => { hist.length = pos + 1; hist.push(id || null); pos = hist.length - 1; load(); };
+    const norm = t => String(t || '').toLowerCase().replace(/["'״׳`]/g, '').replace(/[_\-.]+/g, ' ').replace(/\s+/g, ' ').trim();
+    const cell = 'justify-content:flex-start;min-width:0;white-space:normal;text-align:start;overflow-wrap:anywhere';
+    const drawNav = () => {
+      const up = chain.length > 1 ? chain[chain.length - 2] : null;
+      const here = chain[chain.length - 1] || {};
+      nav.replaceChildren(
+        btn('→ אחורה', 'אחורה (התיקייה הקודמת שהיית בה)', () => { pos--; load(); }, pos <= 0),
+        btn('קדימה ←', 'קדימה', () => { pos++; load(); }, pos >= hist.length - 1),
+        btn('⬆ למעלה', up ? 'לתיקייה ' + up.name : 'זו התיקייה העליונה', () => open(up.id), !up),
+        start && start.id && start.id !== here.id ? btn('🏠 ' + start.name.split(' / ').pop(), 'חזרה לתיקייה שבה התחלת', () => open(start.id)) : ''); // '' = כלום (null היה נכתב כטקסט)
+      crumbs.replaceChildren(...chain.flatMap((c, i) => [i ? h('span', { class: 'muted' }, '/') : null,
+        h('button', { class: 'chip' + (i === chain.length - 1 ? ' on' : ''), type: 'button', onclick: () => { if (i < chain.length - 1) open(c.id); } }, (i ? '📁 ' : '') + c.name)]).filter(Boolean));
+    };
+    const drawList = () => {
+      const w = norm(filt.value).split(' ').filter(Boolean);
+      const ok = x => w.every(t => norm(x.name).includes(t));
+      const dirs = items.filter(x => x.folder && ok(x)).sort((a, b) => a.name.localeCompare(b.name, 'he', { numeric: true }));
+      const fs = files ? items.filter(x => x.file && files.test(x.name) && !/^~\$/.test(x.name) && ok(x)).sort((a, b) => a.name.localeCompare(b.name, 'he', { numeric: true })) : [];
+      const other = items.filter(x => x.file).length - (files ? items.filter(x => x.file && files.test(x.name)).length : 0);
+      const path = chain.slice(1).map(c => c.name);
+      const fileBtn = f => {
+        const slot = h('div', { style: 'grid-column:1/-1' });
+        const b = h('button', { class: 'btn', type: 'button', style: cell + ';grid-column:1/-1', onclick: () => {
+          if (slot.firstChild) { slot.replaceChildren(); return; }
+          const x = onFile && onFile(f, path);
+          if (x) slot.replaceChildren(x);
+        } }, h('span', { style: 'flex:1;min-width:0' }, '📄 ' + f.name),
+          f.lastModifiedDateTime ? h('span', { class: 'muted small' }, f.lastModifiedDateTime.slice(0, 10).split('-').reverse().join('.')) : null);
+        return [b, slot];
+      };
+      list.replaceChildren(...dirs.map(d => h('button', { class: 'btn', type: 'button', style: cell, onclick: () => open(d.id) }, '📁 ' + d.name)),
+        ...fs.flatMap(fileBtn),
+        dirs.length || fs.length ? '' : h('div', { class: 'muted small', style: 'grid-column:1/-1' }, w.length ? 'אין כאן שם שמתאים לסינון' : files ? 'אין כאן תיקיות או קובצי אקסל' : 'אין כאן תתי תיקיות'),
+        files && other > 0 ? h('div', { class: 'muted small', style: 'grid-column:1/-1' }, `${other} קבצים אחרים (PDF ועוד) לא מוצגים`) : '');
+    };
+    async function load() {
+      const id = hist[pos], my = ++seq;
+      drawNav();
+      list.replaceChildren(h('div', { class: 'muted small', style: 'grid-column:1/-1' }, 'טוען…'));
+      try {
+        const [kids, ch] = await Promise.all([OD.children(id), driveChain(id)]);
+        if (my !== seq) return;
+        for (const k of kids) if (k.folder && !driveMeta.has(k.id)) driveMeta.set(k.id, Promise.resolve({ id: k.id, name: k.name, parents: k.parents }));
+        items = kids; chain = ch; filt.value = '';
+        drawNav(); drawList(); list.scrollTop = 0;
+        if (onFolder) onFolder({ id: id || null, name: chain.slice(1).map(c => c.name).join(' / ') });
+      } catch (e) {
+        if (my !== seq) return;
+        list.replaceChildren(h('div', { style: 'grid-column:1/-1' }, (e instanceof OD.AuthError ? 'צריך להתחבר לגוגל דרייב. ' : 'הטעינה נכשלה: ') + e.message));
+      }
+    }
+    open(start && start.id || null);
+    return el;
+  }
+
   async function searchArchive(text, box, btn) {
     text = text.trim();
     if (!text) { toast('כתוב שם מוסד, סמל או רחוב'); return; }

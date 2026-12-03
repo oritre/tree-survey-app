@@ -808,37 +808,23 @@
   // onPick: במקום תיקיית הארכיון בהגדרות (למשל תיקייה של רשימת עבודה). start: תיקייה להתחיל בה
   async function pickDriveFolder(onPick, start, note) {
     if (!navigator.onLine) { toast('אין קליטה'); return; }
-    const stack = [{ id: null, name: 'הדרייב שלי' }];
-    if (start && start.id) stack.push({ id: start.id, name: start.name });
-    // רשת קבועה (לא שורה שנשברת): הכפתורים לא זזים כשמצביעים עליהם או כשמופיע פס גלילה
-    const list = h('div', { class: 'drive-pick', style: 'display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;align-content:start;max-height:55vh;overflow-y:auto;overflow-x:hidden;scrollbar-gutter:stable;padding:2px' });
+    // העיון עצמו (אחורה/קדימה, למעלה, נתיב) ב-browseDrive (app-cloud.js)
+    let cur = null;
+    if (!start && !onPick) start = await DB.getKV('gdArchive', null);
     const title = h('b', {});
     const close = () => ov.remove();
     const choose = h('button', { class: 'btn primary', onclick: async () => {
-      const cur = stack[stack.length - 1];
-      const val = cur.id ? { id: cur.id, name: stack.slice(1).map(x => x.name).join(' / ') } : null;
+      const val = cur && cur.id ? cur : null;
       if (onPick) { close(); onPick(val); return; }
       await DB.setKV('gdArchive', val);
       close(); renderSettings();
     } }, 'בחר את התיקייה הזו');
-    const draw = async () => {
-      const cur = stack[stack.length - 1];
-      title.textContent = stack.map(x => x.name).join(' / ');
-      list.replaceChildren(h('div', { class: 'muted small', style: 'grid-column:1/-1' }, 'טוען…'));
-      try {
-        const folders = (await OD.children(cur.id)).filter(x => x.folder);
-        list.replaceChildren(...[
-          stack.length > 1 ? h('button', { class: 'btn', onclick: () => { stack.pop(); draw(); } }, '⬆ חזרה') : null,
-          ...folders.map(x => h('button', { class: 'btn', type: 'button', style: 'justify-content:flex-start;min-width:0;white-space:normal;text-align:start;overflow-wrap:anywhere', onclick: () => { stack.push({ id: x.id, name: x.name }); draw(); } }, '📁 ' + x.name)),
-          folders.length ? null : h('div', { class: 'muted small', style: 'grid-column:1/-1' }, 'אין כאן תתי תיקיות')].filter(Boolean));
-      } catch (e) { list.replaceChildren(h('div', { style: 'grid-column:1/-1' }, (e instanceof OD.AuthError ? 'צריך להתחבר לגוגל דרייב. ' : 'נכשל: ') + e.message)); }
-    };
     const ov = h('div', { class: 'modal', style: 'z-index:90', onclick: e => { if (e.target === ov) close(); } },
       h('div', { class: 'card stack', style: 'width:min(560px,100%)' },
         h('div', { class: 'muted small' }, note || 'הסקרים הישנים יחופשו רק בתיקייה שתבחר ובכל התיקיות שבתוכה'),
-        title, list, h('div', { class: 'row' }, choose, h('button', { class: 'btn', onclick: close }, 'ביטול'))));
+        browseDrive({ start, onFolder: f => { cur = f; title.textContent = 'נבחרת: ' + (f.name || 'הדרייב שלי'); } }),
+        title, h('div', { class: 'row' }, choose, h('button', { class: 'btn', onclick: close }, 'ביטול'))));
     document.body.append(ov);
-    draw();
   }
 
   function downloadFile(blob, name) {

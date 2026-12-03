@@ -1,6 +1,6 @@
 // אפליקציית סקר בטיחות עצים לטאבלט: גרסה, window.App והפעלה. נטען אחרון (אחרי app-*.js). מפת הקוד: CLAUDE.md
 'use strict';
-  const APP_VERSION = '1.238.0';
+  const APP_VERSION = '1.239.0';
 
   Sync.onChange(() => { const el = $('#syncPill'); if (el) { $('.txt', el).textContent = syncText(); el.className = 'sync-pill icon-btn ' + syncClass(); } });
 
@@ -62,7 +62,7 @@
       app: () => $('#app'), composeSite: s => composeSite(s), pathOf: f => pathOf(f), suggestCombo: (...a) => suggestCombo(...a), projectsRecent: id => projectsRecent(id),
       leaflet: () => loadLeaflet(), mapLayers: () => LAYERS,
       // עבודה לפי רשימה (js/worklists.js): apply(s) מכניס את פרטי השורה לסקר החדש לפני השמירה
-      pickDriveFolder: (...a) => pickDriveFolder(...a),
+      pickDriveFolder: (...a) => pickDriveFolder(...a), browseDrive: o => browseDrive(o),
       lists: {
         async blank(type, apply) {
           const s = { id: uid(), type, project: '', site: '', siteName: '', street: '', city: '', code: '', manager: '', date: today(), trees: [], created: Date.now() };

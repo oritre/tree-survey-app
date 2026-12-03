@@ -352,6 +352,15 @@
     };
     drawScope();
     const qBtn = ui.h('button', { class: 'btn', onclick: () => freeSearch() }, '🔎 חפש סקר קודם');
+    // (1.239, ori) עיון בתיקיות: כשהקובץ רשום קצת אחרת והחיפוש לא מוצא. מתחיל בתיקייה של הרשימה (או בארכיון),
+    // ומשם נכנסים, עולים למעלה, אחורה וקדימה. לחיצה על קובץ אקסל פותחת מתחתיו את אותם כפתורים כמו בתוצאות החיפוש
+    const browseBtn = ui.h('button', { class: 'btn', onclick: async () => {
+      if (navigator.onLine === false || !(await OD.connected())) { ui.toast('העיון בתיקיות צריך קליטה וחיבור לגוגל דרייב', 3000); return; }
+      const start = scope === 'list' && l.folder ? l.folder : await DB.getKV('gdArchive', null);
+      status.textContent = 'עיון בתיקיות בדרייב: 📁 נכנס לתיקייה, ⬆ עולה לתיקייה שמעל, → אחורה ← קדימה, ולחיצה על חלק בנתיב קופצת אליו. לחיצה על קובץ אקסל מראה מה אפשר לעשות איתו.';
+      box.replaceChildren(ui.browseDrive({ start, files: /\.xls[xm]?$/i,
+        onFile: (f, path) => fileCard({ kind: 'file', f, path: path.slice(-5), year: yearOf(path, f), sc: 0 }) }));
+    } }, '📂 עיון בתיקיות');
     q.addEventListener('keydown', e => { if (e.key === 'Enter') freeSearch(); });
     const ov = ui.h('div', { class: 'modal', onclick: e => { if (e.target === ov) close(true); } },
       ui.h('div', { class: 'card stack', style: 'max-width:720px;width:96%' },
@@ -360,7 +369,7 @@
         ui.h('div', { class: 'muted small' }, [v.code ? 'סמל ' + v.code : null, v.manager ? 'מנהל/ת: ' + v.manager : null, l.project ? 'פרויקט ' + l.project : null].filter(Boolean).join(' · ')),
         ui.h('button', { class: 'btn big block', onclick: () => { close(); ui.lists.blank(l.type || 'safety', applier(l, r, v, false)); } }, '➕ סקר חדש ריק (בלי סקר קודם)'),
         chipsEl, scopeEl,
-        ui.h('div', { class: 'row', style: 'gap:8px' }, q, qBtn),
+        ui.h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' }, q, qBtn, browseBtn),
         status, box,
         ui.h('button', { class: 'btn', onclick: () => close(true) }, 'ביטול')));
     document.body.append(ov);
