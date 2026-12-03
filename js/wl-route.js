@@ -657,6 +657,9 @@
         pinDraws.push(() => mk.setIcon(iconFor(hlPin === mk)));
       }
       drawSidePins(sideCl);
+      // (1.237, ori) קו הנסיעה מתחיל בנקודת ההתחלה (המיקום שלי / הכתובת שבחרתי) ומשם לתחנה 1 והלאה, לא רק מתחנה 1
+      const sp = routeStart();
+      if (sp && ll.length) ll.unshift([sp.lat, sp.lon]);
       if (ll.length && !userMoved) map.fitBounds(L.latLngBounds(ll).pad(0.15), { maxZoom: 15 });
       if (ll.length < 2) { drive = null; return; }
       const key = ll.map(x => x.join(',')).join(';');
@@ -710,7 +713,7 @@
     const driveCache = new Map();
     const hm = m => m >= 60 ? `${Math.floor(m / 60)} ש' ${Math.round(m % 60)} דק'` : `${Math.round(m)} דק'`;
     function showStatus() {
-      status.textContent = (job && !job.done ? `מאתר כתובות במפה… ${job.i} מתוך ${job.n} (ממשיך גם אם יוצאים מהמסך) · ` : '') + (day ? `${day}: ` : '') + `${vis().length} תחנות במסלול` + (drive ? ` · ${Math.round(drive.km)} ק"מ נסיעה בכבישים · כ-${hm(drive.min)} (בלי עצירות)` : airKm ? ` · כ-${Math.round(airKm)} ק"מ בקו אווירי` : '');
+      status.textContent = (job && !job.done ? `מאתר כתובות במפה… ${job.i} מתוך ${job.n} (ממשיך גם אם יוצאים מהמסך) · ` : '') + (day ? `${day}: ` : '') + `${vis().length} תחנות במסלול` + (drive ? ` · ${Math.round(drive.km)} ק"מ נסיעה בכבישים${routeStart() ? ' מנקודת ההתחלה' : ''} · כ-${hm(drive.min)} (בלי עצירות)` : airKm ? ` · כ-${Math.round(airKm)} ק"מ בקו אווירי` : '');
     }
     const redraw = () => { drawList(); drawMap(); drawSide(); showGeoCount(); };
     // (1.222, ori: חזרה למפה מסקר איטית) עדכונים מהרקע (איתור כתובות, רשימות משניות, סוף האיתור) מגיעים כמה ביחד בפתיחת המסך,
@@ -753,6 +756,7 @@
       const ids = scope.filter(id => geo.get(id));
       const rest = scope.filter(id => !geo.get(id));
       const start = await start0;
+      if (start && l.start.mode === 'me') meStart = { lat: start.lat, lon: start.lon }; // הקו במפה יוצא מאותה נקודה שממנה סודר
       const pts = ids.map(id => geo.get(id));
       let cost = null, src = '';
       if (pts.length > 1 && pts.length < 99) {
@@ -769,6 +773,13 @@
     }
     // המיקום שלי על המפה (נקודה כחולה כמו בגוגל מפות) + כפתור למרכז אליו
     let me = null, meDot = null, meAcc = null, watch = null, follow = false;
+    // (1.237) נקודת ההתחלה של קו הנסיעה. ב"מהמיקום שלי": המיקום נקבע פעם אחת ומתעדכן רק אחרי תזוזה של חצי ק"מ, כדי לא לחשב מסלול בכל עדכון GPS
+    let meStart = null;
+    function routeStart() {
+      if (l.start.mode === 'addr') return l.start.geo && l.start.geo.key === l.start.addr ? l.start.geo : null;
+      if (l.start.mode === 'me') return meStart || (meStart = me);
+      return null;
+    }
     function showMe() {
       if (!navigator.geolocation || !window.Geo || !map) return;
       const Btn = L.Control.extend({ options: { position: 'topleft' }, onAdd: () => {
@@ -783,6 +794,7 @@
       const onFix = f => {
         if (!f) return;
         me = { lat: f.lat, lon: f.lon };
+        if (l.start.mode === 'me' && (!meStart || km(meStart, me) > 0.5)) { meStart = me; redrawSoon(); }
         const ll = [me.lat, me.lon];
         if (!meDot) {
           meAcc = L.circle(ll, { radius: f.acc, color: '#1a73e8', weight: 1, fillOpacity: .12, interactive: false }).addTo(map);
