@@ -79,6 +79,11 @@
       docsBtn.append(h('button', { class: 'btn', title: 'המסמכים של ' + (ls.length > 1 ? 'הרשימות' : 'הרשימה') + ': ' + ls.map(L => L.name || 'רשימה').join(', '),
         onclick: () => ListDocs.popup(ls, ls.length === 1 ? '#/lists/' + encodeURIComponent(ls[0].id) : null) }, `📁 מסמכים (${n})`));
     }).catch(() => {});
+    // (1.241.0, ori) טלפון המנהל/ת מהשורה ברשימה: להצגה בלבד (לא נשמר בסקר), לחיצה מחייגת
+    const phonesBox = h('div', { class: 'small hidden', style: 'margin-top:-6px' });
+    if (!build && window.WorkLists && WorkLists.phones) WorkLists.phones(cur).then(ps => { if (ps.length) phonesBox.classList.remove('hidden');
+      phonesBox.append(...ps.map(p => h('div', {}, '📞 ' + p.label + ': ', h('a', { href: 'tel:' + p.num.replace(/[^\d+]/g, ''), dir: 'ltr' }, p.num))));
+    }).catch(() => {});
     body.append(h('div', { class: 'card stack', style: 'max-width:720px;margin:0 auto' },
       field('סוג הסקר', h('select', { class: 'in', onchange: e => { cur.type = e.target.value; cur.site = composeSite(cur); saveSoon(); renderSurvey(); } },
         Object.entries(Construction.TYPES).map(([k, v]) => h('option', { value: k, selected: Construction.typeOf(cur) === k ? '' : null }, v)))),
@@ -101,6 +106,7 @@
         build ? null : h('div', { style: 'flex:1;min-width:200px' }, field('סמל מוסד (אם יש)', inp('code', { inputmode: 'numeric' }))),
         h('div', { style: 'flex:1;min-width:200px' }, field('תאריך הסקר', inp('date', { type: 'date' })))),
       build ? constructionDetails(inp) : field('מנהל/ת', inp('manager')),
+      build ? null : phonesBox,
       build ? null : h('label', { class: 'set-row' },
         h('input', { type: 'checkbox', checked: !!cur.pinesMode, onchange: async e => {
           const s = cur, on = e.target.checked;
