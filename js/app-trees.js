@@ -75,8 +75,10 @@
         try { if (await CadLink.reconnect()) { toast('✓ BricsCAD מחובר', 2000); renderTreeList(); } } catch (e) { toast(e.message, 4000); }
       } }, 'חבר את BricsCAD') : null);
   }
-  function cadBtn(t) {
-    return h('button', { type: 'button', class: 'btn small cad-go', title: 'הצג את העץ ב-BricsCAD (גם: לחיצה כפולה על העץ ברשימה)', onclick: () => cadGo(t) }, icon('target'), 'הצג ב-BricsCAD');
+  // כפתור "מדידה" ליד הייעוד (1.235.0, במקום "הצג ב-BricsCAD"): פותח את המדידה על העץ הזה
+  // (עץ שלא סומן = נפתח לסימון), וממשיכים לעבוד מהמדידה. BricsCAD נשאר בלחיצה כפולה על העץ ברשימה במחשב
+  function planBtn(t) {
+    return h('button', { type: 'button', class: 'btn small cad-go', title: 'פתח את המדידה על העץ הזה', onclick: () => openPlan(t.id) }, icon('pin'), 'מדידה');
   }
 
   // עץ אורן בסקר בטיחות: "לא להתייחסות" יכול להיות רק בסקר, רק בפרטי האורנים, או בשניהם (v1.153.0)
