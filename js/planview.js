@@ -117,9 +117,46 @@
     const $$ = sel => [...document.querySelectorAll(sel)];
 
     // ---------- מפה ----------
-    const map = L.map(mapEl, itm
-      ? { maxZoom: 24, zoomSnap: 0.25, zoomDelta: 0.5, attributionControl: false, zoomControl: true, doubleClickZoom: false }
-      : { crs: L.CRS.Simple, minZoom: -6, maxZoom: 9, zoomSnap: 0.25, zoomDelta: 0.5, attributionControl: false, zoomControl: true, doubleClickZoom: false });
+    // המקום האחרון שבו עבדו על הסקר הזה (מרכז, זום וסיבוב)
+    let last = await DB.getKV('planView:' + s.id, null);
+    // ---------- סיבוב המפה ----------
+    // Leaflet לא יודעת על הסיבוב: כל קופסת המפה מסובבת ב-CSS סביב מרכז המסך, וכל נגיעה מתורגמת חזרה
+    // לנקודה במפה הלא מסובבת (mouseEventToContainerPoint). בזמן תנועת האצבעות רק ה-CSS זז (חלק גם בשרטוט כבד),
+    // ובסוף התנועה קובעים מרכז, זום וסיבוב פעם אחת. ההזזה, ההגדלה והסיבוב באצבעות: "תנועת אצבעות" למטה
+    const stage = mapEl.parentNode;
+    let rot = 0;                      // הסיבוב הקבוע (ברדיאנים, עם כיוון השעון). העצים והמספרים מצוירים לפיו ישרים
+    let th = 0, gx = 0, gy = 0, gk = 1; // מה שרואים עכשיו: סיבוב, הזזה והגדלה זמניים בזמן תנועת אצבעות
+    let big = false;                  // קופסה ריבועית באורך האלכסון של המסך, כדי שבסיבוב לא יהיו פינות ריקות
+    mapEl.style.touchAction = 'none';
+    function layout(on) {
+      const st = mapEl.style;
+      if (on) {
+        const W = stage.clientWidth, H = stage.clientHeight, D = Math.ceil(Math.hypot(W, H)) + 2;
+        st.inset = 'auto'; st.width = st.height = D + 'px'; st.left = (W - D) / 2 + 'px'; st.top = (H - D) / 2 + 'px';
+      } else st.inset = st.width = st.height = st.left = st.top = '';
+      const ch = on !== big; big = on; return ch;
+    }
+    function applyRot() { mapEl.style.transform = gx || gy || gk !== 1 || th ? `translate(${gx}px,${gy}px) scale(${gk}) rotate(${th}rad)` : ''; }
+    if (last && Number.isFinite(last.r) && last.r) { rot = th = last.r; layout(true); applyRot(); }
+    // מרכז המסך (וגם מרכז קופסת המפה כשאין תנועה), בקואורדינטות של הדף
+    function stageMid() { const r = stage.getBoundingClientRect(); return { x: r.left + stage.clientLeft + stage.clientWidth / 2, y: r.top + stage.clientTop + stage.clientHeight / 2 }; }
+    // נקודה במסך -> נקודה במפה הלא מסובבת
+    function toCont(X, Y) {
+      const m = stageMid(), dx = (X - m.x - gx) / gk, dy = (Y - m.y - gy) / gk, c = Math.cos(th), sn = Math.sin(th);
+      return L.point(mapEl.offsetWidth / 2 + c * dx + sn * dy, mapEl.offsetHeight / 2 - sn * dx + c * dy);
+    }
+    // נקודה במפה הלא מסובבת -> המסגרת של העצים והמספרים (מסובבת עם המסך, כדי שהמספרים יהיו ישרים)
+    function toScr(p) {
+      if (!rot) return p;
+      const z = map.getSize(), x0 = z.x / 2, y0 = z.y / 2, c = Math.cos(rot), sn = Math.sin(rot), dx = p.x - x0, dy = p.y - y0;
+      return L.point(x0 + c * dx - sn * dy, y0 + sn * dx + c * dy);
+    }
+    // גרירה, צביטה וכפתורי זום של Leaflet כבויים: הם לא יודעים על הסיבוב. במקומם "תנועת אצבעות" וכפתורים משלנו
+    const map = L.map(mapEl, Object.assign(itm
+      ? { maxZoom: 24 }
+      : { crs: L.CRS.Simple, minZoom: -6, maxZoom: 9 },
+      { zoomSnap: 0.25, zoomDelta: 0.5, attributionControl: false, zoomControl: false, doubleClickZoom: false, dragging: false, touchZoom: false, boxZoom: false }));
+    map.mouseEventToContainerPoint = e => toCont(e.clientX, e.clientY);
     // נגיעות מהירות זו אחר זו מסמנות עצים, ולכן אין הגדלה בנגיעה כפולה
     let base = null;
     async function setBase() {
@@ -139,7 +176,6 @@
     const fit = L.latLngBounds([toMap(v[0] + g.ox, v[1] + g.oy), toMap(v[2] + g.ox, v[3] + g.oy)]);
     // חוזרים למקום האחרון שבו עבדו על הסקר הזה
     // מיקום שמור שלא בתוך המדידה (מקובץ מדידה אחר, או ערך שבור) נפתח בכל המדידה, כדי שהמסך לא ייתקע ריק
-    let last = await DB.getKV('planView:' + s.id, null);
     const viewOk = l => {
       const F = Number.isFinite; if (!l || !l.c || !F(l.c.lat) || !F(l.c.lng) || !F(l.z)) return false;
       if (!fit.pad(3).contains(L.latLng(l.c.lat, l.c.lng))) return false;
@@ -166,18 +202,21 @@
       onAdd(m) {
         this._c = L.DomUtil.create('canvas', 'plan-canvas leaflet-zoom-animated');
         m.getPane('overlayPane').appendChild(this._c);
-        m.on('moveend zoomend viewreset resize', this.redraw, this);
+        // כמה אירועי מפה ברצף (setView) = ציור אחד
+        this._ev = () => { if (!this._raf) this._raf = requestAnimationFrame(() => { this._raf = 0; if (this._c.isConnected) this.redraw(); }); };
+        m.on('moveend zoomend viewreset resize', this._ev, this);
         if (m._zoomAnimated) m.on('zoomanim', this._anim, this);
         this.redraw();
       },
-      onRemove(m) { m.off('moveend zoomend viewreset resize', this.redraw, this); m.off('zoomanim', this._anim, this); this._c.remove(); },
+      onRemove(m) { cancelAnimationFrame(this._raf); m.off('moveend zoomend viewreset resize', this._ev, this); m.off('zoomanim', this._anim, this); this._c.remove(); },
       _anim(e) {
         const sc = map.getZoomScale(e.zoom, map.getZoom());
         const off = map._latLngBoundsToNewLayerBounds(map.getBounds(), e.zoom, e.center).min;
         L.DomUtil.setTransform(this._c, off.subtract(this._pad.multiplyBy(sc)), sc);
       },
       redraw() {
-        const size = map.getSize(), pad = size.multiplyBy(0.3).round();
+        // בקופסה הריבועית (מפה מסובבת) כבר יש שוליים מחוץ למסך, אז פחות ריפוד
+        const size = map.getSize(), pad = size.multiplyBy(big ? 0.12 : 0.3).round();
         this._pad = pad;
         const c = this._c, dpr = root.devicePixelRatio || 1, W = size.x + pad.x * 2, H = size.y + pad.y * 2;
         c.width = W * dpr; c.height = H * dpr; c.style.width = W + 'px'; c.style.height = H + 'px';
@@ -185,6 +224,8 @@
         const cx = c.getContext('2d');
         cx.setTransform(dpr, 0, 0, dpr, pad.x * dpr, pad.y * dpr);
         drawCad(cx, size, pad, dpr);
+        // העצים, המספרים והסימונים מצוירים במסגרת של המסך (toScr), כך שהמספרים ישרים גם כשהמפה מסובבת
+        if (rot) { cx.translate(size.x / 2, size.y / 2); cx.rotate(-rot); cx.translate(-size.x / 2, -size.y / 2); }
         draw(cx, size, pad);
       },
     });
@@ -289,7 +330,7 @@
 
     function draw(cx, size, pad) {
       hits = []; boxes = [];
-      const P = ll => map.latLngToContainerPoint(ll);
+      const P = ll => toScr(map.latLngToContainerPoint(ll));
       const k = ppm();
       const inView = p => p.x > -pad.x && p.y > -pad.y && p.x < size.x + pad.x && p.y < size.y + pad.y;
 
@@ -417,7 +458,7 @@
         cx.fillText(txt, spot.b.x + w / 2, spot.b.y + hh / 2 + 1);
         boxes.push({ id: t.id, b: spot.b });
       }
-      if (hidden) label(cx, size.x / 2, 120, `${hidden} מספרים מוסתרים, הגדל כדי לראות`, { bg: 'rgba(17,17,17,.75)', fg: '#fff', size: 13 });
+      if (hidden) label(cx, size.x / 2, (size.y - stage.clientHeight) / 2 + 120, `${hidden} מספרים מוסתרים, הגדל כדי לראות`, { bg: 'rgba(17,17,17,.75)', fg: '#fff', size: 13 });
       // מספרי המודד: קטנים, רק כשיש מקום (בזום קרוב), ולא על חשבון המספרים שלי
       if (showSurv && k > 6) {
         cx.font = `400 11px Arimo, Arial, sans-serif`;
@@ -508,6 +549,7 @@
 
     // ---------- נגיעות ----------
     function hitAt(pt) {
+      pt = toScr(pt);
       for (const b of boxes) if (pt.x >= b.b.x - 4 && pt.x <= b.b.x + b.b.w + 4 && pt.y >= b.b.y - 4 && pt.y <= b.b.y + b.b.h + 4) return { kind: 'my', id: b.id };
       let best = null, bd = Infinity;
       // עץ של המודד נתפס גם בנגיעה לא מדויקת: עד כ-26 פיקסלים, ובזום קרוב עד 70 ס"מ ממנו
@@ -522,7 +564,7 @@
     }
     // גרירה של עץ שסימנתי (לא של המודד): לוחצים על העץ ומושכים. נגיעה בלי תזוזה בוחרת אותו כרגיל
     let drag = null, skipClick = false;
-    const cPt = e => { const r = mapEl.getBoundingClientRect(); return L.point(e.clientX - r.left, e.clientY - r.top); };
+    const cPt = e => map.mouseEventToContainerPoint(e);
     mapEl.addEventListener('pointerdown', e => {
       if (mode !== 'mark' || calStep || drawing || moving || (e.pointerType === 'mouse' && e.button !== 0)) return;
       const pt = cPt(e), hit = hitAt(pt);
@@ -533,7 +575,6 @@
       if (Math.hypot(p.x - pt.x, p.y - pt.y) > 30) return;
       e.stopPropagation();
       drag = { t, id: e.pointerId, start: pt, off: L.point(p.x - pt.x, p.y - pt.y), old: [t.px, t.py, t.lat, t.lon, t.gpsSrc], moved: false };
-      map.dragging.disable();
       try { mapEl.setPointerCapture(e.pointerId); } catch (_) {}
     }, true);
     // גרירת קודקוד של התחום הנבחר (מצב תחימה): לוחצים על הנקודה ומושכים
@@ -548,7 +589,6 @@
       if (k < 0) return;
       e.stopPropagation();
       vdrag = { poly, k, id: e.pointerId, start: pt, old: poly.pts[k].slice(), moved: false };
-      map.dragging.disable();
       try { mapEl.setPointerCapture(e.pointerId); } catch (_) {}
     }, true);
     mapEl.addEventListener('pointermove', e => {
@@ -566,7 +606,6 @@
     const endVdrag = e => {
       if (!vdrag || e.pointerId !== vdrag.id) return;
       const d = vdrag; vdrag = null;
-      map.dragging.enable();
       if (!d.moved) return;
       e.stopPropagation();
       skipClick = true; setTimeout(() => { skipClick = false; }, 400);
@@ -591,7 +630,6 @@
     const endDrag = e => {
       if (!drag || e.pointerId !== drag.id) return;
       const d = drag; drag = null;
-      map.dragging.enable();
       if (!d.moved) return;
       e.stopPropagation();
       skipClick = true; setTimeout(() => { skipClick = false; }, 400);
@@ -615,6 +653,117 @@
       if (hit && hit.kind === 'sv') return markSurveyor(svByH.get(hit.id));
       addAt(xy);
     });
+
+    // ---------- תנועת אצבעות: הזזה, הגדלה וסיבוב ----------
+    // אצבע אחת (או עכבר) מזיזה, שתי אצבעות מגדילות ומסובבות, גרירה בכפתור הימני של העכבר מסובבת.
+    // הסיבוב מתחיל רק אחרי כ-10 מעלות, כדי שהגדלה רגילה לא תסובב בטעות. ליד הצפון (עד 4 מעלות) המפה נצמדת ישר
+    const fingers = new Map();        // pointerId -> {x, y} במסך
+    let g0 = null, gMoved = false, gBtn = 0, rotOn = false, stageBg = null;
+    const angDiff = (a, b) => { let d = a - b; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return d; };
+    function gBase() { g0 = { P: [...fingers.values()].map(p => ({ x: p.x, y: p.y })), gx, gy, gk, th, m: stageMid() }; }
+    function gStart() {
+      gMoved = true;
+      map.fire('dragstart');
+      // בזמן התנועה רואים גם את מה שמחוץ לקופסה (הריפוד של הקנבס), על רקע בצבע המפה
+      stageBg = stage.style.background; stage.style.background = getComputedStyle(mapEl).backgroundColor;
+      mapEl.style.overflow = 'visible';
+    }
+    mapEl.addEventListener('pointerdown', e => {
+      if (drag || vdrag) return;
+      if (e.pointerType === 'mouse' && e.button !== 0 && e.button !== 2) return;
+      if (!fingers.size) { gMoved = false; rotOn = false; gBtn = e.pointerType === 'mouse' ? e.button : 0; skipClick = false; }
+      fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      try { mapEl.setPointerCapture(e.pointerId); } catch (_) {}
+      // שתי אצבעות הן אף פעם לא נגיעה לסימון עץ
+      if (fingers.size > 1 && !gMoved) gStart();
+      gBase();
+    });
+    mapEl.addEventListener('pointermove', e => {
+      const f = fingers.get(e.pointerId);
+      if (!f || !g0 || drag || vdrag) return;
+      f.x = e.clientX; f.y = e.clientY;
+      const P = [...fingers.values()], Q = g0.P, M = g0.m;
+      if (!gMoved) { if (Math.hypot(P[0].x - Q[0].x, P[0].y - Q[0].y) < (e.pointerType === 'mouse' ? 3 : 8)) return; gStart(); }
+      let k = 1, ph = 0, mx, my, m0x, m0y;
+      if (P.length >= 2 && Q.length >= 2) {
+        const [a, b] = P, [a0, b0] = Q;
+        k = Math.hypot(b.x - a.x, b.y - a.y) / (Math.hypot(b0.x - a0.x, b0.y - a0.y) || 1);
+        ph = angDiff(Math.atan2(b.y - a.y, b.x - a.x), Math.atan2(b0.y - a0.y, b0.x - a0.x));
+        if (!rotOn) {
+          if (Math.abs(ph) > 0.17) {
+            rotOn = true;
+            // מעבר לקופסה הריבועית באמצע התנועה: המרכז נשאר במקום
+            if (layout(true)) map.invalidateSize({ animate: false });
+            gBase(); return;
+          }
+          ph = 0;
+        }
+        mx = (a.x + b.x) / 2; my = (a.y + b.y) / 2; m0x = (a0.x + b0.x) / 2; m0y = (a0.y + b0.y) / 2;
+      } else if (gBtn === 2) {
+        // עכבר, כפתור ימני: סיבוב סביב מרכז המסך
+        ph = angDiff(Math.atan2(P[0].y - M.y, P[0].x - M.x), Math.atan2(Q[0].y - M.y, Q[0].x - M.x));
+        if (layout(true)) { map.invalidateSize({ animate: false }); }
+        mx = m0x = M.x; my = m0y = M.y;
+      } else { mx = P[0].x; my = P[0].y; m0x = Q[0].x; m0y = Q[0].y; }
+      // הנקודה שהייתה מתחת לאצבעות נשארת מתחתן: T = mid - M + k·R(ph)·(M + T0 - mid0)
+      const c = Math.cos(ph), sn = Math.sin(ph), vx = M.x + g0.gx - m0x, vy = M.y + g0.gy - m0y;
+      gx = mx - M.x + k * (c * vx - sn * vy); gy = my - M.y + k * (sn * vx + c * vy);
+      gk = g0.gk * k; th = g0.th + ph;
+      applyRot();
+    });
+    const gEnd = e => {
+      if (!fingers.delete(e.pointerId)) return;
+      if (fingers.size) { gBase(); return; }
+      g0 = null;
+      if (!gMoved) return;
+      // אחרי תנועה הדפדפן עלול לשלוח "click": לא מסמנים עץ בגללו
+      skipClick = true; setTimeout(() => { skipClick = false; }, 400);
+      gCommit();
+    };
+    mapEl.addEventListener('pointerup', gEnd);
+    mapEl.addEventListener('pointercancel', gEnd);
+    mapEl.addEventListener('contextmenu', e => e.preventDefault());
+    // סוף התנועה: מרכז, זום וסיבוב חדשים במפה, וה-CSS הזמני מתאפס
+    function gCommit() {
+      stage.style.background = stageBg || ''; mapEl.style.overflow = '';
+      const z0 = map.getZoom(), m = stageMid();
+      const ll = map.containerPointToLatLng(toCont(m.x, m.y));
+      let z = z0 + Math.log2(gk);
+      let a = angDiff(th, 0);
+      if (Math.abs(a) < 0.07) a = 0;
+      rot = th = a; gx = gy = 0; gk = 1;
+      if (layout(!!rot)) map.invalidateSize({ pan: false, animate: false });
+      applyRot();
+      if (Math.abs(z - z0) < 1e-3) {
+        const p = map.latLngToContainerPoint(ll), sz = map.getSize();
+        map.panBy([p.x - sz.x / 2, p.y - sz.y / 2], { animate: false });
+      } else {
+        // הזום נשאר כמו שהאצבעות השאירו אותו (בלי קפיצה לרבע הקרוב)
+        const snap = map.options.zoomSnap; map.options.zoomSnap = 0;
+        map.setView(ll, z, { animate: false });
+        map.options.zoomSnap = snap;
+      }
+      redraw(); showNorth();
+    }
+    function setRot(a) {
+      rot = th = a;
+      if (layout(!!a)) map.invalidateSize({ animate: false });
+      applyRot(); redraw(); showNorth();
+    }
+    const onResize = () => { if (big) { layout(true); map.invalidateSize({ animate: false }); } };
+    root.addEventListener('resize', onResize);
+    // כפתורי זום, וחץ צפון שמופיע כשהמפה מסובבת: נגיעה בו מחזירה את הצפון (או את השרטוט) ישר למעלה
+    const northIco = document.createElement('span');
+    northIco.className = 'pz-ico';
+    northIco.innerHTML = '<svg viewBox="0 0 24 24" width="26" height="26"><path d="M12 2l5 10H7z" fill="#e53935"/><path d="M12 22l5-10H7z" fill="#9e9e9e"/></svg>';
+    const northBtn = h('button', { class: 'pz-north', title: itm ? 'צפון למעלה' : 'השרטוט ישר', 'aria-label': itm ? 'צפון למעלה' : 'השרטוט ישר', onclick: () => setRot(0) }, northIco);
+    function showNorth() { northBtn.hidden = !rot; northIco.style.transform = `rotate(${rot}rad)`; }
+    stage.append(h('div', { class: 'plan-zoom' },
+      h('div', { class: 'pz-bar' },
+        h('button', { title: 'הגדלה', 'aria-label': 'הגדלה', onclick: () => map.zoomIn() }, '+'),
+        h('button', { title: 'הקטנה', 'aria-label': 'הקטנה', onclick: () => map.zoomOut() }, '−')),
+      northBtn));
+    showNorth();
 
     // עצים שכבר בסקר (למשל מסקר ישן או מהשטח) ועוד לא סומנו במדידה: הסימון הבא מקבל את המספר של הראשון מהם,
     // ובסוף ההקלדה המיקום עובר לעץ הקיים במקום ליצור עץ כפול. אחרי שכולם סומנו ממשיכים מהמספר הבא
@@ -1413,7 +1562,7 @@
     // הזווית של הצפון במסך (ברדיאנים, 0 = ימינה). במפה רגילה הצפון למעלה; בשרטוט מכויל הוא יכול להיות מסובב
     function northAngle() {
       const a = map.latLngToContainerPoint(llOfGps(gpsPos.lat, gpsPos.lon)), b = map.latLngToContainerPoint(llOfGps(gpsPos.lat + 0.0002, gpsPos.lon));
-      return Math.atan2(b.y - a.y, b.x - a.x);
+      return Math.atan2(b.y - a.y, b.x - a.x) + rot;   // + סיבוב המפה: האלומה מצוירת במסגרת המסך
     }
     // כיוון במעלות מהצפון: מהמצפן, ואם אין מצפן אז כיוון התנועה בהליכה
     function heading() {
@@ -1580,7 +1729,8 @@
       stopGps();
       endTyping();
       document.removeEventListener('keydown', onKey, true);
-      { const c0 = map.getCenter(), z0 = map.getZoom(); if (Number.isFinite(c0.lat) && Number.isFinite(c0.lng) && Number.isFinite(z0)) DB.setKV('planView:' + s.id, { c: c0, z: z0 }); }
+      { const c0 = map.getCenter(), z0 = map.getZoom(); if (Number.isFinite(c0.lat) && Number.isFinite(c0.lng) && Number.isFinite(z0)) DB.setKV('planView:' + s.id, { c: c0, z: z0, r: rot }); }
+      root.removeEventListener('resize', onResize);
       map.remove(); ov.remove();
       $$('.plan-flash').forEach(x => x.remove());
       done(openId || null);

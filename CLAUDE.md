@@ -76,7 +76,7 @@ sit in user data; they are ignored.
 | construction-pdf.js | ConstructionPdf | full construction PDF in-app |
 | dwgplan.js | Plan | DWG/DXF read (libredwg wasm, lazy), ITM coords, surveyor trees, statuses, DXF markup |
 | planformats.js | PlanFormats | DXF / PDF / DWFx / image plans |
-| planview.js | PlanView | the plan screen: tap surveyor tree / empty spot, numbers, areas, renumber |
+| planview.js | PlanView | the plan screen: tap surveyor tree / empty spot, numbers, areas, renumber; own finger gestures (pan, pinch, two-finger rotate, right-drag rotate) — the map box is CSS-rotated, touches mapped back by `toCont`, trees/numbers drawn upright via `toScr`, north button resets |
 | pdfvec.js | PdfVec | vector PDF from HTML pages (pdf-lib + fontkit) used by all PDFs; in-app PDF viewer |
 | quotes.js / quote-print.js / quotes-ui.js | Quotes / QuotePrint / QuotesUI | price quotes from Word templates (template/quotes/*.dotx): parse/build docx, PDF, screens |
 | cadlink.js | CadLink | BricsCAD sync via tsv files + `oritrees://` link (desktop helper in tools/bricscad) |
