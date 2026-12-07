@@ -10,6 +10,20 @@
   };
   // המרחק מראש תיבת האות לקו הבסיס, ביחס לגודל הגופן (נמדד בדפדפן עצמו, כי הוא תלוי במערכת)
   let ASC = 1854 / 2048;
+
+  // עובי קו מדויק: הדפדפן מעגל כל מסגרת דקה מ-1px ל-1px שלם (0.375pt, 0.6pt ו-1.3pt יוצאים כולם 0.75pt),
+  // ולכן עמוד שרוצה קו דק אמיתי כותב גם --pdf-bw (למשל 0.375pt) והקו נכתב ל-PDF בעובי הזה. לא עובר בירושה לילדים
+  let bwReg = false;
+  function regBw() {
+    if (bwReg) return; bwReg = true;
+    try { if (window.CSS && CSS.registerProperty) CSS.registerProperty({ name: '--pdf-bw', syntax: '<length>', inherits: false, initialValue: '0px' }); } catch (e) { /* כבר רשום */ }
+  }
+  function exactBw(cs) {
+    const v = (cs.getPropertyValue('--pdf-bw') || '').trim();
+    const n = parseFloat(v);
+    if (!(n > 0)) return 0;
+    return /pt$/.test(v) ? n * 4 / 3 : n; // ב-px כמו שאר המידות
+  }
   function measureAscent(holder) {
     const probe = document.createElement('div');
     probe.style.cssText = 'position:absolute;left:0;top:0;font-family:RepArial,Arial,sans-serif;font-size:100px;line-height:normal;white-space:nowrap';
@@ -72,13 +86,15 @@
       const r = el.getBoundingClientRect();
       if (r.width <= 0 || r.height <= 0) continue;
       const x = r.left - base.left, y = r.top - base.top;
+      const exact = exactBw(cs);
       const bg = parseColor(cs.backgroundColor);
       if (bg && el !== page) out.fills.push({ x, y, w: r.width, h: r.height, c: bg });
       for (const [side, bx, by, bw, bh] of [
         ['Top', x, y, r.width, null], ['Bottom', x, y + r.height, r.width, null],
         ['Left', x, y, null, r.height], ['Right', x + r.width, y, null, r.height]]) {
-        const w = parseFloat(cs[`border${side}Width`]);
+        let w = parseFloat(cs[`border${side}Width`]);
         if (!(w > 0) || cs[`border${side}Style`] === 'none') continue;
+        if (exact) w = exact;
         const c = parseColor(cs[`border${side}Color`]);
         if (!c) continue;
         // הקו בתוך גבולות האלמנט, כמו בדפדפן
@@ -163,6 +179,7 @@
     opts = opts || {};
     await loadLibs();
     const { PDFDocument, rgb, PageSizes } = root.PDFLib;
+    regBw();
     const holder = document.createElement('div');
     if (opts.rootId) holder.id = opts.rootId;
     holder.style.cssText = 'display:block;position:fixed;left:-100000px;top:0;width:2000px;pointer-events:none';

@@ -30,9 +30,10 @@
 #cpdfRoot h2{font-size:13pt;margin-bottom:4pt}
 #cpdfRoot table{border-collapse:collapse;margin:0 auto;table-layout:fixed}
 /* קווים: מסגרת חיצונית עבה (על הטבלה), קווים פנימיים רגילים. PdfVec מצייר את הגבול של כל תא בתוך התא,
-   כך ששני תאים שכנים יוצרים יחד קו של 0.75pt (ori, 1.225.0) */
-#cpdfRoot table{border:1.5pt solid #000}
-#cpdfRoot td,#cpdfRoot th{border:0.375pt solid #000;padding:0 2pt;font-size:8.5pt;line-height:1.2;overflow:hidden;text-align:center;vertical-align:middle;font-weight:400}
+   כך ששני תאים שכנים יוצרים יחד קו של 0.6pt, כמו בדוח היציבות (ori, 1.225.0). --pdf-bw: העובי המדויק ל-PDF (הדפדפן מעגל ל-1px,
+   ואז הקווים הפנימיים יצאו עבים כמו המסגרת, ori 1.242.0) */
+#cpdfRoot table{border:1.5pt solid #000;--pdf-bw:1.5pt}
+#cpdfRoot td,#cpdfRoot th{border:0.3pt solid #000;--pdf-bw:0.3pt;padding:0 2pt;font-size:8.5pt;line-height:1.2;overflow:hidden;text-align:center;vertical-align:middle;font-weight:400}
 #cpdfRoot th{background:#00B0F0;vertical-align:bottom;line-height:1.15}
 #cpdfRoot td.r{text-align:right}
 #cpdfRoot td.nw{white-space:nowrap}

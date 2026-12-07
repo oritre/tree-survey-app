@@ -108,12 +108,41 @@
     return show;
   }
 
-  function borderCss(spec) {
-    if (!spec) return null;
-    const [style, color] = spec;
-    const w = { hair: 0.4, thin: 0.6, medium: 1.3, thick: 2, double: 2, dashed: 0.6, dotted: 0.6, mediumDashed: 1.3 }[style] || 0.6;
-    const st = /dash/i.test(style) ? 'dashed' : /dot/i.test(style) ? 'dotted' : style === 'double' ? 'double' : 'solid';
-    return { w, css: `${w}pt ${st} #${color || '000'}` };
+  // (ori, 1.242.0) בכל טבלה רק המסגרת החיצונית עבה; כל הקווים בפנים (גם הכותרת וגם תאי התמונות) דקים,
+  // בלי קשר לעובי שבתבנית. --pdf-bw שומר את העובי המדויק ב-PDF (הדפדפן מעגל כל קו דק ל-1px)
+  const LINE_IN = 0.6, LINE_OUT = 1.5;
+  function lineDiv(horiz, a, s0, s1, w, style, color) {
+    const css = `${w}pt ${style} #${color}`;
+    return horiz
+      ? `<div class="pb" style="left:${s0}pt;top:${a - w / 2}pt;width:${s1 - s0}pt;height:0;border-top:${css};--pdf-bw:${w}pt"></div>`
+      : `<div class="pb" style="left:${a - w / 2}pt;top:${s0}pt;width:0;height:${s1 - s0}pt;border-left:${css};--pdf-bw:${w}pt"></div>`;
+  }
+  // segs: קווים {horiz, a (y לקו אופקי, x לאנכי), s0, s1}. קווים שנוגעים זה בזה הם טבלה אחת; לכל טבלה מסגרת עבה סביבה
+  function tableLines(segs) {
+    const seen = new Set();
+    segs = segs.filter(g => { const k = [g.horiz, g.a, g.s0, g.s1].map(v => typeof v === 'number' ? v.toFixed(2) : v).join('|'); return !seen.has(k) && seen.add(k); });
+    const E = 0.5, n = segs.length, par = segs.map((_, i) => i);
+    const find = i => { while (par[i] !== i) i = par[i] = par[par[i]]; return i; };
+    const box = g => g.horiz ? [g.s0, g.a, g.s1, g.a] : [g.a, g.s0, g.a, g.s1];
+    const bx = segs.map(box);
+    for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
+      const p = bx[i], q = bx[j];
+      if (p[0] - E <= q[2] && q[0] - E <= p[2] && p[1] - E <= q[3] && q[1] - E <= p[3]) par[find(i)] = find(j);
+    }
+    const groups = new Map();
+    segs.forEach((g, i) => {
+      const k = find(i), b = bx[i], cur = groups.get(k);
+      if (!cur) groups.set(k, { x0: b[0], y0: b[1], x1: b[2], y1: b[3], color: g.color });
+      else { cur.x0 = Math.min(cur.x0, b[0]); cur.y0 = Math.min(cur.y0, b[1]); cur.x1 = Math.max(cur.x1, b[2]); cur.y1 = Math.max(cur.y1, b[3]); }
+    });
+    const parts = segs.map(g => lineDiv(g.horiz, g.a, g.s0, g.s1, LINE_IN, g.style, g.color));
+    for (const t of groups.values()) {
+      if (t.x1 - t.x0 < 1 || t.y1 - t.y0 < 1) continue; // קו בודד, לא טבלה
+      const o = LINE_OUT / 2; // הפינות נסגרות
+      parts.push(lineDiv(true, t.y0, t.x0 - o, t.x1 + o, LINE_OUT, 'solid', t.color), lineDiv(true, t.y1, t.x0 - o, t.x1 + o, LINE_OUT, 'solid', t.color),
+        lineDiv(false, t.x0, t.y0, t.y1, LINE_OUT, 'solid', t.color), lineDiv(false, t.x1, t.y0, t.y1, LINE_OUT, 'solid', t.color));
+    }
+    return parts;
   }
 
   function textHtml(cell, value, style) {
@@ -181,7 +210,7 @@
       let y = 0;
       for (const r of pr) { top[r] = Y0 + KY * y; y += L.rows[r][0]; bottom[r] = Y0 + KY * y; }
       const onPage = new Set(pr);
-      const parts = [];
+      const parts = [], segs = [];
       let content = false;
 
       // רקע ומסגרות לכל תא
@@ -197,21 +226,18 @@
           const sides = { t: st.b.t, b: st.b.b, r: st.b.l, l: st.b.r };
           const mm = inMerge.get(ref);
           for (const [side, spec] of Object.entries(sides)) {
-            const b = borderCss(spec);
-            if (!b) continue;
+            if (!spec) continue;
             // בתוך תא ממוזג אין קווים פנימיים
             if (mm && ((side === 't' && r > mm[0]) || (side === 'b' && r < mm[2]) || (side === 'r' && c > mm[1]) || (side === 'l' && c < mm[3]))) continue;
             content = true;
-            if (side === 't' || side === 'b') {
-              const yy = side === 't' ? y0 : y1;
-              parts.push(`<div class="pb" style="left:${x0}pt;top:${yy - b.w / 2}pt;width:${x1 - x0}pt;height:0;border-top:${b.css}"></div>`);
-            } else {
-              const xx = side === 'r' ? x1 : x0;
-              parts.push(`<div class="pb" style="left:${xx - b.w / 2}pt;top:${y0}pt;width:0;height:${y1 - y0}pt;border-left:${b.css}"></div>`);
-            }
+            const style = /dash/i.test(spec[0]) ? 'dashed' : /dot/i.test(spec[0]) ? 'dotted' : 'solid', color = spec[1] || '000';
+            if (side === 't' || side === 'b') segs.push({ horiz: true, a: side === 't' ? y0 : y1, s0: x0, s1: x1, style, color });
+            else segs.push({ horiz: false, a: side === 'r' ? x1 : x0, s0: y0, s1: y1, style, color });
           }
         }
       }
+
+      parts.push(...tableLines(segs));
 
       // טקסט ותמונות
       for (const r of pr) for (let c = c0; c <= c1; c++) {
@@ -520,7 +546,7 @@
   async function photosPdf(items, getPhotoBlob, onProgress) {
     const MM = 72 / 25.4;
     const W = PAGE_H, H = PAGE_W; // לרוחב
-    const COLS = 6, ROWS = 2, ML = 12, MR = 12, MT = 33, MB = 18, NUMBOX = 8, PAD = 2, LINE = 0.3;
+    const COLS = 6, ROWS = 2, ML = 12, MR = 12, MT = 33, MB = 18, NUMBOX = 8, PAD = 2;
     const pageWmm = W / MM, pageHmm = H / MM;
     const cellW = (pageWmm - ML - MR) / COLS, cellH = (pageHmm - MT - MB) / ROWS, imgH = cellH - NUMBOX;
     const esc = v => String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -545,7 +571,26 @@
     };
     await Promise.all([work(), work(), work()]);
     const logo = await new Promise(res => { const im = new Image(); im.onload = () => res(im.naturalHeight / im.naturalWidth); im.onerror = () => res(null); im.src = 'template/build-logo.png'; });
-    const box = (x, y, w, h, extra) => `<div class="pa" style="left:${pt(x)};top:${pt(y)};width:${pt(w)};height:${pt(h)};border:${pt(LINE)} solid #000;${extra || ''}"></div>`;
+    // (ori, 1.242.0) קווים דקים בין התאים ובין התווית לתמונה, ומסגרת עבה רק סביב כל הרשת (גם כשהשורה האחרונה חלקית)
+    const P = v => v * MM;
+    const gridLines = (n) => {
+      const segs = [], outer = [], o = LINE_OUT / 2;
+      const at = i => { const row = Math.floor(i / COLS), col = COLS - 1 - (i % COLS); return { row, col, x: ML + col * cellW, y: MT + row * cellH }; };
+      const has = (row, col) => row >= 0 && row < ROWS && col >= 0 && col < COLS && row * COLS + (COLS - 1 - col) < n;
+      for (let i = 0; i < n; i++) {
+        const { row, col, x, y } = at(i);
+        const x0 = P(x), x1 = P(x + cellW), y0 = P(y), ym = P(y + NUMBOX), y1 = P(y + cellH);
+        segs.push({ horiz: true, a: y0, s0: x0, s1: x1 }, { horiz: true, a: ym, s0: x0, s1: x1 }, { horiz: true, a: y1, s0: x0, s1: x1 },
+          { horiz: false, a: x0, s0: y0, s1: y1 }, { horiz: false, a: x1, s0: y0, s1: y1 });
+        if (!has(row - 1, col)) outer.push(lineDiv(true, y0, x0 - o, x1 + o, LINE_OUT, 'solid', '000'));
+        if (!has(row + 1, col)) outer.push(lineDiv(true, y1, x0 - o, x1 + o, LINE_OUT, 'solid', '000'));
+        if (!has(row, col - 1)) outer.push(lineDiv(false, x0, y0 - o, y1 + o, LINE_OUT, 'solid', '000'));
+        if (!has(row, col + 1)) outer.push(lineDiv(false, x1, y0 - o, y1 + o, LINE_OUT, 'solid', '000'));
+      }
+      const seen = new Set();
+      return segs.filter(g => { const k = [g.horiz, g.a.toFixed(2), g.s0.toFixed(2), g.s1.toFixed(2)].join('|'); return !seen.has(k) && seen.add(k); })
+        .map(g => lineDiv(g.horiz, g.a, g.s0, g.s1, LINE_IN, 'solid', '000')).join('') + outer.join('');
+    };
     const pages = [];
     const per = COLS * ROWS, total = Math.max(1, Math.ceil(items.length / per));
     const footW = pageWmm * 0.75;
@@ -554,9 +599,7 @@
       items.slice(pg * per, pg * per + per).forEach((it, idx) => {
         const row = Math.floor(idx / COLS), col = COLS - 1 - (idx % COLS);
         const x = ML + col * cellW, y = MT + row * cellH;
-        cells += box(x, y, cellW, NUMBOX) +
-          `<div class="pt" style="left:${pt(x)};top:${pt(y)};width:${pt(cellW)};height:${pt(NUMBOX)};justify-content:center;align-items:center;font-size:10pt;padding:0">${esc(it.label)}</div>` +
-          box(x, y + NUMBOX, cellW, imgH);
+        cells += `<div class="pt" style="left:${pt(x)};top:${pt(y)};width:${pt(cellW)};height:${pt(NUMBOX)};justify-content:center;align-items:center;font-size:10pt;padding:0">${esc(it.label)}</div>`;
         const p = pics[pg * per + idx];
         if (p) {
           const bw = cellW - 2 * PAD, bh = imgH - 2 * PAD, k = Math.min(bw / p.w, bh / p.h);
@@ -566,7 +609,7 @@
       });
       pages.push(`<div class="pg" style="width:${W}pt;height:${H}pt">` +
         (logo ? `<img class="pa" src="template/build-logo.png" style="left:${pt(ML)};top:${pt(8)};width:${pt(40)};height:${pt(40 * logo)}">` : '') +
-        cells +
+        cells + gridLines(Math.min(per, items.length - pg * per)) +
         `<img class="pa" src="template/build-footer.png" style="left:${pt((pageWmm - footW) / 2)};top:${pt(pageHmm - MB + 4)};width:${pt(footW)};height:${pt(footW * 44 / 1474)}">` +
         '</div>');
     }
