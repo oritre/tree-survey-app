@@ -18,7 +18,8 @@ jobs:
   # (1.206) לפני כל עלייה לאוויר: בודקים שהאפליקציה נפתחת בלי רשת ובקליטה חלשה ושעדכון מגיע לבד.
   # אם הבדיקה נכשלת, הגרסה לא עולה והטלפון נשאר בגרסה הקודמת שעובדת
   offline-test:
-    runs-on: ubuntu-latest
+    # (1.244) ubuntu-latest עבר לגרסה ש-playwright 1.47 לא יודע להתקין עליה את הגופנים (install --with-deps נכשל)
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
