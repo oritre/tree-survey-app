@@ -345,10 +345,15 @@
       }
       if (ds.length && Math.min(...ds) > 50) farBlocks.add(n);
     }
+    // בלוק שהוא שרטוט שלם (המדידה כולה הוכנסה כבלוק אחד, כמו "medida" בקק"ל גולני): הוא לא עץ גם אם הוא בשכבת עצים,
+    // והישויות שבתוכו נקראות כאילו הן בשרטוט עצמו (עצי המודד, בלוקים)
+    const DRAWING_MIN = 500;
+    const drawingBlocks = new Set();
+    for (const [n, b] of blocks) if (!/^\*/.test(n) && (b.entities || []).length >= DRAWING_MIN) drawingBlocks.add(n);
     const needSym = new Set(); // רשומות של עצים שצריך לבדוק שיש לידם סמל
     // עץ לפי שכבה: [מזהה, x, y, מספר]
     const treePt = (e, R, p, label) => {
-      if (e.type === 'INSERT' && textBlocks.has(e.name)) return;
+      if (e.type === 'INSERT' && (textBlocks.has(e.name) || drawingBlocks.has(e.name))) return;
       if (TREE_LAYER_RE.test(R.layer || '') || (e.type === 'INSERT' && treeLayerBlocks.has(e.name))) {
         const r = [String(e.handle || ''), p[0], p[1], label || ''];
         if (e.type === 'INSERT' && farBlocks.has(e.name)) needSym.add(r);
@@ -385,6 +390,8 @@
       addText(M, R, p.x, p.y, T.textHeight, T.rotation || 0, T.text, ha > 2 ? 0 : ha, va, T.xScale, T.styleName);
     }
 
+    // ישות "ברמה העליונה": בשרטוט עצמו, או ישירות בתוך בלוק שהוא שרטוט שלם
+    const top = (depth, P) => depth === 0 || (P && P.flat === depth);
     function walk(list, M, depth, P) {
       for (const e of list || []) {
         if (e.isVisible === false) continue;
@@ -408,7 +415,7 @@
             }
             case 'CIRCLE':
               add(arcPts(e.center.x, e.center.y, e.radius, 0, Math.PI * 2).map(p => ap(M, p[0], p[1])), R);
-              if (depth === 0) treePt(e, R, ap(M, e.center.x, e.center.y));
+              if (top(depth, P)) treePt(e, R, ap(M, e.center.x, e.center.y));
               break;
             case 'ARC': add(arcPts(e.center.x, e.center.y, e.radius, e.startAngle, e.endAngle).map(p => ap(M, p[0], p[1])), R); break;
             case 'ELLIPSE': {
@@ -422,7 +429,7 @@
               }
               add(pts, R); break;
             }
-            case 'POINT': if (e.position) { const p = ap(M, e.position.x, e.position.y); add([p, p], R); if (depth === 0) treePt(e, R, p); } break;
+            case 'POINT': if (e.position) { const p = ap(M, e.position.x, e.position.y); add([p, p], R); if (top(depth, P)) treePt(e, R, p); } break;
             case 'SOLID': case 'TRACE': {
               const c = e.corner1 && [e.corner1, e.corner2, e.corner4 || e.corner3, e.corner3].filter(Boolean);
               if (c && c.length >= 3) fills.push({ s: styleOf(R.col, -1), loops: [c.map(p => ap(M, p.x, p.y))], l: LI(R.layer) });
@@ -450,7 +457,7 @@
             }
             case 'INSERT': {
               const p = ap(M, e.insertionPoint.x, e.insertionPoint.y);
-              if (depth === 0) {
+              if (top(depth, P) && !drawingBlocks.has(e.name)) {
                 const lab = attrLabel(e);
                 const ir = [String(e.handle || ''), p[0], p[1], lab];
                 if (farBlocks.has(e.name)) needSym.add(ir);
@@ -458,7 +465,8 @@
                 treePt(e, R, p, lab);
               }
               // ערכי התכונות (ATTRIB) כבר במיקום הסופי שלהם, במערכת של מי שמכיל את הבלוק
-              const PI = { inBlock: true, layer: R.layer, col: R.col, lt: R.lt };
+              // בתוך שרטוט שלם (drawingBlocks): הישויות ברמה העליונה שלו נחשבות כמו בשרטוט עצמו
+              const PI = { inBlock: true, layer: R.layer, col: R.col, lt: R.lt, flat: top(depth, P) && drawingBlocks.has(e.name) ? depth + 1 : -1 };
               for (const a of e.attribs || []) {
                 if (a.isVisible === false || (a.flags & 1)) continue;
                 const RA = resolve(a, PI);
