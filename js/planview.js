@@ -273,28 +273,33 @@
       // קווים, לפי סגנון (צבע וקווקוו)
       cx.lineWidth = 1; cx.lineCap = 'round'; cx.lineJoin = 'round';
       if (!hasStyle) { cx.globalAlpha = g.image ? 0.45 : 0.9; }
+      // (1.243.1) נתיב אחד ענק לכל צבע הפיל את מעבד הגרפיקה בטאבלט (מסך לבן לחצי שנייה, והמדידה מתאפסת):
+      // מציירים בחלקים של עד 3,000 קטעים, וקו שקטן מחצי פיקסלים במסך לא מצויר
+      const tinyPx = 0.5 / sc, CHUNK = 3000;
       for (const [si, list] of cad.groups) {
         const st = hasStyle ? g.st[si] : [0x333333, -1];
-        cx.beginPath(); W();
-        let any = false;
-        for (const i of list) {
-          if (!vis(i) || !pathOn(i)) continue;
-          const p = g.paths[i];
-          cx.moveTo(p[0], p[1]);
-          if (p.length === 4 && p[0] === p[2] && p[1] === p[3]) { cx.lineTo(p[0] + 0.5 / sc, p[1]); any = true; continue; }
-          for (let k = 2; k < p.length; k += 2) cx.lineTo(p[k], p[k + 1]);
-          any = true;
-        }
-        S();
-        if (!any) continue;
         const dash = st[1] >= 0 && g.dash && g.dash[st[1]];
+        let dpx = [];
         if (dash) {
           let px = dash.map(v => Math.max(v === 0 ? 1 : 0.5, Math.abs(v) * sc));
           if (dash[0] < 0) px = px.slice(1).concat(px[0]);
           if (px.length % 2) px = px.concat(px);
-          cx.setLineDash(px.reduce((x, y) => x + y, 0) < 4 ? [] : px);
-        } else cx.setLineDash([]);
-        cx.strokeStyle = g.image ? '#000' : css(st[0]); cx.stroke();
+          dpx = px.reduce((x, y) => x + y, 0) < 4 ? [] : px;
+        }
+        const color = g.image ? '#000' : css(st[0]);
+        let segs = 0;
+        const flush = () => { S(); cx.setLineDash(dpx); cx.strokeStyle = color; cx.stroke(); cx.beginPath(); W(); segs = 0; };
+        cx.beginPath(); W();
+        for (const i of list) {
+          if (!vis(i) || !pathOn(i)) continue;
+          if (cad.bb[i * 4 + 2] - cad.bb[i * 4] < tinyPx && cad.bb[i * 4 + 3] - cad.bb[i * 4 + 1] < tinyPx) continue;
+          const p = g.paths[i];
+          cx.moveTo(p[0], p[1]);
+          if (p.length === 4 && p[0] === p[2] && p[1] === p[3]) { cx.lineTo(p[0] + 0.5 / sc, p[1]); segs++; }
+          else { for (let k = 2; k < p.length; k += 2) cx.lineTo(p[k], p[k + 1]); segs += p.length / 2; }
+          if (segs > CHUNK) flush();
+        }
+        if (segs) flush(); else S();
       }
       cx.setLineDash([]); cx.globalAlpha = 1;
       // טקסטים: גובה הטקסט בקובץ הוא גובה האותיות, ובקנבס גודל הגופן גדול בערך פי 1.4
