@@ -523,11 +523,20 @@
     const span = Math.max(view[2] - view[0], view[3] - view[1], 50);
     const far = (x, y) => Math.abs(x - ox) > span * 20 || Math.abs(y - oy) > span * 20;
     const r2 = v => Math.round(v * 100) / 100, r3 = v => Math.round(v * 1000) / 1000;
+    // (v6) קווים זעירים (קטנים מ-1/100,000 מהאזור, כ-1 ס"מ במדידה של קילומטר) וקווים כפולים לא נשמרים:
+    // לא רואים אותם בשום הגדלה, ובקובץ Revit שהוכנס למדידה (SRV_GOLANI, בלוק binuy) הם 85% מהנקודות והפילו את הטאבלט
+    const tiny = span * 1e-5, seen = new Set();
     const P = [], PS = [], PL = [];
     for (const p of paths) {
       if (p.pts.every(q => far(q[0], q[1]))) continue;
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (const q of p.pts) { if (q[0] < x0) x0 = q[0]; if (q[0] > x1) x1 = q[0]; if (q[1] < y0) y0 = q[1]; if (q[1] > y1) y1 = q[1]; }
+      if (x1 - x0 < tiny && y1 - y0 < tiny) continue;
       const flat = [];
       for (const q of p.pts) flat.push(r3(q[0] - ox), r3(q[1] - oy));
+      const key = p.s + '|' + (p.l || 0) + '|' + flat.join(',');
+      if (seen.has(key)) continue;
+      seen.add(key);
       P.push(flat); PS.push(p.s); PL.push(p.l || 0);
     }
     const TX = texts.filter(t => !far(t.x, t.y)).map(t => [r3(t.x - ox), r3(t.y - oy), r3(t.h), Math.round(t.r * 1e4) / 1e4, t.t, t.s, t.ha, t.va, Math.round(t.wf * 100) / 100, t.lg, t.l || 0]);
@@ -541,7 +550,7 @@
     const BD = bounds.map(b => ({ layer: b.layer, pts: b.pts.map(q => [r2(q[0] - ox), r2(q[1] - oy)]) }));
     // רשימת השכבות: שם וצבע השכבה (לחלון השכבות)
     const LY = layNames.map(n => { const L = layers.get(n); return [n, L ? (L.color != null && L.colorIndex === 257 ? L.color : aci(Math.abs(L.colorIndex == null ? 7 : L.colorIndex))) : -1]; });
-    return { v: 5, tpts: TP, layers: LY, pl: PL, fll: FLL, bounds: BD, crs: itm ? 'itm' : 'local', ox, oy, view: view.map((v, i) => r2(v - (i % 2 ? oy : ox))), paths: P, ps: PS, st: styles, dash: dashes, texts: TX, fills: FL, inserts: ins, treeBlock };
+    return { v: 6, tpts: TP, layers: LY, pl: PL, fll: FLL, bounds: BD, crs: itm ? 'itm' : 'local', ox, oy, view: view.map((v, i) => r2(v - (i % 2 ? oy : ox))), paths: P, ps: PS, st: styles, dash: dashes, texts: TX, fills: FL, inserts: ins, treeBlock };
   }
 
   // עצי המודד: [{h, x, y, name}] בקואורדינטות המקוריות
