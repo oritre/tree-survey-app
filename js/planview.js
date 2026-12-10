@@ -198,10 +198,17 @@
     let hits = [];   // [{kind, id, x, y, r}] לנגיעה
     let boxes = [];  // מלבני מספרים: נגיעה במספר בוחרת את העץ שלו
 
+    let lowGfx = !!(await DB.getKV('planLowGfx', false));
     const Overlay = L.Layer.extend({
       onAdd(m) {
         this._c = L.DomUtil.create('canvas', 'plan-canvas leaflet-zoom-animated');
         m.getPane('overlayPane').appendChild(this._c);
+        // (1.243.2) מעבד גרפיקה חלש (Lenovo Tab) איבד את הציור: מסך לבן לחצי שנייה והמדידה ריקה.
+        // מכאן והלאה במכשיר הזה: מצב חסכוני (פחות פיקסלים), ומציירים מחדש כשהציור חוזר
+        this._c.addEventListener('contextlost', () => {
+          if (!lowGfx) { lowGfx = true; DB.setKV('planLowGfx', true); toast('מעבד הגרפיקה של הטאבלט איבד את הציור. עובר למצב חסכוני', 4000); }
+        });
+        this._c.addEventListener('contextrestored', () => this._ev());
         // כמה אירועי מפה ברצף (setView) = ציור אחד
         this._ev = () => { if (!this._raf) this._raf = requestAnimationFrame(() => { this._raf = 0; if (this._c.isConnected) this.redraw(); }); };
         m.on('moveend zoomend viewreset resize', this._ev, this);
@@ -216,12 +223,18 @@
       },
       redraw() {
         // בקופסה הריבועית (מפה מסובבת) כבר יש שוליים מחוץ למסך, אז פחות ריפוד
-        const size = map.getSize(), pad = size.multiplyBy(big ? 0.12 : 0.3).round();
+        const size = map.getSize(), pad = size.multiplyBy(big ? 0.12 : 0.2).round();
         this._pad = pad;
-        const c = this._c, dpr = root.devicePixelRatio || 1, W = size.x + pad.x * 2, H = size.y + pad.y * 2;
-        c.width = W * dpr; c.height = H * dpr; c.style.width = W + 'px'; c.style.height = H + 'px';
+        const c = this._c, W = size.x + pad.x * 2, H = size.y + pad.y * 2;
+        // (1.243.2) לכל היותר 5 מיליון פיקסלים (2.5 במצב חסכוני), והקנבס לא נוצר מחדש בכל תזוזה אלא רק מתנקה
+        const maxPx = lowGfx ? 2.5e6 : 5e6;
+        let dpr = Math.min(root.devicePixelRatio || 1, lowGfx ? 1 : 3);
+        if (W * H * dpr * dpr > maxPx) dpr = Math.sqrt(maxPx / (W * H));
+        const cw = Math.round(W * dpr), ch = Math.round(H * dpr);
+        if (c.width !== cw || c.height !== ch) { c.width = cw; c.height = ch; c.style.width = W + 'px'; c.style.height = H + 'px'; }
         L.DomUtil.setPosition(c, map.containerPointToLayerPoint([0, 0]).subtract(pad));
         const cx = c.getContext('2d');
+        cx.setTransform(1, 0, 0, 1, 0, 0); cx.clearRect(0, 0, cw, ch);
         cx.setTransform(dpr, 0, 0, dpr, pad.x * dpr, pad.y * dpr);
         drawCad(cx, size, pad, dpr);
         // העצים, המספרים והסימונים מצוירים במסגרת של המסך (toScr), כך שהמספרים ישרים גם כשהמפה מסובבת
