@@ -118,8 +118,13 @@
 
   async function thumbUrl(photoId) {
     if (thumbUrls.has(photoId)) return thumbUrls.get(photoId);
-    const p = await DB.getPhoto(photoId);
-    if (!p) return '';
+    let p = await DB.getPhoto(photoId);
+    if (!p) {
+      // סקר ששוחזר מגיבוי בלי קובצי התמונות (הם כבר בגוגל דרייב): רשומה ריקה, והתמונה נטענת מהדרייב
+      const meta = cur && cur.trees.flatMap(t => t.photos || []).find(x => x.id === photoId);
+      if (!meta || !meta.odId) return '';
+      p = { id: photoId, thumb: null, w: meta.w, h: meta.h, cloud: true };
+    }
     if (!p.thumb && !p.blob) { // סקר שנפתח מהענן: התמונה הממוזערת נוצרת פעם אחת ונשמרת
       try {
         const big = await photoBlob(cur, photoId);
