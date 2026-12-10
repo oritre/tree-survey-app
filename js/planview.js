@@ -22,6 +22,7 @@
     s.planPolys = s.planPolys || [];
     const surveyor = root.Plan.surveyorTrees(g, s.plan.treeBlock);
     const svByH = new Map(surveyor.map(t => [t.h, t]));
+    const svGrid = gridIndex(surveyor);
 
     // ---------- מצב ----------
     let mode = 'mark';          // mark | area
@@ -32,6 +33,8 @@
     let drawKind = 'poly';      // poly: תחום רגיל | bound: קו כחול
     let pickBound = false;      // ממתין לנגיעה בקו מהשרטוט
     let boundCand = null;       // הקו שנבחר מהשרטוט, לפני אישור
+    // השרטוט בכרטיס הגרפי (js/plangl.js): glStart, glDraw למטה
+    let glr = null, glCv = null, glKey = '', glRaf = 0;
     let aerial = await DB.getKV('planAerial', false);
     // רקע שחור כמו ב-BricsCAD, כשיש בקובץ צבעים (DWG, DXF)
     const hasStyle = !!(g.st && g.st.length);
@@ -73,7 +76,11 @@
     const LAYERS = g.layers || [];
     let hiddenL = new Set(await DB.getKV('planLayers:' + s.plan.id, []));
     let hidIdx = new Uint8Array(LAYERS.length);
-    const syncHid = () => { hidIdx = new Uint8Array(LAYERS.length); LAYERS.forEach((L, i) => { if (hiddenL.has(L[0])) hidIdx[i] = 1; }); };
+    let hidVer = 0;
+    const syncHid = () => {
+      hidIdx = new Uint8Array(LAYERS.length); LAYERS.forEach((L, i) => { if (hiddenL.has(L[0])) hidIdx[i] = 1; });
+      hidVer++; if (glr) glr.setHidden(hidIdx);
+    };
     syncHid();
     const pathOn = i => !(g.pl && hidIdx[g.pl[i]]);
     const undoBtn = btn('↶', 'בטל פעולה אחרונה', doUndo);
@@ -136,7 +143,9 @@
       } else st.inset = st.width = st.height = st.left = st.top = '';
       const ch = on !== big; big = on; return ch;
     }
-    function applyRot() { mapEl.style.transform = gx || gy || gk !== 1 || th ? `translate(${gx}px,${gy}px) scale(${gk}) rotate(${th}rad)` : ''; }
+    // השרטוט בכרטיס הגרפי (js/plangl.js). בזמן תנועת אצבעות הוא מצויר מחדש בכל פריים במצב האמיתי (חד), ולא נמתח ב-CSS
+    const glLive = () => { if (glr && !glRaf) glRaf = requestAnimationFrame(() => { glRaf = 0; glDraw(); }); };
+    function applyRot() { mapEl.style.transform = gx || gy || gk !== 1 || th ? `translate(${gx}px,${gy}px) scale(${gk}) rotate(${th}rad)` : ''; glLive(); }
     if (last && Number.isFinite(last.r) && last.r) { rot = th = last.r; layout(true); applyRot(); }
     // מרכז המסך (וגם מרכז קופסת המפה כשאין תנועה), בקואורדינטות של הדף
     function stageMid() { const r = stage.getBoundingClientRect(); return { x: r.left + stage.clientLeft + stage.clientWidth / 2, y: r.top + stage.clientTop + stage.clientHeight / 2 }; }
@@ -171,7 +180,7 @@
     // השרטוט עצמו מצויר בקנבס של העצים (drawCad), עם הצבעים, סוגי הקו, המילויים והטקסטים מהקובץ
     const cad = prepCad(g);
     // שרטוט שהוא תמונה (סריקה, צילום)
-    if (g.image && ctx.imageUrl) L.imageOverlay(ctx.imageUrl, [toMap(0, 0), toMap(g.image.w, g.image.h)], { interactive: false }).addTo(map).bringToBack();
+    if (g.image && ctx.imageUrl) L.imageOverlay(ctx.imageUrl, [toMap(0, 0), toMap(g.image.w, g.image.h)], { interactive: false, pane: 'tilePane' }).addTo(map).bringToBack();
     const v = g.view;
     const fit = L.latLngBounds([toMap(v[0] + g.ox, v[1] + g.oy), toMap(v[2] + g.ox, v[3] + g.oy)]);
     // חוזרים למקום האחרון שבו עבדו על הסקר הזה
@@ -199,6 +208,70 @@
     let boxes = [];  // מלבני מספרים: נגיעה במספר בוחרת את העץ שלו
 
     let lowGfx = !!(await DB.getKV('planLowGfx', false));
+    // ---------- השרטוט בכרטיס הגרפי (WebGL) ----------
+    // שכבה מתחת לעצים: הקווים, המילויים והטקסטים עולים לכרטיס פעם אחת, ובתזוזה משתנה רק המטריצה.
+    // בלי WebGL, או אחרי שהכרטיס איבד את הציור פעמיים: drawCad בקנבס של העצים, כמו קודם
+    let glOff = !!(await DB.getKV('planNoGL', false)), glLost = 0;
+    function glStart() {
+      if (glr || glOff || !cad.n || !root.PlanGL) return;
+      const M0 = cadMatrix();
+      if (!M0) return;
+      if (!map.getPane('cadPane')) { const pn = map.createPane('cadPane'); pn.style.zIndex = 350; pn.style.pointerEvents = 'none'; }
+      glCv = L.DomUtil.create('canvas', 'plan-gl', map.getPane('cadPane'));
+      glCv.style.position = 'absolute'; glCv.style.left = glCv.style.top = '0';
+      glr = root.PlanGL.create(glCv, g, {
+        hasStyle, flip: M0.det < 0 ? 1 : -1, cacheId: s.plan.id,
+        onTexts: () => { glKey = ''; glDraw(); },
+        onLost: () => {
+          // הכרטיס איבד את הציור: בינתיים מציירים בקנבס. פעמיים בזמן שהמסך פתוח = מכבים במכשיר הזה (אפשר להדליק ב-⋯)
+          if (document.visibilityState === 'visible' && ++glLost >= 2) { glOff = true; DB.setKV('planNoGL', true); toast('הכרטיס הגרפי איבד את הציור שוב. עובר לציור הרגיל (אפשר להחליף ב-⋯)', 4500); glStop(); }
+          redraw();
+        },
+        onRestored: () => { glKey = ''; glDraw(); redraw(); },
+      });
+      if (!glr) { glCv.remove(); glCv = null; return; }
+      if (hidIdx.some(x => x)) glr.setHidden(hidIdx);
+      map.on('zoomanim', glZoomAnim);
+    }
+    function glStop() {
+      if (!glr) return;
+      map.off('zoomanim', glZoomAnim);
+      glr.destroy(); glr = null; glCv.remove(); glCv = null; glKey = '';
+    }
+    const glOk = () => !!(glr && glr.ok());
+    // הגדלה בכפתורים (אנימציה של Leaflet): בינתיים מותחים, ובסוף מציירים מחדש
+    function glZoomAnim(e) {
+      if (!glCv) return;
+      const sc = map.getZoomScale(e.zoom, map.getZoom()), off = map._latLngBoundsToNewLayerBounds(map.getBounds(), e.zoom, e.center).min;
+      glCv.style.transformOrigin = '0 0';
+      L.DomUtil.setTransform(glCv, off, sc);
+    }
+    // ציור השרטוט במצב הנוכחי, כולל תנועת אצבעות שבאמצע (gx, gy, gk, th)
+    function glDraw() {
+      if (!glOk()) return;
+      const M = cadMatrix();
+      if (!M) return;
+      const z = map.getSize(), C = [z.x / 2, z.y / 2];
+      let A = [M.a, M.b, M.cc, M.dd], P0 = [M.p0.x, M.p0.y], css = '';
+      if (gx || gy || gk !== 1 || th !== rot) {
+        // מה שהאצבעות עושות לקופסת המפה (סביב המרכז), יחסית לסיבוב הקבוע: Q(p) = C + R(-rot)·g + gk·R(th-rot)·(p - C)
+        const ph = th - rot, cs = Math.cos(ph) * gk, sn = Math.sin(ph) * gk, cr = Math.cos(rot), sr = Math.sin(rot);
+        A = [cs * A[0] - sn * A[1], sn * A[0] + cs * A[1], cs * A[2] - sn * A[3], sn * A[2] + cs * A[3]];
+        const qx = P0[0] - C[0], qy = P0[1] - C[1];
+        P0 = [C[0] + cr * gx + sr * gy + cs * qx - sn * qy, C[1] - sr * gx + cr * gy + sn * qx + cs * qy];
+        // הקנבס עצמו מבטל את התנועה של הקופסה, כך שהוא נשאר במקום על המסך
+        css = ` rotate(${-th}rad) scale(${1 / gk}) translate(${-gx}px,${-gy}px) rotate(${rot}rad)`;
+      }
+      const dpr = Math.min(root.devicePixelRatio || 1, lowGfx ? 1 : 2);
+      const fg = onDark() ? [1, 1, 1] : [0, 0, 0];
+      const key = [A.join(), P0.join(), z.x, z.y, dpr, mono, fg[0], hidVer, glr.textsReady()].join('|');
+      const pos = map.containerPointToLayerPoint([0, 0]);
+      glCv.style.transformOrigin = `${C[0]}px ${C[1]}px`;
+      glCv.style.transform = `translate3d(${pos.x}px,${pos.y}px,0)` + css;
+      if (key === glKey) return;
+      glKey = key;
+      glr.render({ A, C: [M.wx, M.wy], P0, W: z.x, H: z.y, dpr, mono, fg, alpha: g.image ? 0.45 : hasStyle ? 1 : 0.9, sc: Math.hypot(A[0], A[1]) });
+    }
     const Overlay = L.Layer.extend({
       onAdd(m) {
         this._c = L.DomUtil.create('canvas', 'plan-canvas leaflet-zoom-animated');
@@ -236,14 +309,17 @@
         const cx = c.getContext('2d');
         cx.setTransform(1, 0, 0, 1, 0, 0); cx.clearRect(0, 0, cw, ch);
         cx.setTransform(dpr, 0, 0, dpr, pad.x * dpr, pad.y * dpr);
-        drawCad(cx, size, pad, dpr);
+        if (!glOk()) drawCad(cx, size, pad, dpr);
         // העצים, המספרים והסימונים מצוירים במסגרת של המסך (toScr), כך שהמספרים ישרים גם כשהמפה מסובבת
         if (rot) { cx.translate(size.x / 2, size.y / 2); cx.rotate(-rot); cx.translate(-size.x / 2, -size.y / 2); }
         draw(cx, size, pad);
       },
     });
     const overlay = new Overlay().addTo(map);
-    const redraw = () => overlay.redraw();
+    // redraw = רק העצים והסימונים. השרטוט מצויר מחדש רק כשהתצוגה זזה או משתנה (glDraw בודק לבד)
+    const redraw = () => { overlay.redraw(); glDraw(); };
+    map.on('moveend zoomend viewreset resize', glLive);
+    glStart();
 
     // פיקסלים למטר בזום הנוכחי
     function ppm() {
@@ -255,21 +331,31 @@
 
     // ---------- ציור השרטוט ----------
     function onDark() { return dark && !(aerial && itm); }
-    function drawCad(cx, size, pad, dpr) {
-      if (!cad.n) return;
-      // מטריצה מקואורדינטות השרטוט (יחסית ל-ox,oy) לפיקסלים במסך. האזור קטן, אז ההיטל כמעט ליניארי
-      let c; try { c = fromMap(map.getCenter()); } catch (_) { return; }
-      if (!Number.isFinite(c[0]) || !Number.isFinite(c[1])) return;
+    // מטריצה מקואורדינטות השרטוט (יחסית ל-ox,oy) לפיקסלים במפה (לא מסובבת). האזור קטן, אז ההיטל כמעט ליניארי
+    function cadMatrix() {
+      let c; try { c = fromMap(map.getCenter()); } catch (_) { return null; }
+      if (!Number.isFinite(c[0]) || !Number.isFinite(c[1])) return null;
       const P = ll => map.latLngToContainerPoint(ll), d0 = 10 / root.Plan.upm(s.plan);
       const p0 = P(toMap(c[0], c[1])), p1 = P(toMap(c[0] + d0, c[1])), p2 = P(toMap(c[0], c[1] + d0));
       const a = (p1.x - p0.x) / d0, b = (p1.y - p0.y) / d0, cc = (p2.x - p0.x) / d0, dd = (p2.y - p0.y) / d0;
       const wx = c[0] - g.ox, wy = c[1] - g.oy, e = p0.x - a * wx - cc * wy, f = p0.y - b * wx - dd * wy;
-      const sc = Math.hypot(a, b);   // פיקסלים ליחידת שרטוט
-      // האזור שבמסך, ביחידות השרטוט
       const det = a * dd - b * cc;
-      const inv = (X, Y) => [(dd * (X - e) - cc * (Y - f)) / det, (-b * (X - e) + a * (Y - f)) / det];
+      if (!Number.isFinite(det) || !det) return null;
+      return { a, b, cc, dd, e, f, wx, wy, p0, det, sc: Math.hypot(a, b) };
+    }
+    // האזור שבמסך (עם ריפוד), ביחידות השרטוט (יחסית ל-ox,oy)
+    function viewRect(M, size, pad) {
+      const inv = (X, Y) => [(M.dd * (X - M.e) - M.cc * (Y - M.f)) / M.det, (-M.b * (X - M.e) + M.a * (Y - M.f)) / M.det];
       const cs = [inv(-pad.x, -pad.y), inv(size.x + pad.x, -pad.y), inv(-pad.x, size.y + pad.y), inv(size.x + pad.x, size.y + pad.y)];
-      const vx0 = Math.min(...cs.map(q => q[0])), vx1 = Math.max(...cs.map(q => q[0])), vy0 = Math.min(...cs.map(q => q[1])), vy1 = Math.max(...cs.map(q => q[1]));
+      return [Math.min(...cs.map(q => q[0])), Math.min(...cs.map(q => q[1])), Math.max(...cs.map(q => q[0])), Math.max(...cs.map(q => q[1]))];
+    }
+    function drawCad(cx, size, pad, dpr) {
+      if (!cad.n) return;
+      const M = cadMatrix();
+      if (!M) return;
+      const { a, b, cc, dd, e, f, sc } = M;
+      // האזור שבמסך, ביחידות השרטוט
+      const [vx0, vy0, vx1, vy1] = viewRect(M, size, pad);
       const fg = onDark() ? '#fff' : '#000';
       const css = col => col < 0 || mono ? fg : '#' + col.toString(16).padStart(6, '0');
       const W = () => cx.setTransform(dpr * a, dpr * b, dpr * cc, dpr * dd, dpr * (e + pad.x), dpr * (f + pad.y));
@@ -404,7 +490,10 @@
       const occ = [];
       // עצים של המודד שעוד לא סומנו
       const svPts = [];
-      for (const t of surveyor) {
+      // רק עצי המודד שבאזור שעל המסך (אינדקס רשת), במקום לחשב את כולם בכל ציור
+      const M = cadMatrix(), vr = M && viewRect(M, size, rot ? L.point(pad.x + size.x / 2, pad.y + size.y / 2) : pad);
+      const svIn = vr ? svGrid.query(vr[0] + g.ox, vr[1] + g.oy, vr[2] + g.ox, vr[3] + g.oy) : surveyor;
+      for (const t of svIn) {
         if (used.has(t.h)) continue;
         const p = P(llOf('s', t.x, t.y));
         if (!inView(p)) continue;
@@ -566,13 +655,26 @@
     }
 
     // ---------- נגיעות ----------
+    // אינדקס רשת (תאים של 64 פיקסלים) של הנקודות שצוירו, לנגיעה מהירה גם כשיש אלפי עצים
+    let hitIdx = null, hitIdxOf = null;
+    function hitsNear(x, y, R) {
+      if (hitIdxOf !== hits) {
+        hitIdxOf = hits; hitIdx = new Map();
+        for (const t of hits) { const k = Math.floor(t.x / 64) + ',' + Math.floor(t.y / 64); let L2 = hitIdx.get(k); if (!L2) hitIdx.set(k, L2 = []); L2.push(t); }
+      }
+      const out = [];
+      for (let i = Math.floor((x - R) / 64); i <= Math.floor((x + R) / 64); i++) for (let j = Math.floor((y - R) / 64); j <= Math.floor((y + R) / 64); j++) {
+        const L2 = hitIdx.get(i + ',' + j); if (L2) for (const t of L2) out.push(t);
+      }
+      return out;
+    }
     function hitAt(pt) {
       pt = toScr(pt);
       for (const b of boxes) if (pt.x >= b.b.x - 4 && pt.x <= b.b.x + b.b.w + 4 && pt.y >= b.b.y - 4 && pt.y <= b.b.y + b.b.h + 4) return { kind: 'my', id: b.id };
       let best = null, bd = Infinity;
       // עץ של המודד נתפס גם בנגיעה לא מדויקת: עד כ-26 פיקסלים, ובזום קרוב עד 70 ס"מ ממנו
       const svTol = Math.max(26, Math.min(60, 0.7 * ppm()));
-      for (const t of hits) {
+      for (const t of hitsNear(pt.x, pt.y, svTol + 12)) {
         const d = Math.hypot(t.x - pt.x, t.y - pt.y) - t.r;
         // העצים שלי קודמים לעצי המודד כשהם באותו מקום
         const dd = d - (t.kind === 'my' ? 4 : 0);
@@ -1513,6 +1615,7 @@
           hasStyle ? row('רקע שחור (כמו ב-BricsCAD)', dark, v => { dark = v; DB.setKV('planDark', v); setBase(); redraw(); }) : null,
           hasStyle ? row('שרטוט בצבע אחד (שחור או לבן לפי הרקע)', mono, v => setMono(v)) : null,
           surveyor.length ? row('מספרי המודד (בזום קרוב)', showSurv, v => { showSurv = v; DB.setKV('planShowSurv', v); redraw(); }) : null,
+          cad.n && root.PlanGL ? row('ציור מהיר בכרטיס הגרפי', !glOff, v => { glOff = !v; glLost = 0; DB.setKV('planNoGL', !v); if (v) glStart(); else glStop(); redraw(); }) : null,
           root.Plan.isPaper(s.plan) ? paperBox(() => box) : null,
           LAYERS.length ? h('button', { class: 'btn', onclick: () => { box.remove(); showLayerList(); } }, `שכבות${hiddenL.size ? ` (${hiddenL.size} כבויות)` : ''}`) : null,
           h('button', { class: 'btn', onclick: () => { map.fitBounds(fit, { padding: [20, 20] }); box.remove(); } }, 'כל המדידה'),
@@ -1749,11 +1852,32 @@
       document.removeEventListener('keydown', onKey, true);
       { const c0 = map.getCenter(), z0 = map.getZoom(); if (Number.isFinite(c0.lat) && Number.isFinite(c0.lng) && Number.isFinite(z0)) DB.setKV('planView:' + s.id, { c: c0, z: z0, r: rot }); }
       root.removeEventListener('resize', onResize);
+      cancelAnimationFrame(glRaf); glStop();
       map.remove(); ov.remove();
       $$('.plan-flash').forEach(x => x.remove());
       done(openId || null);
     }
     return new Promise(r => { done = r; });
+  }
+
+  // אינדקס רשת לנקודות (t.x, t.y): query מחזיר את הנקודות שבמלבן (ועוד קצת מהתאים שבשוליים)
+  function gridIndex(pts) {
+    if (pts.length < 200) return { query: () => pts };
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const t of pts) { if (t.x < x0) x0 = t.x; if (t.x > x1) x1 = t.x; if (t.y < y0) y0 = t.y; if (t.y > y1) y1 = t.y; }
+    const n = Math.ceil(Math.sqrt(pts.length / 4)), cw = Math.max((x1 - x0) / n, (y1 - y0) / n, 1e-6);
+    const cells = new Map(), key = (i, j) => i * 100003 + j;
+    for (const t of pts) { const k = key(Math.floor((t.x - x0) / cw), Math.floor((t.y - y0) / cw)); let L = cells.get(k); if (!L) cells.set(k, L = []); L.push(t); }
+    return {
+      query(a, b, c, d) {
+        if (!(c >= a && d >= b)) return pts;
+        const i0 = Math.max(0, Math.floor((a - x0) / cw)), i1 = Math.min(n + 1, Math.floor((c - x0) / cw)), j0 = Math.max(0, Math.floor((b - y0) / cw)), j1 = Math.min(n + 1, Math.floor((d - y0) / cw));
+        if ((i1 - i0 + 1) * (j1 - j0 + 1) > cells.size) return pts;
+        const out = [];
+        for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) { const L = cells.get(key(i, j)); if (L) for (const t of L) out.push(t); }
+        return out;
+      },
+    };
   }
 
   // הכנה לציור: קבוצות קווים לפי סגנון, ומלבן חוסם לכל קו

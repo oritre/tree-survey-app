@@ -34,7 +34,8 @@
   let libP = null;
   function loadLib() {
     if (libP) return libP;
-    const base = new URL('vendor/libredwg/', root.location.href).href;
+    // בתוך Worker (planworker.js) הכתובת של האפליקציה ב-PLAN_BASE
+    const base = new URL('vendor/libredwg/', root.PLAN_BASE || root.location.href).href;
     libP = import(base + 'dist/libredwg-web.js').then(m => m.LibreDwg.create(base + 'wasm/'))
       .catch(e => { libP = null; throw new Error('לא הצלחתי לטעון את קורא ה-DWG (צריך קליטה בפעם הראשונה): ' + e.message); });
     return libP;
@@ -59,6 +60,36 @@
     else if (/^dwfx$/i.test(ext)) out = await F.parseDwfx(await file.arrayBuffer());
     else if (/^(jpe?g|png|webp)$/i.test(ext) || /^image\//.test(file.type)) out = await F.parseImage(file);
     else throw new Error('סוג קובץ לא נתמך: ' + (ext || file.type));
+    out.geom.name = name.replace(/\.[a-z0-9]+$/i, '');
+    return out;
+  }
+
+  // אותו דבר ברקע (js/planworker.js), כדי שהמסך לא ייתקע: רק DWG ו-DXF (השאר צריכים קנבס של הדף).
+  // אין Worker או שהוא נכשל: קוראים כרגיל בדף. ה-Worker נסגר אחרי דקה בלי עבודה (קורא ה-DWG תופס זיכרון)
+  let wk = null, wkSeq = 0, wkIdle = null;
+  const wkJobs = new Map();
+  function worker() {
+    if (wk) return wk;
+    wk = new Worker('js/planworker.js');
+    wk.onmessage = e => { const j = wkJobs.get(e.data.id); if (!j) return; wkJobs.delete(e.data.id); e.data.error ? j.no(new Error(e.data.error)) : j.ok({ geom: e.data.geom }); };
+    wk.onerror = e => { const err = new Error((e && e.message) || 'worker'); for (const j of wkJobs.values()) j.no(err); wkJobs.clear(); try { wk.terminate(); } catch (_) {} wk = null; };
+    return wk;
+  }
+  async function parseFileBg(file) {
+    const name = file.name || 'מדידה';
+    if (!root.Worker || !root.document || !/\.(dwg|dxf)$/i.test(name)) return parseFile(file);
+    let out;
+    try {
+      const buf = await file.arrayBuffer(), id = ++wkSeq;
+      clearTimeout(wkIdle);
+      out = await new Promise((ok, no) => { wkJobs.set(id, { ok, no }); worker().postMessage({ id, name, type: file.type, buf }, [buf]); });
+    } catch (e) {
+      // Worker לא נטען, או שהקריאה בו נכשלה: קוראים בדף (קובץ פגום ייתן שם את אותה הודעה)
+      console.warn('plan worker', e);
+      return parseFile(file);
+    } finally {
+      wkIdle = setTimeout(() => { if (wk && !wkJobs.size) { wk.terminate(); wk = null; } }, 60000);
+    }
     out.geom.name = name.replace(/\.[a-z0-9]+$/i, '');
     return out;
   }
@@ -792,5 +823,5 @@
     return out.join('\r\n') + '\r\n';
   }
 
-  root.Plan = { markupDxf, ITM, STATUSES, NO_STATUS, statusOf, parseFile, extract, FORMATS, world, fromWorld, upm, calibrate, itmOf, isPaper, surveyorTrees, decodeHeb, ACI, toLL, fromLL, layoutLabels, placed, sheetXml, addSheet, centroid, inside, loadLib };
+  root.Plan = { markupDxf, ITM, STATUSES, NO_STATUS, statusOf, parseFile, parseFileBg, extract, FORMATS, world, fromWorld, upm, calibrate, itmOf, isPaper, surveyorTrees, decodeHeb, ACI, toLL, fromLL, layoutLabels, placed, sheetXml, addSheet, centroid, inside, loadLib };
 })(typeof self !== 'undefined' ? self : globalThis);

@@ -76,7 +76,9 @@ sit in user data; they are ignored.
 | construction-pdf.js | ConstructionPdf | full construction PDF in-app |
 | dwgplan.js | Plan | DWG/DXF read (libredwg wasm, lazy), ITM coords, surveyor trees, statuses, DXF markup |
 | planformats.js | PlanFormats | DXF / PDF / DWFx / image plans |
-| planview.js | PlanView | the plan screen: tap surveyor tree / empty spot, numbers, areas, renumber; own finger gestures (pan, pinch, two-finger rotate, right-drag rotate) — the map box is CSS-rotated, touches mapped back by `toCont`, trees/numbers drawn upright via `toScr`, north button resets |
+| planview.js | PlanView | the plan screen: tap surveyor tree / empty spot, numbers, areas, renumber; own finger gestures (pan, pinch, two-finger rotate, right-drag rotate) — the map box is CSS-rotated, touches mapped back by `toCont`, trees/numbers drawn upright via `toScr`, north button resets; CAD drawn by PlanGL (WebGL pane `cadPane` under the 2D trees canvas, `glDraw` re-renders live during gestures, falls back to `drawCad` 2D; toggle ⋯ "ציור מהיר", KV `planNoGL`); tap hits via grid `hitsNear`, surveyor trees culled by `gridIndex` |
+| plangl.js | PlanGL | WebGL renderer for DWG/DXF geometry: lines (dash in shader), fills (stencil even-odd), texts as SDF atlas (prepared once, cached in photos store `planprep:<planId>`) |
+| planworker.js | (worker) | parses DWG/DXF off the main thread (importScripts planformats.js + dwgplan.js); used by `Plan.parseFileBg` |
 | pdfvec.js | PdfVec | vector PDF from HTML pages (pdf-lib + fontkit) used by all PDFs; in-app PDF viewer. Browsers round thin borders to 1px, so a page sets `--pdf-bw` (e.g. 0.3pt) for the exact PDF line width. Table rule (ori): only the outer frame is bold (1.5pt), inner lines thin — print.js `tableLines`/`gridLines`, construction-pdf.js CSS |
 | quotes.js / quote-print.js / quotes-ui.js | Quotes / QuotePrint / QuotesUI | price quotes from Word templates (template/quotes/*.dotx): parse/build docx, PDF, screens |
 | cadlink.js | CadLink | BricsCAD sync via tsv files + `oritrees://` link (desktop helper in tools/bricscad) |
