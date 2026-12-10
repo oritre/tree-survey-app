@@ -17,7 +17,7 @@
   const planLabel = p => p.file || p.name || 'מדידה';
   async function readPlanFile(f, scale) {
     let r;
-    try { r = await Plan.parseFile(f); }
+    try { r = await Plan.parseFileBg(f); }
     catch (e) { console.error(e); alert(`לא הצלחתי לקרוא את ${f.name}: ` + e.message); return null; }
     const g = r.geom;
     if (!g.paths.length && !g.image) { alert(`לא נמצאו קווים בקובץ ${f.name}`); return null; }
@@ -67,7 +67,7 @@
     return true;
   }
   async function removePlan(p) {
-    for (const k of [planKey(p), 'plandwg:' + p.id, 'planimg:' + p.id]) DB.deletePhoto(k).catch(() => {});
+    for (const k of [planKey(p), 'plandwg:' + p.id, 'planimg:' + p.id, 'planprep:' + p.id]) DB.deletePhoto(k).catch(() => {});
     const alt = (cur.planAlt || []).filter(x => x !== p);
     if (cur.plan === p) { cur.plan = alt[0] || null; cur.planAlt = alt.slice(1); }
     else cur.planAlt = alt;
@@ -108,7 +108,7 @@
       const o = await DB.getPhoto('plandwg:' + p.id);
       if (o && o.blob) {
         try {
-          const r = await Plan.parseFile(new File([o.blob], p.file || o.name || 'plan.dwg'));
+          const r = await Plan.parseFileBg(new File([o.blob], p.file || o.name || 'plan.dwg'));
           if (r.geom.paths.length) {
             g = r.geom;
             await DB.putPhoto({ id: planKey(p), geom: g });
