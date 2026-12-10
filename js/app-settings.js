@@ -248,7 +248,8 @@
         if (existing.has(s.id) && !confirm(`הסקר "${s.site}" כבר קיים בטאבלט. להחליף אותו בגרסה מהגיבוי?`)) { skipped++; continue; }
         for (const t of s.trees) for (const p of t.photos || []) {
           const pf = zip.file('photos/' + p.id + '.jpg');
-          if (!pf) continue;
+          // אין את קובץ התמונה בגיבוי אבל היא בגוגל דרייב: נטענת משם כשצריך
+          if (!pf) { if (p.odId && !(await DB.getPhoto(p.id))) await DB.putPhoto({ id: p.id, thumb: null, w: p.w, h: p.h, cloud: true }); continue; }
           const blob = new Blob([await pf.async('uint8array')], { type: 'image/jpeg' });
           const of = zip.file('photos/' + p.id + '.orig.jpg'), sf = zip.file('photos/' + p.id + '.strokes.json');
           const orig = of ? new Blob([await of.async('uint8array')], { type: 'image/jpeg' }) : null;
