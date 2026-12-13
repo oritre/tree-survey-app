@@ -673,6 +673,33 @@
   const toLL = (x, y) => { const p = root.proj4(ITM, 'WGS84', [x, y]); return [p[1], p[0]]; };
   const fromLL = (lat, lon) => root.proj4('WGS84', ITM, [lon, lat]);
 
+  // נ"צ שהוקלד: רשת ישראל החדשה (238803 741849), גוגל (32.7699, 35.4097), מעלות דקות שניות (32°46'11.6"N 35°24'35.1"E)
+  // או קישור של גוגל מפות. מחזיר { X, Y, lat, lon, kind: 'itm' | 'll' } או null
+  const inItm = (x, y) => x > 100000 && x < 300000 && y > 350000 && y < 820000;
+  const inIL = (lat, lon) => lat > 29 && lat < 34 && lon > 34 && lon < 36.5;
+  function parseCoord(text) {
+    let t = String(text || '').trim();
+    if (!t) return null;
+    const url = t.match(/@(-?\d+\.\d+),\s*(-?\d+\.\d+)/) || t.match(/[?&](?:q|query|ll|destination)=(-?\d+\.\d+)(?:,|%2C)\s*\+?(-?\d+\.\d+)/i);
+    if (url) t = url[1] + ',' + url[2];
+    const ll = (a, b) => { const lat = Math.min(a, b), lon = Math.max(a, b); if (!inIL(lat, lon)) return null; const w = fromLL(lat, lon); return { X: w[0], Y: w[1], lat, lon, kind: 'll' }; };
+    // מעלות, דקות ושניות (או מעלות ודקות עשרוניות)
+    if (/[°º'′"″]|\d\s*[NSEWnsew]\b/.test(t)) {
+      const parts = t.split(/(?<=[NSEWnsew])\s*[,;]?\s*|\s*[,;]\s*/).filter(Boolean);
+      const dms = q => { const n = (q.match(/\d+(?:\.\d+)?/g) || []).map(Number); if (!n.length) return NaN; return n[0] + (n[1] || 0) / 60 + (n[2] || 0) / 3600; };
+      if (parts.length >= 2) { const r = ll(dms(parts[0]), dms(parts[1])); if (r) return r; }
+      const n = (t.match(/\d+(?:\.\d+)?/g) || []).map(Number);
+      if (n.length === 6) { const r = ll(n[0] + n[1] / 60 + n[2] / 3600, n[3] + n[4] / 60 + n[5] / 3600); if (r) return r; }
+      if (n.length === 4) { const r = ll(n[0] + n[1] / 60, n[2] + n[3] / 60); if (r) return r; }
+    }
+    const n = (t.replace(/(\d),(\d{3})(?!\d)/g, '$1$2').match(/-?\d+(?:\.\d+)?/g) || []).map(Number);
+    if (n.length !== 2) return null;
+    const [a, b] = n;
+    if (inItm(a, b)) return { X: a, Y: b, lat: toLL(a, b)[0], lon: toLL(a, b)[1], kind: 'itm' };
+    if (inItm(b, a)) return { X: b, Y: a, lat: toLL(b, a)[0], lon: toLL(b, a)[1], kind: 'itm' };
+    return ll(a, b);
+  }
+
   // ---------- גיליון "מדידה" באקסל ----------
   // גובה המספרים בשרטוט (מטר), כמו טקסט המודד (0.5 מ' = 2 מ"מ בקנה מידה 1:250)
   const TXT_H = 0.5, MARK_R = 0.45;
@@ -888,5 +915,5 @@
     return out.join('\r\n') + '\r\n';
   }
 
-  root.Plan = { markupDxf, workArea, workView, ITM, STATUSES, NO_STATUS, statusOf, parseFile, parseFileBg, extract, FORMATS, world, fromWorld, upm, calibrate, itmOf, isPaper, surveyorTrees, decodeHeb, ACI, toLL, fromLL, layoutLabels, placed, sheetXml, addSheet, centroid, inside, loadLib };
+  root.Plan = { markupDxf, workArea, workView, ITM, STATUSES, NO_STATUS, statusOf, parseFile, parseFileBg, extract, FORMATS, world, fromWorld, upm, calibrate, itmOf, isPaper, surveyorTrees, decodeHeb, ACI, toLL, fromLL, parseCoord, layoutLabels, placed, sheetXml, addSheet, centroid, inside, loadLib };
 })(typeof self !== 'undefined' ? self : globalThis);
