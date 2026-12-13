@@ -211,6 +211,7 @@
     let boxes = [];  // מלבני מספרים: נגיעה במספר בוחרת את העץ שלו
 
     let lowGfx = !!(await DB.getKV('planLowGfx', false));
+    const diag = { err2d: '', ms2d: 0, dpr2d: 0, errGl: '' }; // לבדיקת "לא רואים את המדידה" בטאבלט (⋯ > בדיקת ציור)
     // ---------- השרטוט בכרטיס הגרפי (WebGL) ----------
     // שכבה מתחת לעצים: הקווים, המילויים והטקסטים עולים לכרטיס פעם אחת, ובתזוזה משתנה רק המטריצה.
     // בלי WebGL, או אחרי שהכרטיס איבד את הציור פעמיים: drawCad בקנבס של העצים, כמו קודם
@@ -273,7 +274,8 @@
       glCv.style.transform = `translate3d(${pos.x}px,${pos.y}px,0)` + css;
       if (key === glKey) return;
       glKey = key;
-      glr.render({ A, C: [M.wx, M.wy], P0, W: z.x, H: z.y, dpr, mono, fg, alpha: g.image ? 0.45 : hasStyle ? 1 : 0.9, sc: Math.hypot(A[0], A[1]) });
+      try { glr.render({ A, C: [M.wx, M.wy], P0, W: z.x, H: z.y, dpr, mono, fg, alpha: g.image ? 0.45 : hasStyle ? 1 : 0.9, sc: Math.hypot(A[0], A[1]) }); diag.errGl = ''; }
+      catch (e) { console.error(e); diag.errGl = e.message || String(e); }
     }
     const Overlay = L.Layer.extend({
       onAdd(m) {
@@ -312,7 +314,13 @@
         const cx = c.getContext('2d');
         cx.setTransform(1, 0, 0, 1, 0, 0); cx.clearRect(0, 0, cw, ch);
         cx.setTransform(dpr, 0, 0, dpr, pad.x * dpr, pad.y * dpr);
-        if (!glOk()) drawCad(cx, size, pad, dpr);
+        // (1.246.4) שגיאה בציור השרטוט לא מוחקת את העצים, ונשמרת לבדיקה ב-⋯
+        if (!glOk()) {
+          const t0 = performance.now();
+          try { drawCad(cx, size, pad, dpr); diag.err2d = ''; }
+          catch (e) { console.error(e); if (!diag.err2d) toast('שגיאה בציור המדידה: ' + e.message, 5000); diag.err2d = e.message || String(e); cx.setTransform(dpr, 0, 0, dpr, pad.x * dpr, pad.y * dpr); }
+          diag.ms2d = Math.round(performance.now() - t0); diag.dpr2d = dpr;
+        }
         // העצים, המספרים והסימונים מצוירים במסגרת של המסך (toScr), כך שהמספרים ישרים גם כשהמפה מסובבת
         if (rot) { cx.translate(size.x / 2, size.y / 2); cx.rotate(-rot); cx.translate(-size.x / 2, -size.y / 2); }
         draw(cx, size, pad);
@@ -1611,6 +1619,28 @@
     }
 
     // ---------- תצוגה ומיקום ----------
+    // מה המסך מצייר עכשיו: מצב (כרטיס גרפי / רגיל), כמה קווים בתוך המסך, שגיאות. ori מצלם ושולח
+    function drawInfo() {
+      const M = cadMatrix(), size = map.getSize(), r2 = v => Math.round(v);
+      let inView = 0, tiny = 0;
+      if (M) {
+        const [x0, y0, x1, y1] = viewRect(M, size, L.point(0, 0)), tp = 0.5 / M.sc;
+        for (let i = 0; i < cad.n; i++) {
+          if (cad.bb[i * 4 + 2] < x0 || cad.bb[i * 4] > x1 || cad.bb[i * 4 + 3] < y0 || cad.bb[i * 4 + 1] > y1 || !pathOn(i)) continue;
+          if (cad.bb[i * 4 + 2] - cad.bb[i * 4] < tp && cad.bb[i * 4 + 3] - cad.bb[i * 4 + 1] < tp) tiny++; else inView++;
+        }
+      }
+      let c = null; try { c = fromMap(map.getCenter()); } catch (_) {}
+      const v = root.Plan.workView(g) || g.view;
+      return [
+        `mode: ${glOk() ? 'GL' : glr ? 'GL-lost→2D' : glOff ? '2D (off)' : '2D'}${lowGfx ? ' low' : ''}  dpr ${root.devicePixelRatio || 1}/${diag.dpr2d ? diag.dpr2d.toFixed(2) : '-'}  ${diag.ms2d} ms`,
+        `screen ${size.x}x${size.y}  zoom ${map.getZoom().toFixed(2)} (min ${map.getMinZoom()})  rot ${(rot * 180 / Math.PI).toFixed(0)}°`,
+        `center ${c ? r2(c[0]) + ', ' + r2(c[1]) : '?'}  plan ${r2(v[0] + g.ox)}..${r2(v[2] + g.ox)}, ${r2(v[1] + g.oy)}..${r2(v[3] + g.oy)}`,
+        `paths ${cad.n}  in view ${inView} (+${tiny} tiny)  texts ${(g.texts || []).length}  hidden layers ${hiddenL.size}`,
+        `colors ${dark ? 'dark' : 'light'}${mono ? ' mono' : ''}  aerial ${aerial ? 'on' : 'off'}  M ${M ? M.sc.toExponential(2) : 'null'}`,
+        diag.err2d ? `2D error: ${diag.err2d}` : '', diag.errGl ? `GL error: ${diag.errGl}` : '',
+      ].filter(Boolean).join('\n');
+    }
     function showLayers() {
       const row = (label, val, set) => h('label', { class: 'row', style: 'gap:10px;align-items:center;font-size:17px;padding:6px 0' },
         h('input', { type: 'checkbox', checked: !!val, style: 'width:22px;height:22px', onchange: e => set(e.target.checked) }), label);
@@ -1626,6 +1656,13 @@
           LAYERS.length ? h('button', { class: 'btn', onclick: () => { box.remove(); showLayerList(); } }, `שכבות${hiddenL.size ? ` (${hiddenL.size} כבויות)` : ''}`) : null,
           h('button', { class: 'btn', onclick: () => { map.fitBounds(fit, { padding: [20, 20] }); box.remove(); } }, 'כל המדידה'),
           h('div', { class: 'muted small' }, `${surveyor.length} עצים של המודד, ${myTrees().length} מסומנים`),
+          h('details', {}, h('summary', { class: 'muted small' }, 'בדיקת ציור'), h('pre', { style: 'white-space:pre-wrap;direction:ltr;text-align:left;font-size:12px;margin:4px 0' }, drawInfo()),
+            s.plan.odGeoId ? h('button', { class: 'btn', onclick: async () => {
+              // המדידה השמורה בטאבלט נמחקת ויורדת שוב מגוגל דרייב (גם הטקסטים המוכנים לכרטיס הגרפי)
+              if (!confirm('לטעון את המדידה מחדש מגוגל דרייב? צריך קליטה.')) return;
+              await DB.deletePhoto('plan:' + s.plan.id).catch(() => {}); await DB.deletePhoto('planprep:' + s.plan.id).catch(() => {});
+              box.remove(); close({ viewPlan: s.plan.id });
+            } }, 'טען את המדידה מחדש מהדרייב') : null),
           h('button', { class: 'btn primary', onclick: () => box.remove() }, 'סגור')));
       document.body.append(box);
     }
