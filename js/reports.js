@@ -101,8 +101,11 @@
   function pineTrees(s) {
     return Core.sortTrees((s.trees || []).filter(t => Core.hasContent(t) && !Core.pineRef(t) && (Core.isPine(t.species) || (t.pineList || []).length || Core.pineCount(t))));
   }
+  // (1.245, ori) מוסד בלי אורנים: "אין אורנים" בעמודה המתאימה (מספר אורנים / מיקום)
+  const NO_PINES = 'אין אורנים';
   function pineTotal(s) { return pineTrees(s).reduce((a, t) => a + (Core.pineCount(t) || 0), 0); }
   const PINE_HEAD = ['מס\' אורן', 'מספר העץ בסקר', 'מין העץ', 'מיקום', 'גובה (מ\')', 'מספר גזעים', 'קוטרי הגזעים (ס"מ)', 'קוטר העץ (סכום הגזעים)', 'X רשת ישראל', 'Y רשת ישראל', 'קו רוחב', 'קו אורך', 'גוגל מפות'];
+  const noPineRow = () => PINE_HEAD.map((_, i) => i === 3 ? NO_PINES : '');
   const PINE_W = [9, 12, 16, 34, 10, 10, 18, 14, 13, 13, 12, 12, 16];
   function pineLines(s, k0) {
     const out = [];
@@ -132,10 +135,11 @@
       [{ v: 'כתובת:', s: 3 }, '', '', { v: p.address, s: 7 }],
       [{ v: 'מנהל/ת:', s: 3 }, '', '', { v: (s.manager || '').trim(), s: 7 }],
       [{ v: 'תאריך הסקר:', s: 3 }, '', '', { v: fmtDate(s.date), s: 7 }],
-      [{ v: 'מספר אורנים:', s: 3 }, '', '', { v: lines.length, s: 7 }],
+      [{ v: 'מספר אורנים:', s: 3 }, '', '', { v: lines.length || NO_PINES, s: 7 }],
       []];
     const head = info.length;
-    return { name: 'ריכוז אורנים', rows: [...info, PINE_HEAD, ...lines], head, table: head + lines.length, widths: PINE_W, freeze: false,
+    const body = lines.length ? lines : [noPineRow()];
+    return { name: 'ריכוז אורנים', rows: [...info, PINE_HEAD, ...body], head, table: head + body.length, widths: PINE_W, freeze: false,
       merges: info.slice(1, 7).map((_, i) => `A${i + 2}:C${i + 2}`) };
   }
   async function surveyPinesXlsx(s) { return book([pinesSheet(s)]); }
@@ -157,7 +161,8 @@
       const lines = pineLines(s);
       const hs = lines.map(l => l[4]), ds = lines.map(l => l[7]);
       allH.push(...hs); allD.push(...ds);
-      return [...codeCells(s, nc), p.name, p.address, (s.manager || '').trim(), fmtDate(s.date), lines.length, avg(hs), avg(ds)];
+      // (1.245, ori) מוסד בלי אורנים: כל פרטי המוסד, ו"אין אורנים" בעמודת מספר האורנים
+      return [...codeCells(s, nc), p.name, p.address, (s.manager || '').trim(), fmtDate(s.date), lines.length || NO_PINES, avg(hs), avg(ds)];
     });
     const sum = i => rows.reduce((a, r) => a + (+r[i + nc] || 0), 0);
     return [head, ...rows, ['סה"כ', ...Array(nc - 1).fill(''), `${rows.length} מוסדות`, '', '', sum(4), avg(allH), avg(allD)]];
@@ -166,7 +171,11 @@
     const inst = pineRows(surveys), nc = codeCols(surveys);
     const head = [...codeHead(nc), 'שם המוסד', 'כתובת', ...PINE_HEAD];
     let k = 0;
-    const all = sortPlaces(surveys).flatMap(s => { const p = Core.placeOf(s); return pineLines(s).map(l => [...codeCells(s, nc), p.name, p.address, ++k, ...l.slice(1)]); });
+    // מוסד בלי אורנים: שורה אחת עם פרטי המוסד ו"אין אורנים" בעמודת המיקום
+    const all = sortPlaces(surveys).flatMap(s => {
+      const p = Core.placeOf(s), ls = pineLines(s);
+      return ls.length ? ls.map(l => [...codeCells(s, nc), p.name, p.address, ++k, ...l.slice(1)]) : [[...codeCells(s, nc), p.name, p.address, ...noPineRow()]];
+    });
     return book([
       { name: 'מוסדות', rows: inst, widths: [...Array(nc).fill(12), 30, 30, 18, 12, 11, 12, 12], boldLast: true, table: inst.length - 2 },
       { name: 'כל האורנים', rows: [head, ...all], widths: [...Array(nc).fill(12), 26, 26, ...PINE_W], table: all.length }]);
