@@ -333,9 +333,12 @@
     glStart();
 
     // פיקסלים למטר בזום הנוכחי
+    // (1.246.5) נקודה במסך בלי עיגול: latLngToContainerPoint של Leaflet מעגל לפיקסל שלם, ובזום רחוק
+    // (10 מ' < פיקסל) המטריצה של השרטוט יצאה אפס והמדידה לא צוירה בכלל (223-138 בטאבלט: "M null")
+    function cpt(ll) { return map.project(ll, map.getZoom())._subtract(map.getPixelOrigin())._add(map._getMapPanePos()); }
     function ppm() {
-      const c = map.getCenter(), p = map.latLngToContainerPoint(c);
-      const m = fromMap(c), q = map.latLngToContainerPoint(toMap(m[0] + 1, m[1]));
+      const c = map.getCenter(), p = cpt(c);
+      const m = fromMap(c), q = cpt(toMap(m[0] + 1, m[1]));
       // פיקסלים ליחידת שרטוט, כפול יחידות למטר (בשרטוט על דף: לפי קנה המידה)
       return Math.max(0.01, Math.hypot(q.x - p.x, q.y - p.y) * root.Plan.upm(s.plan));
     }
@@ -346,7 +349,7 @@
     function cadMatrix() {
       let c; try { c = fromMap(map.getCenter()); } catch (_) { return null; }
       if (!Number.isFinite(c[0]) || !Number.isFinite(c[1])) return null;
-      const P = ll => map.latLngToContainerPoint(ll), d0 = 10 / root.Plan.upm(s.plan);
+      const P = cpt, d0 = 10 / root.Plan.upm(s.plan);
       const p0 = P(toMap(c[0], c[1])), p1 = P(toMap(c[0] + d0, c[1])), p2 = P(toMap(c[0], c[1] + d0));
       const a = (p1.x - p0.x) / d0, b = (p1.y - p0.y) / d0, cc = (p2.x - p0.x) / d0, dd = (p2.y - p0.y) / d0;
       const wx = c[0] - g.ox, wy = c[1] - g.oy, e = p0.x - a * wx - cc * wy, f = p0.y - b * wx - dd * wy;
