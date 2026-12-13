@@ -92,6 +92,8 @@
     const gpsBtn = btn(locIcon(), 'המיקום שלי על השרטוט (GPS)', toggleGps, 'loc-btn');
     gpsBtn.hidden = !canGps();
     const layersBtn = btn('⋯', 'תצוגה', showLayers);
+    const pdfBtn = btn('PDF', 'הפקת PDF של המדידה, לשליחה ולהדפסה', () => pdfDialog());
+    pdfBtn.hidden = !root.PlanPdf || !!g.image;
     const layBtn = btn('שכבות', 'הדלקה וכיבוי של שכבות השרטוט', () => showLayerList());
     layBtn.hidden = !(g.layers && g.layers.length);
     const monoBtn = btn('צבע אחד', 'שרטוט בצבעים המקוריים / בצבע אחד', () => setMono(!mono));
@@ -114,7 +116,7 @@
       h('div', { class: 'annot-bar' },
         planTitle(),
         h('div', { class: 'grp' }, markBtn, areaBtn, xyBtn, distBtn),
-        undoBtn, gpsBtn, monoBtn, layBtn, layersBtn,
+        undoBtn, gpsBtn, monoBtn, layBtn, pdfBtn, layersBtn,
         btn('סגור', null, () => close(), 'save')),
       h('div', { class: 'annot-stage', style: 'position:relative;padding:0' }, mapEl, hint, legend, missChip, sheet));
     document.body.append(ov);
@@ -170,13 +172,14 @@
       { zoomSnap: 0.25, zoomDelta: 0.5, attributionControl: false, zoomControl: false, doubleClickZoom: false, dragging: false, touchZoom: false, boxZoom: false }));
     map.mouseEventToContainerPoint = e => toCont(e.clientX, e.clientY);
     // נגיעות מהירות זו אחר זו מסמנות עצים, ולכן אין הגדלה בנגיעה כפולה
-    let base = null;
+    let base = null, pref0 = 'גוגל – לוויין';
     async function setBase() {
       if (base) { map.removeLayer(base); base = null; }
       mapEl.classList.toggle('plan-white', !(aerial && itm) && !dark);
       mapEl.classList.toggle('plan-dark', !(aerial && itm) && dark);
       if (!(aerial && itm)) return;
       const pref = await DB.getKV('mapLayer', 'גוגל – לוויין');
+      pref0 = pref;
       base = ctx.tileLayer(pref).addTo(map);
       base.bringToBack && base.bringToBack();
     }
@@ -1695,6 +1698,8 @@
           root.Plan.isPaper(s.plan) ? paperBox(() => box) : null,
           LAYERS.length ? h('button', { class: 'btn', onclick: () => { box.remove(); showLayerList(); } }, `שכבות${hiddenL.size ? ` (${hiddenL.size} כבויות)` : ''}`) : null,
           h('button', { class: 'btn', onclick: () => { map.fitBounds(fit, { padding: [20, 20] }); box.remove(); } }, 'כל המדידה'),
+          // PDF חד לשליחה (js/planpdf.js): השרטוט והעצים וקטוריים מעל תצלום אוויר, בגיליונות בקנה מידה קבוע
+          root.PlanPdf && !g.image ? h('button', { class: 'btn primary', onclick: () => { box.remove(); pdfDialog(); } }, '📄 הפקת PDF (לשליחה ולהדפסה)') : null,
           h('div', { class: 'muted small' }, `${surveyor.length} עצים של המודד, ${myTrees().length} מסומנים`),
           h('details', {}, h('summary', { class: 'muted small' }, 'בדיקת ציור'), h('pre', { style: 'white-space:pre-wrap;direction:ltr;text-align:left;font-size:12px;margin:4px 0' }, drawInfo()),
             s.plan.odGeoId ? h('button', { class: 'btn', onclick: async () => {
@@ -1705,6 +1710,11 @@
             } }, 'טען את המדידה מחדש מהדרייב') : null),
           h('button', { class: 'btn primary', onclick: () => box.remove() }, 'סגור')));
       document.body.append(box);
+    }
+    function pdfDialog() {
+      const c = fromMap(map.getCenter());
+      root.PlanPdf.dialog({ s, g, h, toast, itm, upm: root.Plan.upm(s.plan), center: c, title: ctx.fileBase ? ctx.fileBase() : (s.plan.name || ''),
+        hidIdx, mono, effSt, surveyor, layer: aerial ? pref0 : null });
     }
     // ---------- שרטוט על דף: קנה מידה וכיול ----------
     // מיקום GPS במפה: רשת ישראל, ובשרטוט מכויל דרך הכיול ההפוך
