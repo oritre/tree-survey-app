@@ -4,7 +4,6 @@
 // העמודים נבנים ב-HTML (הטקסט העברי דרך PdfVec.fromHtml), והמפה עצמה נכתבת ל-PDF ב-onPage.
 (function (root) {
   'use strict';
-  const MM = 72 / 25.4;                       // נקודות PDF במילימטר
   const PAPER = { A3: [420, 297], A4: [297, 210] };
   const SCALES = [250, 500, 750, 1000, 2000];
   const MY = '#e0e0e0';                       // עץ בלי ייעוד (אפור בהיר: הכחול של המסך דומה מדי ל"לא נדרש ברישיון")
@@ -155,43 +154,91 @@
     }
   }
 
+  // הנקודות שהפלט צריך לכסות (במטרים): העצים המסומנים והתחומים, ואם אין אז עצי המודד או כל המדידה
+  function pointsOf(o) {
+    const { s, g } = o, upm = o.upm || 1;
+    let pts = s.trees.filter(t => t.px != null && t.py != null && !t.ref).map(t => [t.px / upm, t.py / upm]);
+    for (const p of (s.planPolys || []).filter(p => !p.ref && p.pts && p.pts.length >= 3)) for (const q of p.pts) pts.push([q[0] / upm, q[1] / upm]);
+    if (!pts.length) pts = (o.surveyor || []).map(t => [t.x / upm, t.y / upm]);
+    if (!pts.length) { const v = root.Plan.workView(g) || g.view; pts = [[(v[0] + g.ox) / upm, (v[1] + g.oy) / upm], [(v[2] + g.ox) / upm, (v[3] + g.oy) / upm]]; }
+    return pts;
+  }
+  // דף בגודל חופשי (מ"מ) למפה ברוחב w ובגובה h, עם רצועת הפרטים מימין
+  function freeFrame(w, h) {
+    // בדף גדול גם רצועת הפרטים גדלה (zoom), כדי שתהיה קריאה כשרואים את כל הדף במסך
+    const zf = Math.min(4, Math.max(1, Math.max(w, h) / 350));
+    const m = 8 * zf, side = 68 * zf, gap = 4 * zf;
+    w = Math.max(w, 150); h = Math.max(h, 190 * zf);
+    return { W: w + 2 * m + side + gap, H: h + 2 * m, m, side, x: m, y: m, w, h, zf };
+  }
+  const MAX_MM = 4000; // דף PDF עד 5 מטר (מגבלה של Acrobat), עם מרווח
+  // העמודים: 'view' = דף אחד של מה שרואים במסך, 'one' = דף אחד לכל העצים, 'sheets' = גיליונות A3/A4 להדפסה.
+  // בדף אחד הגודל נקבע לבד: פרטים כמו בקנה מידה 1:500 (מספר עץ בגובה 2 מ"מ), והדף גדל לפי האזור.
+  // רק כשהאזור ארוך מ-2 ק"מ (דף של יותר מ-4 מטר) עוברים לקנה מידה גדול יותר
+  function layout(o) {
+    const upm = o.upm || 1;
+    if (o.mode === 'sheets') {
+      const fr = frameOf(o.paper);
+      const wM = fr.w * o.scale / 1000, hM = fr.h * o.scale / 1000;
+      const sheets = tile(pointsOf(o), wM, hM);
+      sheets.forEach((q, i) => Object.assign(q, { n: i + 1, x0: q.cx - wM / 2, y0: q.cy - hM / 2, x1: q.cx + wM / 2, y1: q.cy + hM / 2, scale: o.scale, fr }));
+      if (sheets.length < 2) return { pages: sheets, sheets };
+      // עמוד מפתח: כל הגיליונות במסגרת אחת, בקנה מידה עגול
+      const bx0 = Math.min(...sheets.map(q => q.x0)), by0 = Math.min(...sheets.map(q => q.y0)), bx1 = Math.max(...sheets.map(q => q.x1)), by1 = Math.max(...sheets.map(q => q.y1));
+      const need = Math.max((bx1 - bx0) * 1000 / (fr.w * 0.96), (by1 - by0) * 1000 / (fr.h * 0.96));
+      const sc = NICE.find(x => x >= need) || Math.ceil(need / 10000) * 10000;
+      const kw = fr.w * sc / 1000, kh = fr.h * sc / 1000, cx = (bx0 + bx1) / 2, cy = (by0 + by1) / 2;
+      const key = { cx, cy, scale: sc, key: true, fr, x0: cx - kw / 2, y0: cy - kh / 2, x1: cx + kw / 2, y1: cy + kh / 2 };
+      return { pages: [key, ...sheets], sheets };
+    }
+    let b;
+    if (o.mode === 'view' && o.view) b = o.view.map(v => v / upm);
+    else {
+      const pts = pointsOf(o);
+      b = [Math.min(...pts.map(p => p[0])), Math.min(...pts.map(p => p[1])), Math.max(...pts.map(p => p[0])), Math.max(...pts.map(p => p[1]))];
+      const pad = Math.max(8, 0.05 * Math.max(b[2] - b[0], b[3] - b[1]));
+      b = [b[0] - pad, b[1] - pad, b[2] + pad, b[3] + pad];
+    }
+    const bw = Math.max(1, b[2] - b[0]), bh = Math.max(1, b[3] - b[1]);
+    let scale = 500;
+    while (Math.max(bw, bh) * 1000 / scale > MAX_MM) scale = NICE.find(x => x > scale) || scale * 2;
+    const fr = freeFrame(bw * 1000 / scale, bh * 1000 / scale);
+    const wM = fr.w * scale / 1000, hM = fr.h * scale / 1000, cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2;
+    const q = { n: 1, cx, cy, scale, fr, x0: cx - wM / 2, y0: cy - hM / 2, x1: cx + wM / 2, y1: cy + hM / 2 };
+    return { pages: [q], sheets: [q] };
+  }
+  // רמת הזום של אריחי התצלום לעמוד: מספיק לקנה המידה (באיכות גבוהה: כפול), ולא יותר מ-900 אריחים בעמוד
+  function zoomOf(o, q, src) {
+    const upm = o.upm || 1;
+    const mpp = q.scale * (o.sharp ? 0.00025 : 0.0005);
+    const lat0 = root.Plan.toLL(q.cx * upm, q.cy * upm)[0], cos = Math.cos(lat0 * Math.PI / 180);
+    let z = Math.max(10, Math.min(src.max, Math.floor(Math.log2(156543.03 * cos / mpp))));
+    const count = z => { const tm = 256 * 156543.03 * cos / 2 ** z; return (Math.ceil((q.x1 - q.x0) / tm) + 1) * (Math.ceil((q.y1 - q.y0) / tm) + 1); };
+    while (z > 12 && count(z) > 900) z--;
+    return { z, tiles: count(z) };
+  }
+  // לפני ההפקה: כמה עמודים, גודל הדף והערכה של גודל הקובץ
+  function estimate(o) {
+    const { pages, sheets } = layout(o);
+    let tiles = 0;
+    if (o.aerial && o.itm) { const src = SRC[srcOf(o.layer)]; for (const q of pages) tiles += zoomOf(o, q, src).tiles; }
+    const fr = pages[pages.length - 1].fr;
+    return { pages: pages.length, sheets: sheets.length, W: fr.W, H: fr.H, scale: pages[pages.length - 1].scale, mb: tiles * 0.028 + pages.length * 0.25 };
+  }
+
   // ---------- בניית ה-PDF ----------
-  // o: { s, g, title, paper, scale, mode: 'all'|'view', center:[X,Y], aerial, sharp, layer, hidIdx, mono, effSt, surveyor, itm, upm, onProgress }
+  // o: { s, g, title, mode: 'view'|'one'|'sheets', view:[x0,y0,x1,y1], paper, scale (sheets), aerial, sharp, layer, hidIdx, mono, effSt, surveyor, itm, upm, onProgress }
   async function build(o) {
     const { s, g } = o;
     await root.PdfVec.loadLibs();
     const P = root.PDFLib;
-    const fr = frameOf(o.paper);
     const upm = o.upm || 1;
-    const wM = fr.w * o.scale / 1000, hM = fr.h * o.scale / 1000; // רוחב וגובה הגיליון במטרים
     const trees = root.Core.sortTrees(s.trees.filter(t => t.px != null && t.py != null && !t.ref));
     const linked = new Set(s.trees.filter(t => t.pref).map(t => t.pref));
     const svFree = (o.surveyor || []).filter(t => !linked.has(t.h));
     const polys = (s.planPolys || []).filter(p => !p.ref && p.pts && p.pts.length >= 3);
-    // הגיליונות (במטרים, וביחידות השרטוט דרך upm)
-    let sheets;
-    if (o.mode === 'view') sheets = [{ cx: o.center[0] / upm, cy: o.center[1] / upm }];
-    else {
-      let pts = trees.map(t => [t.px / upm, t.py / upm]);
-      for (const p of polys) for (const q of p.pts) pts.push([q[0] / upm, q[1] / upm]);
-      if (!pts.length) pts = svFree.map(t => [t.x / upm, t.y / upm]);
-      if (!pts.length) { const v = root.Plan.workView(g) || g.view; pts = [[(v[0] + g.ox) / upm, (v[1] + g.oy) / upm], [(v[2] + g.ox) / upm, (v[3] + g.oy) / upm]]; }
-      sheets = tile(pts, wM, hM);
-    }
-    sheets.forEach((q, i) => { q.n = i + 1; q.x0 = q.cx - wM / 2; q.y0 = q.cy - hM / 2; q.x1 = q.cx + wM / 2; q.y1 = q.cy + hM / 2; });
+    const { pages, sheets } = layout(o);
     if (sheets.length > 150) throw new Error(`יוצאים ${sheets.length} גיליונות. בחר קנה מידה גדול יותר (למשל 1:${SCALES.find(x => x > o.scale) || 2000})`);
-
-    // עמוד מפתח: כל הגיליונות במסגרת אחת, בקנה מידה עגול
-    let key = null;
-    if (sheets.length > 1) {
-      const bx0 = Math.min(...sheets.map(q => q.x0)), by0 = Math.min(...sheets.map(q => q.y0)), bx1 = Math.max(...sheets.map(q => q.x1)), by1 = Math.max(...sheets.map(q => q.y1));
-      const need = Math.max((bx1 - bx0) * 1000 / (fr.w * 0.96), (by1 - by0) * 1000 / (fr.h * 0.96));
-      const sc = NICE.find(x => x >= need) || Math.ceil(need / 10000) * 10000;
-      key = { cx: (bx0 + bx1) / 2, cy: (by0 + by1) / 2, scale: sc, key: true };
-      const kw = fr.w * sc / 1000, kh = fr.h * sc / 1000;
-      Object.assign(key, { x0: key.cx - kw / 2, y0: key.cy - kh / 2, x1: key.cx + kw / 2, y1: key.cy + kh / 2 });
-    }
-    const pages = key ? [key, ...sheets.map(q => Object.assign(q, { scale: o.scale }))] : sheets.map(q => Object.assign(q, { scale: o.scale }));
 
     // מקרא: הייעודים שיש בפועל, עם מספר העצים
     const cnt = new Map();
@@ -203,20 +250,20 @@
     const date = new Date().toLocaleDateString('he-IL', { day: '2-digit', month: '2-digit', year: 'numeric' });
 
     // סרגל קנה מידה: אורך עגול של בערך 45 מ"מ בדף
-    const barOf = sc => { const want = 45 * sc / 1000; const st = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 2500, 5000]; const m = st.filter(x => x <= want).pop() || 1; return { m, mm: m * 1000 / sc }; };
+    const barOf = (sc, z) => { const want = 45 * (z || 1) * sc / 1000; const st = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 2500, 5000]; const m = st.filter(x => x <= want).pop() || 1; return { m, mm: m * 1000 / sc }; };
     const pageHtml = q => {
-      const bar = barOf(q.scale);
+      const fr = q.fr, z = fr.zf || 1, bar = barOf(q.scale, z);
       const sideX = fr.W - fr.m - fr.side;
       return `<div class="pp-page" style="width:${fr.W}mm;height:${fr.H}mm">
         <div data-map style="left:${fr.x}mm;top:${fr.y}mm;width:${fr.w}mm;height:${fr.h}mm"></div>
-        <div class="pp-side" style="left:${sideX}mm;top:${fr.m}mm;width:${fr.side}mm;height:${fr.h}mm">
+        <div class="pp-side" style="left:${sideX}mm;top:${fr.m}mm;width:${fr.side}mm;height:${fr.h}mm;--z:${z}">
           <div class="t0">סקר עצים – מדידה${o.aerial ? ' על תצלום אוויר' : ''}</div>
           <div class="t1">${esc(o.title)}</div>
           ${s.plan && s.plan.name ? `<div class="sm">קובץ מדידה: ${esc(s.plan.name)}</div>` : ''}
           ${q.key ? `<div class="t2">מפת גיליונות (${sheets.length} גיליונות)</div>` : sheets.length > 1 ? `<div class="t2">גיליון ${q.n} מתוך ${sheets.length}</div>` : ""}
-          <div class="sm">קנה מידה 1:${q.scale} (${o.paper})</div>
-          <div class="row2"><div data-north style="width:16mm;height:20mm"></div>
-            <div class="bar"><div data-bar style="width:${bar.mm.toFixed(2)}mm;height:2.4mm"></div>
+          <div class="sm">קנה מידה 1:${q.scale}${o.mode === 'sheets' ? ` (${o.paper})` : ` · דף ${Math.round(fr.W / 10)}×${Math.round(fr.H / 10)} ס"מ`}</div>
+          <div class="row2"><div data-north style="width:${16 * z}mm;height:${20 * z}mm"></div>
+            <div class="bar"><div data-bar style="width:${bar.mm.toFixed(2)}mm;height:${2.4 * z}mm"></div>
               <div class="barlab" style="width:${bar.mm.toFixed(2)}mm"><span>0</span><span>${bar.m / 2}</span><span>${bar.m} מ'</span></div></div></div>
           <div class="t3">מקרא</div>
           ${legend.map(x => `<div class="leg"><span data-sym="c" data-col="${x.c}"></span>${esc(x.t)} (${x.n})</div>`).join('')}
@@ -229,16 +276,16 @@
     };
     const css = `.pp-page{position:relative;background:#fff;font-family:RepArial,Arial,sans-serif;direction:rtl;color:#111;overflow:hidden}
       .pp-page>div{position:absolute;box-sizing:border-box}
-      .pp-side{padding:3mm;font-size:9pt;display:flex;flex-direction:column;gap:1.6mm}
-      .pp-side .t0{font-size:10pt;font-weight:700}.pp-side .t1{font-size:13pt;font-weight:700;line-height:1.25}
-      .pp-side .t2{font-size:11pt;font-weight:700;margin-top:1mm}.pp-side .t3{font-weight:700;margin-top:2mm;border-bottom:.4pt solid #999}
-      .pp-side .sm{font-size:8.5pt;color:#333}
-      .pp-side .row2{display:flex;align-items:flex-end;gap:4mm;margin-top:1mm}
-      .pp-side .bar{direction:ltr;display:flex;flex-direction:column;gap:1mm}
-      .pp-side .barlab{display:flex;justify-content:space-between;font-size:7.5pt;direction:ltr}
-      .pp-side .leg{display:flex;align-items:center;gap:2mm;font-size:8.5pt}
-      .pp-side .leg span{display:inline-block;width:5mm;height:4mm;flex:none}
-      .pp-side .foot{margin-top:auto;font-size:7.5pt;color:#444;line-height:1.4}`;
+      .pp-side{padding:calc(3mm*var(--z));font-size:calc(9pt*var(--z));display:flex;flex-direction:column;gap:calc(1.6mm*var(--z))}
+      .pp-side .t0{font-size:calc(10pt*var(--z));font-weight:700}.pp-side .t1{font-size:calc(13pt*var(--z));font-weight:700;line-height:1.25}
+      .pp-side .t2{font-size:calc(11pt*var(--z));font-weight:700;margin-top:calc(1mm*var(--z))}.pp-side .t3{font-weight:700;margin-top:calc(2mm*var(--z));border-bottom:calc(.4pt*var(--z)) solid #999}
+      .pp-side .sm{font-size:calc(8.5pt*var(--z));color:#333}
+      .pp-side .row2{display:flex;align-items:flex-end;gap:calc(4mm*var(--z));margin-top:calc(1mm*var(--z))}
+      .pp-side .bar{direction:ltr;display:flex;flex-direction:column;gap:calc(1mm*var(--z))}
+      .pp-side .barlab{display:flex;justify-content:space-between;font-size:calc(7.5pt*var(--z));direction:ltr}
+      .pp-side .leg{display:flex;align-items:center;gap:calc(2mm*var(--z));font-size:calc(8.5pt*var(--z))}
+      .pp-side .leg span{display:inline-block;width:calc(5mm*var(--z));height:calc(4mm*var(--z));flex:none}
+      .pp-side .foot{margin-top:auto;font-size:calc(7.5pt*var(--z));color:#444;line-height:1.4}`;
 
     // ---------- הציור במסגרת ----------
     const tiles = new Map();          // אריח -> תמונה מוטמעת (אריח משותף לשני גיליונות נשמר פעם אחת)
@@ -281,10 +328,7 @@
       ops.push(rgbOp({ r: 1, g: 1, b: 1 }, true), P.rectangle(F.x, F.y, F.w, F.h), P.fill(), P.popGraphicsState());
       flush();
       if (o.aerial && o.itm) {
-        const mpp = q.scale * (o.sharp ? 0.00025 : 0.0005);   // מטר לפיקסל של תצלום שמספיק לקנה המידה
-        const lat0 = root.Plan.toLL(q.cx * upm, q.cy * upm)[0];
-        let z = Math.floor(Math.log2(156543.03 * Math.cos(lat0 * Math.PI / 180) / mpp));
-        z = Math.max(10, Math.min(src.max, z));
+        const { z } = zoomOf(o, q, src);
         const corners = [[q.x0, q.y0], [q.x1, q.y0], [q.x0, q.y1], [q.x1, q.y1]].map(([x, y]) => root.Plan.toLL(x * upm, y * upm));
         const tx0 = Math.floor(Math.min(...corners.map(c => lon2x(c[1], z))) / 256), tx1 = Math.floor(Math.max(...corners.map(c => lon2x(c[1], z))) / 256);
         const ty0 = Math.floor(Math.min(...corners.map(c => lat2y(c[0], z))) / 256), ty1 = Math.floor(Math.max(...corners.map(c => lat2y(c[0], z))) / 256);
@@ -438,10 +482,10 @@
       const N = rectPt('[data-north]');
       if (N) {
         // בשרטוט ברשת ישראל הצפון של הרשת הוא למעלה (סטייה של פחות ממעלה)
-        const cx = N.x + N.w / 2, top = N.y + N.h - 7, bot = N.y + 2, hw = N.w * 0.28;
+        const zz = q.fr.zf || 1, cx = N.x + N.w / 2, top = N.y + N.h - 7 * zz, bot = N.y + 2 * zz, hw = N.w * 0.28;
         page.drawSvgPath(`M ${cx} ${-top} L ${cx + hw} ${-bot} L ${cx} ${-(bot + (top - bot) * 0.3)} Z`, { x: 0, y: 0, color: P.rgb(0.07, 0.07, 0.07) });
         page.drawSvgPath(`M ${cx} ${-top} L ${cx - hw} ${-bot} L ${cx} ${-(bot + (top - bot) * 0.3)} Z`, { x: 0, y: 0, color: P.rgb(1, 1, 1), borderColor: P.rgb(0.07, 0.07, 0.07), borderWidth: 0.6 });
-        ctx.text(page, 'N', cx, N.y + N.h - 6, 8, { bold: true, align: 0.5 });
+        ctx.text(page, 'N', cx, N.y + N.h - 6 * zz, 8 * zz, { bold: true, align: 0.5 });
       }
       const B = rectPt('[data-bar]');
       if (B) {
@@ -475,32 +519,29 @@
     }
 
     let i = 0;
-    const blob = await root.PdfVec.fromHtml(pages.map(pageHtml), { css, widthPt: fr.W * MM, onPage: ctx => drawMap(ctx, pages[i++]) });
+    const blob = await root.PdfVec.fromHtml(pages.map(pageHtml), { css, onPage: ctx => drawMap(ctx, pages[i++]) });
     return { blob, pages: pages.length, sheets: sheets.length, tileFail, tileOk };
   }
 
-  // כמה גיליונות ייצאו (להצגה בחלון לפני ההפקה)
-  function countSheets(o) {
-    if (o.mode === 'view') return 1;
-    const fr = frameOf(o.paper), upm = o.upm || 1;
-    const s = o.s, g = o.g;
-    let pts = s.trees.filter(t => t.px != null && t.py != null && !t.ref).map(t => [t.px / upm, t.py / upm]);
-    for (const p of (s.planPolys || []).filter(p => !p.ref && p.pts)) for (const q of p.pts) pts.push([q[0] / upm, q[1] / upm]);
-    if (!pts.length) pts = (o.surveyor || []).map(t => [t.x / upm, t.y / upm]);
-    if (!pts.length) { const v = root.Plan.workView(g) || g.view; pts = [[(v[0] + g.ox) / upm, (v[1] + g.oy) / upm], [(v[2] + g.ox) / upm, (v[3] + g.oy) / upm]]; }
-    return tile(pts, fr.w * o.scale / 1000, fr.h * o.scale / 1000).length;
-  }
-
-  // ---------- החלון: מה להפיק, גודל דף, קנה מידה ----------
+  // ---------- החלון ----------
+  // ori (1.249): בלי קנה מידה ובלי גודל דף. ברירת המחדל: דף אחד של מה שרואים במסך, חד בזום. הגודל והמשקל מוצגים לפני ההפקה.
+  // דפים A3/A4 בקנה מידה רק למי שרוצה להדפיס
   async function dialog(o) {
     const { h, toast } = o;
-    const prefs = Object.assign({ paper: 'A3', scale: 500, mode: 'all', aerial: true, sharp: false }, await DB.getKV('planPdf', {}));
+    const prefs = Object.assign({ paper: 'A3', scale: 500, aerial: true, sharp: true }, await DB.getKV('planPdf', {}));
+    if (!['view', 'one', 'sheets'].includes(prefs.mode)) prefs.mode = 'view';
+    if (!o.view && prefs.mode === 'view') prefs.mode = 'one';
     if (!o.itm) prefs.aerial = false;
-    const est = h('div', { class: 'muted small' });
+    const est = h('div', { class: 'small', style: 'font-weight:600' });
+    const printBox = h('div', { class: 'stack' });
     const upd = () => {
-      let n = 0; try { n = countSheets(Object.assign({}, o, prefs)); } catch (_) { /* */ }
-      est.textContent = prefs.mode === 'view' ? 'גיליון אחד, ממורכז על מה שרואים עכשיו במסך'
-        : `${n} גיליונות${n > 1 ? ' + עמוד מפתח' : ''}, רק איפה שיש עצים מסומנים`;
+      printBox.hidden = prefs.mode !== 'sheets';
+      let e = null; try { e = estimate(Object.assign({}, o, prefs)); } catch (_) { /* */ }
+      if (!e) { est.textContent = ''; return; }
+      const mb = e.mb < 1 ? 'פחות מ-1 MB' : `בערך ${Math.round(e.mb)} MB`;
+      est.textContent = prefs.mode === 'sheets'
+        ? `${e.sheets} דפי ${prefs.paper}${e.pages > e.sheets ? ' + דף מפתח' : ''}, ${mb}`
+        : `דף אחד בגודל ${Math.round(e.W / 10)}×${Math.round(e.H / 10)} ס"מ, ${mb}${e.scale > 500 ? ' (אזור ארוך: פחות פרטים. אפשר להתקרב במסך ולהפיק חלקים)' : ''}`;
     };
     const seg = (name, opts) => h('div', { class: 'row', style: 'gap:6px;flex-wrap:wrap' }, opts.map(([v, label]) => {
       const b = h('button', { class: 'btn' + (prefs[name] === v ? ' primary' : ''), onclick: () => { prefs[name] = v; [...b.parentNode.children].forEach(x => x.classList.toggle('primary', x === b)); upd(); } }, label);
@@ -514,7 +555,7 @@
       go.disabled = true;
       const old = go.textContent;
       try {
-        const r = await build(Object.assign({}, o, prefs, { onProgress: (a, b) => { go.textContent = `מכין עמוד ${a} מתוך ${b}…`; } }));
+        const r = await build(Object.assign({}, o, prefs, { onProgress: (a, b) => { go.textContent = b > 1 ? `מכין עמוד ${a} מתוך ${b}…` : 'מכין…'; } }));
         box.remove();
         result(o, r, prefs);
       } catch (e) {
@@ -522,17 +563,15 @@
         go.disabled = false; go.textContent = old;
       }
     } }, 'הפק PDF');
+    printBox.append(h('b', {}, 'גודל דף (לרוחב)'), seg('paper', [['A3', 'A3'], ['A4', 'A4']]),
+      h('b', {}, 'קנה מידה'), seg('scale', SCALES.map(v => [v, `1:${v}`])));
     box.append(h('div', { class: 'card stack', style: 'max-width:440px;width:94%' },
-      h('h2', { style: 'margin:0;font-size:20px' }, 'הפקת PDF של המדידה'),
-      h('div', { class: 'muted small' }, 'השרטוט, העצים והמספרים חדים בכל זום. מתאים לשליחה בוואטסאפ ובמייל ולהדפסה.'),
-      h('b', {}, 'מה להפיק'),
-      seg('mode', [['all', 'כל העצים (גיליונות)'], ['view', 'האזור שעל המסך']]),
-      h('b', {}, 'גודל דף (לרוחב)'),
-      seg('paper', [['A3', 'A3'], ['A4', 'A4']]),
-      h('b', {}, 'קנה מידה'),
-      seg('scale', SCALES.map(v => [v, `1:${v}${v === 500 ? ' (מומלץ)' : ''}`])),
-      o.itm ? chk('aerial', 'תצלום אוויר ברקע (צריך קליטה)') : h('div', { class: 'muted small' }, 'תצלום אוויר: רק למדידה ברשת ישראל'),
-      o.itm ? chk('sharp', 'תצלום חד יותר (קובץ גדול יותר)') : null,
+      h('h2', { style: 'margin:0;font-size:20px' }, 'PDF של המדידה'),
+      h('div', { class: 'muted small' }, 'השרטוט, העצים והמספרים נשארים חדים בכל זום, בטלפון ובמחשב. לשליחה בוואטסאפ ובמייל.'),
+      seg('mode', [o.view ? ['view', 'מה שרואים במסך'] : null, ['one', 'כל העצים'], ['sheets', 'דפים להדפסה']].filter(Boolean)),
+      printBox,
+      o.itm ? chk('aerial', 'תצלום אוויר ברקע (צריך קליטה)') : null,
+      o.itm ? chk('sharp', 'תצלום אוויר באיכות גבוהה') : null,
       est,
       h('div', { class: 'row' }, go, h('button', { class: 'btn', onclick: () => box.remove() }, 'ביטול'))));
     document.body.append(box);
@@ -542,7 +581,7 @@
   // ה-PDF מוכן: שיתוף (וואטסאפ, מייל) או הורדה. השיתוף צריך נגיעה, ולכן בחלון נפרד אחרי ההפקה
   function result(o, r, prefs) {
     const { h, toast } = o;
-    const name = `${(o.title || 'מדידה').replace(/[\\/:*?"<>|]+/g, ' ').trim()} - מדידה${prefs.aerial ? ' על תצלום אוויר' : ''} 1-${prefs.scale}.pdf`;
+    const name = `${(o.title || 'מדידה').replace(/[\\/:*?"<>|]+/g, ' ').trim()} - מדידה${prefs.aerial ? ' על תצלום אוויר' : ''}.pdf`;
     const file = new File([r.blob], name, { type: 'application/pdf' });
     const mb = (r.blob.size / 1048576).toFixed(1);
     const dl = () => { const a = h('a', { href: URL.createObjectURL(r.blob), download: name }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); };
@@ -560,5 +599,5 @@
     document.body.append(box);
   }
 
-  root.PlanPdf = { dialog, build, countSheets, _t: { tile, placeLabels, srcOf } };
+  root.PlanPdf = { dialog, build, estimate, _t: { tile, placeLabels, srcOf, layout } };
 })(self);
