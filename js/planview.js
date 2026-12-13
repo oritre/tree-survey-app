@@ -68,7 +68,7 @@
     const btn = (label, title, on, cls) => h('button', { class: 'txt ' + (cls || ''), title: title || null, 'aria-label': title || null, onclick: on }, label);
     const markBtn = btn('סימון עצים', 'נגיעה בעץ של המודד או במקום ריק', () => setMode('mark'));
     const areaBtn = btn('תחימה', 'תחימת קטע בפוליגון', () => setMode('area'));
-    const xyBtn = btn('נ.צ', 'נגיעה בנקודה מראה את הקואורדינטות שלה ברשת ישראל החדשה', () => setMode(mode === 'xy' ? 'mark' : 'xy'));
+    const xyBtn = btn('נ.צ', 'נגיעה בנקודה מראה את הנ"צ שלה (רשת ישראל וגוגל), ואפשר להקליד נ"צ ולראות איפה הוא במדידה', () => setMode(mode === 'xy' ? 'mark' : 'xy'));
     let xyPt = null; // הנקודה האחרונה במצב נ.צ
     const distBtn = btn('מרחק', 'מדידת מרחק בין שתי נקודות', () => setMode(mode === 'dist' ? 'mark' : 'dist'));
     let measA = null, measB = null; // נקודות מדידת המרחק
@@ -1519,12 +1519,49 @@
             try { await navigator.clipboard.writeText(txt); flash('הועתק: ' + txt); } catch (_) { prompt('להעתקה:', txt); }
           } }, 'העתק')));
     }
+    // נ"צ של גוגל (WGS84): קו רוחב, קו אורך
+    function llRow(title, lat, lon) {
+      const txt = `${lat.toFixed(6)}, ${lon.toFixed(6)}`;
+      return h('div', { class: 'stack', style: 'gap:4px' },
+        h('div', { class: 'muted small' }, title),
+        h('div', { class: 'row', style: 'gap:10px;align-items:center;flex-wrap:wrap' },
+          h('b', { style: 'font-size:19px;direction:ltr;unicode-bidi:isolate' }, txt),
+          h('button', { class: 'btn', onclick: async () => {
+            try { await navigator.clipboard.writeText(txt); flash('הועתק: ' + txt); } catch (_) { prompt('להעתקה:', txt); }
+          } }, 'העתק'),
+          h('a', { class: 'btn', href: `https://www.google.com/maps?q=${lat.toFixed(6)},${lon.toFixed(6)}`, target: '_blank', rel: 'noopener' }, 'גוגל מפות')));
+    }
+    // (1.247.0) הקלדת נ"צ: רשת ישראל החדשה או של גוגל (גם מעלות-דקות-שניות או קישור), והנקודה מסומנת במדידה
+    function goCoord(text) {
+      const c = root.Plan.parseCoord(text);
+      if (!c) { flash('לא זיהיתי נ"צ. דוגמאות: 238803 741849 או 32.7699, 35.4097', 4000); return; }
+      const xy = itm ? [c.X, c.Y] : root.Plan.isPaper(s.plan) && s.plan.cal ? root.Plan.fromWorld(s.plan, c.X, c.Y) : null;
+      if (!xy) { flash('למדידה הזו אין קואורדינטות ברשת ישראל, אז אי אפשר להראות בה נ"צ', 4000); return; }
+      xyPt = xy;
+      if (follow) setFollow(false);
+      map.setView(toMap(xy[0], xy[1]), Math.max(map.getZoom(), itm ? 20 : 3));
+      renderSheet(); redraw();
+    }
+    // שורת ההקלדה נבנית פעם אחת: עדכון GPS מצייר את החלון מחדש, והטקסט וההקלדה לא נקטעים
+    let xyInputRow = null;
+    function xyInput() {
+      if (xyInputRow) return xyInputRow;
+      const inp = h('input', { type: 'text', dir: 'ltr', placeholder: '238803 741849  או  32.7699, 35.4097', autocomplete: 'off',
+        style: 'flex:1;min-width:0;font-size:17px', onkeydown: e => { if (e.key === 'Enter') { e.preventDefault(); inp.blur(); goCoord(inp.value); } } });
+      return (xyInputRow = h('div', { class: 'stack', style: 'gap:4px' },
+        h('div', { class: 'muted small' }, 'הקלד נ"צ (רשת ישראל החדשה או של גוגל) כדי לראות איפה הוא במדידה'),
+        h('div', { class: 'row', style: 'gap:8px;align-items:center' }, inp,
+          h('button', { class: 'btn primary', onclick: () => { inp.blur(); goCoord(inp.value); } }, 'הצג'))));
+    }
     function renderXySheet() {
       const rows = [];
+      if (itm || (root.Plan.isPaper(s.plan) && s.plan.cal)) rows.push(xyInput());
       if (xyPt) {
         const w = itmXY(xyPt[0], xyPt[1]);
-        if (w) rows.push(xyRow('הנקודה (רשת ישראל החדשה)', w[0], w[1]));
-        else rows.push(h('div', { class: 'muted' }, root.Plan.isPaper(s.plan)
+        if (w) {
+          rows.push(xyRow('הנקודה (רשת ישראל החדשה)', w[0], w[1]));
+          if (root.proj4) { const q = root.Plan.toLL(w[0], w[1]); rows.push(llRow('הנקודה (גוגל)', q[0], q[1])); }
+        } else rows.push(h('div', { class: 'muted' }, root.Plan.isPaper(s.plan)
           ? 'השרטוט על דף ועוד לא כויל, אז אין לו קואורדינטות. כיול בשתי נקודות: בכפתור ⋯'
           : 'המדידה לא ברשת ישראל, אז אין לנקודה נ.צ'));
       }
