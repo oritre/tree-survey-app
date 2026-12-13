@@ -300,7 +300,7 @@
       if (!splitActive(t)) continue;
       for (const n of expandNum(t.num)) if (!(t.photos || []).some(p => photoSub(t, p) === n)) w.push(`עץ ${n} (מתוך ${t.num}): אין תמונה למספר הזה.`);
     }
-    if (pinesOn(survey) && !trees.some(t => isPine(t.species) || (t.pineList || []).length)) w.push('סקר אורנים: עוד לא הוזן אף אורן (אם אין אורנים באתר, אפשר לכבות "ריכוז אורנים" בפרטי הסקר).');
+    if (pinesOn(survey) && !trees.some(t => isPine(t.species) || (t.pineList || []).length)) w.push('סקר אורנים: עוד לא הוזן אף אורן. אם אין אורנים באתר זה בסדר: המוסד יופיע בריכוז האורנים עם כל הפרטים ו"אין אורנים".');
     const rs = reportSlots(survey.trees);
     if (rs.length > MAX_PRINTED) w.push(`סומנו ${rs.length} תמונות לדוח, והדוח מקבל עד ${MAX_PRINTED}. התמונות שאחרי ${MAX_PRINTED} לא ייכנסו.`);
     return w;
