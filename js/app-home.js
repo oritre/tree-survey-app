@@ -64,6 +64,7 @@
           h('button', { class: 'tile', onclick: () => go('#/cloud') }, icon('search'), 'חיפוש סקרים בענן'),
           h('button', { class: 'tile', onclick: () => go('#/quotes') }, icon('money'), 'הצעות מחיר'),
           h('button', { class: 'tile', onclick: () => go('#/lists') }, icon('list'), 'עבודה לפי רשימה')),
+        await odLostBanner(),
         h('div', { id: 'plannedBox' }),
         chips, list,
         hiddenN ? h('div', { class: 'muted small', style: 'text-align:center' }, `עוד ${hiddenN} סקרים מימים קודמים שמורים בענן. `,
@@ -84,6 +85,28 @@
       const el = $('#homeFoot'); if (el && e.usage != null) el.append(` · בשימוש בטאבלט: ${(e.usage / 1048576).toFixed(0)} MB`);
     }).catch(() => {});
   }
+
+  // (1.244.1, ori) החיבור לגוגל דרייב נותק: התראה בראש דף הבית, עם הסיבה וכפתור להתחבר מחדש
+  // (בלי חיבור לא עולים גיבויים ולא מגיעים סקרים ממכשיר אחר, וקל לא לשים לב לזה)
+  async function odLostBanner() {
+    const a = await DB.getKV('odAuth', null);
+    if (!Sync.state.odNeedsLogin && !(a && !a.refresh)) return null;
+    const lost = await DB.getKV('odAuthLost', null);
+    return h('div', { id: 'odLost', class: 'card stack', role: 'alert', style: 'border:2px solid var(--danger, #c62828)' },
+      h('div', { style: 'font-weight:700' }, '⚠ החיבור לגוגל דרייב נותק'),
+      h('div', { class: 'small' }, 'עד שמתחברים מחדש: הסקרים לא מגובים לדרייב, וסקרים ממכשיר אחר לא מגיעים לכאן.'
+        + (lost ? ` נותק ב-${new Date(lost.at).toLocaleString('he-IL')}. גוגל כתב: ${lost.msg}` : '')),
+      h('div', { class: 'row' },
+        h('button', { class: 'btn primary', onclick: async () => {
+          if (!navigator.onLine) { toast('צריך קליטה כדי להתחבר'); return; }
+          try { await OD.beginLogin(); } catch (e) { toast(e.message + ' (אפשר להתחבר מההגדרות)', 5000); }
+        } }, 'התחבר מחדש לגוגל דרייב')));
+  }
+  let odLostShown = null;
+  Sync.onChange(() => { // הסבב גילה עכשיו שהחיבור נותק (או חזר): מרעננים את דף הבית
+    const need = !!Sync.state.odNeedsLogin;
+    if (need !== odLostShown && /^#\/?$/.test(location.hash || '#/') && !cur && $('main')) { odLostShown = need; if (need !== !!$('#odLost')) renderHome(); }
+  });
 
   // הסרה מהדף הראשי בלי מחיקה (או החזרה). עובר גם למכשיר השני בסנכרון; זה לא מחיקה, והסקר נשאר בטאבלט ובענן כמו שהוא
   async function setOffHome(s, off) {

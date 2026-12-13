@@ -81,7 +81,13 @@
       const body = new URLSearchParams(Object.assign({ client_id: await OD.clientId(), client_secret: await OD.clientSecret() }, params));
       const res = await fetch(TOKEN, { method: 'POST', body });
       const j = await res.json().catch(() => ({}));
-      if (!res.ok) throw new AuthError(j.error_description || j.error || 'ההתחברות נכשלה');
+      if (!res.ok) {
+        // (1.244.1) רק תשובה מפורשת של גוגל שההרשאה בוטלה או לא תקפה מנתקת את החיבור. תקלה זמנית (שרת עמוס, 5xx,
+        // רשת WiFi עם דף כניסה, קליטה חלשה) היא שגיאה רגילה: מנסים שוב בסבב הבא, בלי למחוק את ההרשאה השמורה
+        const msg = j.error_description || j.error || ('ההתחברות נכשלה (' + res.status + ')');
+        if (/^(invalid_grant|invalid_client|unauthorized_client|invalid_request)$/.test(j.error || '')) throw new AuthError(msg);
+        throw new Error('גוגל דרייב לא זמין כרגע: ' + msg);
+      }
       const old = (await DB.getKV('odAuth', null)) || {};
       // ברענון גוגל לא שולח refresh_token חדש: שומרים את הקודם
       await DB.setKV('odAuth', { access: j.access_token, refresh: j.refresh_token || old.refresh, exp: Date.now() + ((j.expires_in || 3600) - 120) * 1000 });
@@ -102,7 +108,10 @@
       OD._refreshing = (async () => {
         try { return await OD._token({ grant_type: 'refresh_token', refresh_token: a.refresh }); }
         catch (e) {
-          if (e instanceof AuthError) { await DB.setKV('odAuth', Object.assign(a, { refresh: null, exp: 0 })); throw new AuthError('צריך להתחבר מחדש לגוגל דרייב'); }
+          if (e instanceof AuthError) {
+            // שומרים מתי ולמה גוגל ביטל את ההרשאה, כדי שבהגדרות יהיה ברור למה צריך להתחבר מחדש
+            await DB.setKV('odAuthLost', { at: Date.now(), msg: e.message });
+            await DB.setKV('odAuth', Object.assign(a, { refresh: null, exp: 0 })); throw new AuthError('צריך להתחבר מחדש לגוגל דרייב'); }
           throw e;
         }
       })().finally(() => { OD._refreshing = null; });

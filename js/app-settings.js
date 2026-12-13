@@ -95,8 +95,9 @@
       const f = e.target.files[0]; if (!f) return;
       try { await Sig.set(f); toast('החתימה נשמרה במכשיר ובגוגל דרייב'); renderSettings(); } catch (err) { toast(err.message, 4000); }
     } });
+    const odLost = await DB.getKV('odAuthLost', null);
     const odStatus = h('div', { class: 'small', role: 'status' },
-      Sync.state.odNeedsLogin ? 'צריך להתחבר מחדש.' : odConnected ? `✓ מחובר${odUser ? ' כ-' + odUser : ''}` : '');
+      Sync.state.odNeedsLogin ? 'צריך להתחבר מחדש.' + (odLost ? ` (גוגל ביטל את ההרשאה ב-${new Date(odLost.at).toLocaleString('he-IL')}: ${odLost.msg})` : '') : odConnected ? `✓ מחובר${odUser ? ' כ-' + odUser : ''}` : '');
 
     app.replaceChildren(
       bar('הגדרות', '#/'),
