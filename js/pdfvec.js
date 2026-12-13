@@ -235,11 +235,58 @@
           else if (r.text === '•' || /^•+$/.test(r.text)) page.drawCircle({ x: (r.x + r.r) / 2 * k, y: H - (r.base - r.size * 0.33) * k, size: r.size * 0.17 * k, color: col(r.color) });
           if (r.under) page.drawRectangle({ x: r.x * k, y: H - (r.base + r.size * 0.12) * k, width: (r.r - r.x) * k, height: Math.max(0.4, r.size * 0.06 * k), color: col(r.color) });
         }
+        // ציור נוסף בעמוד מקוד חיצוני (למשל המדידה ב-js/planpdf.js: קווים, עצים ותצלום אוויר), כשהעמוד עוד בדף
+        if (opts.onPage) await opts.onPage({ page, el, k, H, doc, text: textTool(fontFor) });
       }
       if (opts.data != null) attachData(doc, opts.data);
       const bytes = await doc.save();
       return new Blob([bytes], { type: 'application/pdf' });
     } finally { holder.remove(); }
+  }
+
+  // סדר חזותי (משמאל לימין) של שורה בסדר כתיבה: עברית הפוכה, ומספרים ואותיות לטיניות נשארים בסדרם (3.5, 12/3)
+  const HEB = /[\u0590-\u05FF\uFB1D-\uFB4F]/, LTR = /[0-9A-Za-z\u00C0-\u024F]/;
+  function visual(s) {
+    if (!HEB.test(s)) return s;
+    const seg = [];
+    for (let i = 0; i < s.length;) {
+      if (LTR.test(s[i])) {
+        let j = i + 1;
+        while (j < s.length && (LTR.test(s[j]) || (/[.,:/\-]/.test(s[j]) && LTR.test(s[j + 1] || '')))) j++;
+        seg.push(s.slice(i, j)); i = j;
+      } else { seg.push(MIRROR[s[i]] || s[i]); i++; }
+    }
+    return seg.reverse().join('');
+  }
+  // כתיבת שורה בכל זווית (טקסט של השרטוט, מספרי עצים): כל קטע בגופן שיש בו את האותיות שלו, אחד אחרי השני.
+  // str בסדר חזותי (vis: true) או בסדר כתיבה. ang ברדיאנים נגד כיוון השעון, align: 0 שמאל, 0.5 מרכז, 1 ימין
+  function textTool(fontFor) {
+    const { rgb, degrees } = root.PDFLib;
+    return (page, str, x, y, size, o) => {
+      o = o || {};
+      const v = o.vis ? str : visual(str);
+      const parts = [];
+      for (const ch of v) {
+        const f = fontFor(ch, o.bold);
+        if (!f) continue;
+        const last = parts[parts.length - 1];
+        if (last && last.f === f) last.t += ch; else parts.push({ f, t: ch });
+      }
+      if (!parts.length) return 0;
+      let W = 0;
+      for (const p of parts) { try { p.w = p.f.widthOfTextAtSize(p.t, size); } catch (_) { p.w = 0; } W += p.w; }
+      if (!page || o.measure) return W;
+      const a = o.ang || 0, c = Math.cos(a), s = Math.sin(a);
+      let d = -W * (o.align || 0);
+      const col = o.color || { r: 0, g: 0, b: 0 };
+      for (const p of parts) {
+        // fontkit הופך בעצמו קטע עברי, ולכן מקבל אותו הפוך מהסדר החזותי
+        const t = HEB.test(p.t) ? [...p.t].reverse().join('') : p.t;
+        try { page.drawText(t, { x: x + c * d, y: y + s * d, size, font: p.f, color: rgb(col.r, col.g, col.b), rotate: degrees(a * 180 / Math.PI), opacity: o.opacity == null ? 1 : o.opacity }); } catch (_) { /* אות שאין בגופן */ }
+        d += p.w;
+      }
+      return W;
+    };
   }
 
   // נתונים של האפליקציה בתוך ה-PDF (למשל הצעת מחיר, כדי שאפשר יהיה לפתוח אותה שוב לעריכה מהדרייב).
@@ -378,5 +425,5 @@
     } catch (_) { return blob; }
   }
 
-  root.PdfVec = { fromHtml, loadLibs, view, readData, compact, compactBlob };
+  root.PdfVec = { fromHtml, loadLibs, view, readData, compact, compactBlob, visual };
 })(self);

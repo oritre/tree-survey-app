@@ -151,7 +151,7 @@
     const openId = await PlanView.open({
       survey: sv, geom: g, imageUrl, h, toast, uid, makeTree, focusId,
       plans: planList(cur).map(p => ({ id: p.id, label: planLabel(p), main: p === cur.plan })),
-      askNumber, askChoice, save: saveSoon,
+      askNumber, askChoice, save: saveSoon, fileBase: () => fileBase(cur),
       tileLayer: name => tileLayer(...(LAYERS[name] || LAYERS['גוגל – לוויין'])),
     });
     if (imageUrl) URL.revokeObjectURL(imageUrl);
