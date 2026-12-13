@@ -181,7 +181,7 @@
     const cad = prepCad(g);
     // שרטוט שהוא תמונה (סריקה, צילום)
     if (g.image && ctx.imageUrl) L.imageOverlay(ctx.imageUrl, [toMap(0, 0), toMap(g.image.w, g.image.h)], { interactive: false, pane: 'tilePane' }).addTo(map).bringToBack();
-    const v = g.view;
+    const v = root.Plan.workView(g) || g.view; // לא g.view: במדידות ישנות הוא כלל גיליונות רחוקים
     const fit = L.latLngBounds([toMap(v[0] + g.ox, v[1] + g.oy), toMap(v[2] + g.ox, v[3] + g.oy)]);
     // חוזרים למקום האחרון שבו עבדו על הסקר הזה
     // מיקום שמור שלא בתוך המדידה (מקובץ מדידה אחר, או ערך שבור) נפתח בכל המדידה, כדי שהמסך לא ייתקע ריק

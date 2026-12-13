@@ -539,15 +539,12 @@
     const cands = Object.keys(inserts).filter(n => TREE_BLOCK_RE.test(n)).sort((a, b) => inserts[b].length - inserts[a].length);
     const treeBlock = cands[0] || '';
 
-    // אזור העבודה: העצים, ואם אין אז 2%-98% מהנקודות (יש בקבצים קווים בודדים רחוקים מאוד)
+    // אזור העבודה: העצים, ואם אין אז הקבוצה הגדולה של הנקודות (workArea: יש בקבצים קווים וגיליונות רחוקים מאוד)
     let xs = [], ys = [];
     if (treeBlock) for (const r of inserts[treeBlock]) { xs.push(r[1]); ys.push(r[2]); }
     if (xs.length < 2) for (const r of tpts) { xs.push(r[1]); ys.push(r[2]); }
     if (xs.length < 2) { xs = []; ys = []; for (const p of paths) for (const q of p.pts) { xs.push(q[0]); ys.push(q[1]); } }
-    xs.sort((a, b) => a - b); ys.sort((a, b) => a - b);
-    const pc = (a, f) => a.length ? a[Math.min(a.length - 1, Math.max(0, Math.round((a.length - 1) * f)))] : 0;
-    const cut = xs.length > 50 ? 0.02 : 0;
-    const view = [pc(xs, cut), pc(ys, cut), pc(xs, 1 - cut), pc(ys, 1 - cut)];
+    const view = workArea(xs, ys);
     const ox = Math.round((view[0] + view[2]) / 2), oy = Math.round((view[1] + view[3]) / 2);
 
     // שומרים יחסית לנקודת האמצע, בדיוק של מ"מ (קובץ קטן). קווים רחוקים מאוד מהאזור נזרקים
@@ -604,6 +601,55 @@
     for (const n of names) for (const r of ins[n] || []) push(r);
     for (const r of g.tpts || []) push(r);
     return out;
+  }
+  // אזור העבודה של השרטוט: הקבוצה הגדולה של הנקודות, 2%-98% ממנה.
+  // ב-223-138-4-1a (קו מים) היו באותו מודל גם גיליונות במרחק 60-500 ק"מ, והמסך נפתח על כל הארץ, ריק
+  // מקבצים לרשת (1/16 מהרוחב), לוקחים את הקבוצה המחוברת הגדולה כשהיא בולטת, וחוזרים עליה
+  function workArea(xs, ys) {
+    const n = xs.length, step = Math.max(1, Math.ceil(n / 200000)); // מדידה ענקית: מדגם
+    let idx = []; for (let i = 0; i < n; i += step) if (Number.isFinite(xs[i]) && Number.isFinite(ys[i])) idx.push(i);
+    const pc = (a, f) => a.length ? a[Math.min(a.length - 1, Math.max(0, Math.round((a.length - 1) * f)))] : 0;
+    const box = ix => {
+      const X = ix.map(i => xs[i]).sort((a, b) => a - b), Y = ix.map(i => ys[i]).sort((a, b) => a - b), c = ix.length > 50 ? 0.02 : 0;
+      return [pc(X, c), pc(Y, c), pc(X, 1 - c), pc(Y, 1 - c)];
+    };
+    for (let it = 0; it < 4 && idx.length > 50; it++) {
+      const b = box(idx), cell = Math.max(b[2] - b[0], b[3] - b[1]) / 16;
+      if (!(cell > 0)) break;
+      const grid = new Map();
+      for (const i of idx) { const k = Math.floor(xs[i] / cell) + ',' + Math.floor(ys[i] / cell); (grid.get(k) || grid.set(k, []).get(k)).push(i); }
+      const seen = new Set(); let best = [], second = 0;
+      for (const k0 of grid.keys()) {
+        if (seen.has(k0)) continue;
+        seen.add(k0);
+        const st = [k0], comp = [];
+        while (st.length) {
+          const k = st.pop(), [a, c] = k.split(',').map(Number);
+          for (const i of grid.get(k)) comp.push(i);
+          for (let da = -1; da <= 1; da++) for (let dc = -1; dc <= 1; dc++) {
+            const m = (a + da) + ',' + (c + dc);
+            if (grid.has(m) && !seen.has(m)) { seen.add(m); st.push(m); }
+          }
+        }
+        if (comp.length > best.length) { second = best.length; best = comp; } else if (comp.length > second) second = comp.length;
+      }
+      // נשארים בקבוצה הגדולה רק כשהיא בולטת (פי 2 מהבאה). עצים פזורים שווה בשווה = כל השטח
+      if (best.length === idx.length || best.length < second * 2) break;
+      idx = best;
+    }
+    return box(idx);
+  }
+  // אזור העבודה של גאומטריה שמורה (יחסית ל-ox/oy). גם למדידות שנקראו לפני התיקון, בלי לקרוא את ה-DWG שוב
+  function workView(g) {
+    if (!g || g.image || !g.paths || !g.paths.length) return g && g.view;
+    if (g._wv) return g._wv;
+    const xs = [], ys = [], tr = (g.treeBlock && g.inserts && g.inserts[g.treeBlock]) || [];
+    for (const r of tr) { xs.push(r[1]); ys.push(r[2]); }
+    if (xs.length < 2) for (const r of g.tpts || []) { xs.push(r[1]); ys.push(r[2]); }
+    if (xs.length < 2) { xs.length = 0; ys.length = 0; for (const p of g.paths) for (let j = 0; j + 1 < p.length; j += 2) { xs.push(p[j]); ys.push(p[j + 1]); } }
+    const v = workArea(xs, ys);
+    Object.defineProperty(g, '_wv', { value: v, enumerable: false }); // לא נשמר ב-JSON
+    return v;
   }
   const toLL = (x, y) => { const p = root.proj4(ITM, 'WGS84', [x, y]); return [p[1], p[0]]; };
   const fromLL = (lat, lon) => root.proj4('WGS84', ITM, [lon, lat]);
@@ -823,5 +869,5 @@
     return out.join('\r\n') + '\r\n';
   }
 
-  root.Plan = { markupDxf, ITM, STATUSES, NO_STATUS, statusOf, parseFile, parseFileBg, extract, FORMATS, world, fromWorld, upm, calibrate, itmOf, isPaper, surveyorTrees, decodeHeb, ACI, toLL, fromLL, layoutLabels, placed, sheetXml, addSheet, centroid, inside, loadLib };
+  root.Plan = { markupDxf, workArea, workView, ITM, STATUSES, NO_STATUS, statusOf, parseFile, parseFileBg, extract, FORMATS, world, fromWorld, upm, calibrate, itmOf, isPaper, surveyorTrees, decodeHeb, ACI, toLL, fromLL, layoutLabels, placed, sheetXml, addSheet, centroid, inside, loadLib };
 })(typeof self !== 'undefined' ? self : globalThis);

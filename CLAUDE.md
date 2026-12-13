@@ -74,7 +74,7 @@ sit in user data; they are ignored.
 | construction-data.js | ConstructionData | tables generated from the construction template (don't hand-edit) |
 | construction.js | Construction | construction survey fields/formulas, fill template, BF:BK photo appendix, row insertion, Yaala Excel, designation sync with Drive Excel |
 | construction-pdf.js | ConstructionPdf | full construction PDF in-app |
-| dwgplan.js | Plan | DWG/DXF read (libredwg wasm, lazy), ITM coords, surveyor trees, statuses, DXF markup |
+| dwgplan.js | Plan | DWG/DXF read (libredwg wasm, lazy), ITM coords, surveyor trees, statuses, DXF markup; `workArea`/`workView` = the plan's working area (largest point cluster, ignores far sheets in the same model; recomputed on open for old stored geometry) |
 | planformats.js | PlanFormats | DXF / PDF / DWFx / image plans |
 | planview.js | PlanView | the plan screen: tap surveyor tree / empty spot, numbers, areas, renumber; own finger gestures (pan, pinch, two-finger rotate, right-drag rotate) — the map box is CSS-rotated, touches mapped back by `toCont`, trees/numbers drawn upright via `toScr`, north button resets; CAD drawn by PlanGL (WebGL pane `cadPane` under the 2D trees canvas, `glDraw` re-renders live during gestures, falls back to `drawCad` 2D; toggle ⋯ "ציור מהיר", KV `planNoGL`); tap hits via grid `hitsNear`, surveyor trees culled by `gridIndex` |
 | plangl.js | PlanGL | WebGL renderer for DWG/DXF geometry: lines (dash in shader), fills (stencil even-odd), texts as SDF atlas (prepared once, cached in photos store `planprep:<planId>`) |
