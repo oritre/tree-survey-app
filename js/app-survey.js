@@ -77,7 +77,7 @@
       if (!ls.length) return;
       const n = ls.reduce((a, L) => a + ListDocs.count(L), 0);
       docsBtn.append(h('button', { class: 'btn', title: 'המסמכים של ' + (ls.length > 1 ? 'הרשימות' : 'הרשימה') + ': ' + ls.map(L => L.name || 'רשימה').join(', '),
-        onclick: () => ListDocs.popup(ls, ls.length === 1 ? '#/lists/' + encodeURIComponent(ls[0].id) : null) }, `📁 מסמכים (${n})`));
+        onclick: () => ListDocs.popup(ls, ls.length === 1 ? '#/lists/' + encodeURIComponent(ls[0].id) : null) }, `📋 מסמכי ${ls.length > 1 ? 'הרשימות' : 'הרשימה'} (${n})`));
     }).catch(() => {});
     // (1.241.0, ori) טלפון המנהל/ת מהשורה ברשימה: להצגה בלבד (לא נשמר בסקר), לחיצה מחייגת
     const phonesBox = h('div', { class: 'small hidden', style: 'margin-top:-6px' });
@@ -85,6 +85,7 @@
       phonesBox.append(...ps.map(p => h('div', {}, '📞 ' + p.label + ': ', h('a', { href: 'tel:' + p.num.replace(/[^\d+]/g, ''), dir: 'ltr' }, p.num))));
     }).catch(() => {});
     body.append(h('div', { class: 'card stack', style: 'max-width:720px;margin:0 auto' },
+      surveyDocs(),
       field('סוג הסקר', h('select', { class: 'in', onchange: e => { cur.type = e.target.value; cur.site = composeSite(cur); saveSoon(); renderSurvey(); } },
         Object.entries(Construction.TYPES).map(([k, v]) => h('option', { value: k, selected: Construction.typeOf(cur) === k ? '' : null }, v)))),
       cur.listRef ? h('div', { class: 'small' }, '📋 נפתח מהרשימה ', h('a', { href: '#/lists/' + encodeURIComponent(cur.listRef.list) }, cur.listRef.name || 'רשימה'),
@@ -129,6 +130,19 @@
         h('span', { style: 'flex:1' }),
         h('button', { class: 'btn', onclick: async () => { const s = cur; await saveNow(); cur = null; go('#/'); await setOffHome(s, true); } }, icon('hide'), 'הסר מהדף הראשי'),
         h('button', { class: 'btn danger', onclick: deleteSurvey }, 'מחק סקר'))));
+  }
+
+  // (1.252.0/1.260.0, ori) מסמכים של הסקר הזה בלבד, בכל סוגי הסקרים: חוות דעת לכריתה, הנחיות וכל קובץ אחר. נשמר במכשיר (נפתח בלי קליטה),
+  // עובר בין המכשירים עם נתוני הסקר, והקובץ עצמו מגובה לתיקיית הסקר בדרייב / "מסמכים"
+  function surveyDocs() {
+    const s = cur;
+    const sec = ListDocs.section(s, async () => { if (s === cur) await saveNow(); else await DB.putSurvey(s); }, null, {
+      of: 'מהסקר', drop: true, askName: true, addLabel: '➕ הוסף מסמך',
+      hint: 'רק לסקר הזה: חוות דעת לכריתה, הנחיות וכל קובץ. נפתח בתוך האפליקציה, גם בלי קליטה',
+      empty: 'אין עדיין מסמכים לסקר הזה. אפשר להוסיף PDF, וורד, אקסל, תמונות וכל קובץ אחר, או לגרור קבצים לכאן.',
+      dir: x => x.odFolderId ? OD.folder(x.odFolderId, 'מסמכים') : null });
+    sec.el.classList.add('survey-own-docs');
+    return sec.el;
   }
 
   // פרטי סקר לבנייה: גוש וחלקה (B3), והגדרות הסקר מגיליון "חד גזעי"
@@ -208,6 +222,7 @@
     } else {
       for (const t of cur.trees) for (const p of t.photos || []) await DB.deletePhoto(p.id);
       for (const r of cur.recordings || []) await DB.deletePhoto(r.id);
+      await ListDocs.dropLocal(cur);
       await DB.deleteSurvey(cur.id);
     }
     if (window.WorkLists && WorkLists.surveyDeleted) await WorkLists.surveyDeleted(cur.id).catch(() => {});
