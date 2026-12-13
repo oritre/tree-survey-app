@@ -516,7 +516,7 @@
                 st.k !== 'todo' ? 'פתח' : r.prev && !r.prev.none ? `פתח (מ-${r.prev.year || 'קודם'})` : 'פתח סקר'),
               // שורה משויכת (1.136): רק "משויך" ו"בטל שיוך" בשורה אחת. שם הקובץ והתיקייה ברמז (ריחוף / לחיצה ארוכה), השאר בחלון "סקרים קודמים"
               r.sid ? null : r.prev && !r.prev.none ? h('div', { class: 'wl-prev small', title: (r.prev.kind === 'file' ? r.prev.f.name : r.prev.name) + '\n' + prevPath(r.prev) },
-                '↩ משויך' + (prevHere(r.prev) ? ' ✓' : '') + ' · ',
+                '↩ משויך' + (prevHere(r.prev) ? ' ✓' : r.prev.pre && (preFail(r.prev) || pre.why) ? ' ⚠ לא ירד' : '') + ' · ',
                 h('button', { class: 'link-btn small', onclick: () => { delete r.prev; r.u = Date.now(); save(l); draw(); } }, 'בטל שיוך'))
                 : h('button', { class: 'link-btn small wl-find', onclick: () => openRow(l, r, true, draw) }, '🔎 חפש סקר קודם'),
               h('div', { class: 'wl-badge ' + st.k }, st.t), st.d ? h('div', { class: 'wl-st small' }, st.d) : null,

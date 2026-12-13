@@ -296,7 +296,10 @@
   }
   // (1.219, ori) במפה ובחלון "מוסדות באותה כתובת": סימון שהשורה כבר שויכה, כדי לא לשייך אותה שוב
   const linkBadge = (r, h) => r.sid ? h('span', { class: 'wl-badge linked', title: 'לשורה משויך סקר' }, '📋 שויך סקר')
-    : r.prev && !r.prev.none ? h('span', { class: 'wl-badge linked', title: r.prev.name || null }, '🔗 קושר לסקר מ-' + (r.prev.year || 'שנה קודמת') + (prevHere(r.prev) ? ' · ⬇ במכשיר' : r.prev.pre ? ' · ⬇ יורד' : '')) : null;
+    : r.prev && !r.prev.none ? h('span', { class: 'wl-badge linked', title: [r.prev.name, preFail(r.prev) || (pre.why && r.prev.pre && !prevHere(r.prev) ? pre.why : '')].filter(Boolean).join(' · ') || null },
+      '🔗 קושר לסקר מ-' + (r.prev.year || 'שנה קודמת') + prevState(r.prev)) : null;
+  // (1.246, ori: "שויך אבל לא ירד") מצב ההורדה של הסקר הקודם: במכשיר / יורד / ⚠ לא ירד (עם הסיבה)
+  const prevState = p => prevHere(p) ? ' · ⬇ במכשיר' : !p.pre ? '' : preFail(p) || pre.why ? ' · ⚠ לא ירד' + (pre.why ? ': ' + pre.why : '') : ' · ⬇ יורד';
   let hoodIx = null;
   async function openRow(l, r, choose, onLinked) {
     if (l.type !== 'construction') hoodIx = await hoodIndex(l).catch(() => null);

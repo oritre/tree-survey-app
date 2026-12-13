@@ -148,10 +148,21 @@
     ix[appKey(e)] = { t: Date.now(), pdf: 1 }; await DB.setKV('wlPrevIdx', ix);
   }
   // הסקר הקודם של השורה כבר במכשיר (הורד מראש)
-  const prevHere = p => !!(p && prevIdx && (p.kind === 'file' ? p.f && prevIdx[p.f.id] : p.e && (p.e.local || prevIdx[appKey(p.e)])));
+  // (1.246) קובץ נחשב "במכשיר" רק כשהוא מוכן לגמרי (נתונים + PDF/תמונות + קריאה מוכנה), כמו ב-preTodo. קודם הספיק שהתחיל לרדת
+  const prevHere = p => !!(p && prevIdx && (p.kind === 'file' ? p.f && prevIdx[p.f.id] && prevIdx[p.f.id].pdf && prevIdx[p.f.id].kit : p.e && (p.e.local || prevIdx[appKey(p.e)])));
   // הורדה מראש שסומנה במכשיר אחר (r.prev.pre): מורידים ברקע את מה שחסר במכשיר הזה, לכל הרשימות, מיד כשהאפליקציה נפתחת (1.130)
   // קובץ אחרי קובץ, כדי לא להכביד. אפשר להשהות (נשמר במכשיר: KV wlPreOff) ולהמשיך
-  const pre = { run: false, off: false, hide: false, i: 0, n: 0, bad: 0, el: null, done: null, loaded: false, name: '', step: '', watch: null };
+  const pre = { run: false, off: false, hide: false, i: 0, n: 0, bad: 0, el: null, done: null, loaded: false, name: '', step: '', watch: null, fail: new Map(), why: '', tries: 0, timer: 0 };
+  // (1.246, ori: "שויך אבל לא ירד") הורדה שנכשלה כבר לא נעלמת בשקט: pre.fail = מזהה ← סיבה (לתגית "⚠ לא ירד" בשורה ובמפה),
+  // pre.why = למה ההורדה לא רצה בכלל (אין קליטה / לא מחובר לדרייב). הכדור נשאר עם הסיבה וכפתור "נסה שוב", וניסיון חוזר לבד
+  const preKey = p => p && (p.kind === 'file' ? p.f && p.f.id : p.e && appKey(p.e));
+  const preFail = p => pre.fail.get(preKey(p)) || '';
+  const authErr = e => !!(e && ((root.OD && OD.AuthError && e instanceof OD.AuthError) || /להתחבר/.test(e.message || '')));
+  function preRetry() { // ניסיון חוזר: אחרי 1, 2, 4… עד 30 דקות, רק כשהאפליקציה פתוחה (חזרה לאפליקציה / רשת מנסה מיד בכל מקרה)
+    clearTimeout(pre.timer);
+    const min = Math.min(30, 2 ** pre.tries++);
+    pre.timer = setTimeout(() => { if (document.visibilityState !== 'hidden') prevAuto(); }, min * 60000);
+  }
   // (1.233) f.xl = סומן "תמונות מהאקסל" (r.prev.xlPhotos) באחת השורות: מורידים את האקסל המלא, והתמונות ממנו
   const xlWanted = async () => { const w = new Set(); for (const l of await live()) for (const r of l.rows || []) if (!r.deleted && r.prev && r.prev.kind === 'file' && r.prev.f && r.prev.xlPhotos) w.add(r.prev.f.id); return w; };
   const preTodo = async () => {
@@ -165,11 +176,20 @@
   function prePill() {
     const { h } = U();
     if (!pre.el) { pre.el = h('div', { class: 'wl-prepill', role: 'status' }); document.body.append(pre.el); }
-    const left = pre.n - pre.i;
-    pre.el.hidden = pre.hide || (!pre.run && !(pre.off && left > 0));
+    const left = pre.n - pre.i, warn = !pre.run && !pre.off && (pre.why || pre.fail.size);
+    pre.el.hidden = pre.hide || (!pre.run && !(pre.off && left > 0) && !warn);
     // (1.228, ori: "לא מראה לי מה מצב ההורדה") גם חלון "סקרים קודמים" מציג את אותה התקדמות, בזמן אמת
     if (pre.watch) try { pre.watch(); } catch (e) { pre.watch = null; }
     if (pre.el.hidden) return;
+    if (warn) {
+      const n = pre.why ? Math.max(left, pre.fail.size) : pre.fail.size, auth = /דרייב/.test(pre.why);
+      pre.el.replaceChildren(
+        h('span', { class: 'wl-pretxt', style: 'color:var(--danger, #c62828);font-weight:700' }, `⚠ ${n === 1 ? 'סקר קודם אחד לא ירד' : n + ' סקרים קודמים לא ירדו'} למכשיר: ${pre.why || [...pre.fail.values()].pop()}`),
+        auth ? h('button', { class: 'btn primary', onclick: async () => { try { await OD.beginLogin(); } catch (e) { U().toast(e.message + ' (אפשר להתחבר מההגדרות)', 5000); } } }, 'התחבר לדרייב')
+          : h('button', { class: 'btn', onclick: () => { pre.tries = 0; prevAuto(); } }, '↻ נסה שוב'),
+        h('button', { class: 'icon-btn', title: 'הסתר', 'aria-label': 'הסתר', onclick: () => { pre.hide = true; prePill(); } }, '✕'));
+      return;
+    }
     pre.el.replaceChildren(
       h('span', { class: 'wl-pretxt' }, pre.off ? `הורדת סקרים קודמים מושהית (נשארו ${left})` : preText()),
       pre.off ? h('button', { class: 'btn', onclick: () => preSet(false) }, '▶ המשך') : h('button', { class: 'btn', onclick: () => preSet(true) }, '⏸ השהה'),
@@ -186,30 +206,44 @@
     try {
       let fs = await preTodo();
       pre.i = 0; pre.n = fs.length; pre.bad = 0;
-      if (!fs.length || pre.off || navigator.onLine === false || !(await OD.connected())) return;
+      const want = new Set(fs.map(f => f.app ? appKey(f.app) : f.id));
+      for (const k of [...pre.fail.keys()]) if (!want.has(k)) pre.fail.delete(k); // כבר לא צריך (ירד, השיוך בוטל, נפתח סקר)
+      pre.why = '';
+      if (!fs.length || pre.off) return;
+      // (1.246) בלי קליטה / בלי חיבור לדרייב: לא יוצאים בשקט, השורות מסומנות "⚠ לא ירד" והכדור אומר למה
+      if (navigator.onLine === false) { pre.why = 'אין קליטה'; return; }
+      if (!(await OD.connected())) { pre.why = 'לא מחובר לגוגל דרייב'; return; }
       prePill();
       let ok = 0;
       // (1.231) שני סקרים במקביל: ההורדה מהדרייב איטית יותר מהעיבוד, כך שכל אחד מחכה פחות
       const queue = fs.slice();
       const worker = async () => {
         while (queue.length) {
-          if (pre.off || navigator.onLine === false) return;
-          const f = queue.shift();
+          if (pre.off || navigator.onLine === false || pre.why) return;
+          const f = queue.shift(), key = f.app ? appKey(f.app) : f.id;
           pre.name = f.app ? (f.app.siteName || f.app.site || 'סקר באפליקציה') : f.name.replace(/\.xls[xm]?$/i, '');
           const step = t => { pre.step = t; prePill(); };
           try {
             if (f.app) await prevApp(f.app, step);
             else if (f.xl) { await prevFull(f); step('מוריד את האקסל המלא…'); await prevBlob(f); await prevKit(f, step); }
             else { step('מוריד את נתוני האקסל (בלי התמונות)…'); await prevLite(f); await prevKit(f, step); }
-            ok++;
-          } catch (e) { pre.bad++; /* ננסה שוב בפתיחה הבאה */ }
+            // (1.246) PDF שלא ירד (prevPdf חוזר בשקט) = לא מוכן: נחשב כישלון ולא "הורד"
+            if (!f.app) { const x = (await prevIndex())[f.id]; if (!(x && x.pdf && x.kit)) throw new Error('ה-PDF שליד האקסל לא ירד'); }
+            ok++; pre.fail.delete(key);
+          } catch (e) {
+            pre.bad++; pre.fail.set(key, (e && e.message) || 'שגיאה');
+            if (authErr(e)) pre.why = 'החיבור לגוגל דרייב נותק'; // כל השאר ייכשלו באותו אופן: עוצרים
+          }
           pre.i++; pre.step = ''; prePill();
         }
       };
       await Promise.all([worker(), worker()]);
       pre.name = '';
-      if (ok) { if (!pre.off) U().toast(`${ok} סקרים קודמים הורדו מראש` + (pre.bad ? `, ${pre.bad} נכשלו` : ''), 4000); if (pre.done) try { pre.done(); } catch (e) { /* המסך כבר נסגר */ } }
-    } catch (e) { /* בלי רשת או בלי דרייב: בפעם הבאה */ } finally { pre.run = false; prePill(); if (pre.again) { pre.again = false; setTimeout(() => prevAuto(), 500); } }
+      if (navigator.onLine === false && queue.length) pre.why = 'הקליטה נפלה באמצע';
+      if ((ok || pre.bad) && !pre.off) U().toast([ok ? `${ok} סקרים קודמים הורדו מראש` : '', pre.bad ? `${pre.bad} לא ירדו: ${pre.why || [...pre.fail.values()].pop()}` : ''].filter(Boolean).join(', '), pre.bad ? 7000 : 4000);
+      if (pre.done) try { pre.done(); } catch (e) { /* המסך כבר נסגר */ }
+      if (pre.bad && !/דרייב/.test(pre.why)) preRetry(); else if (!pre.bad) pre.tries = 0; // בלי חיבור לדרייב אין טעם לנסות: מחכים להתחברות
+    } catch (e) { pre.why = authErr(e) ? 'החיבור לגוגל דרייב נותק' : 'ההורדה נכשלה: ' + ((e && e.message) || ''); } finally { pre.run = false; prePill(); if (pre.again) { pre.again = false; setTimeout(() => prevAuto(), 500); } }
   }
   // ---------- פינוי סקרים קודמים שהורדו (1.232, ori: "שלא הכל יתפוצץ בגלל חוסר זיכרון") ----------
   // סקר קודם שהורד מראש (אקסל, PDF, תמונות מוכנות / נתוני סקר מהאפליקציה ותמונותיו) נשאר בטאבלט רק כל עוד יש שורה שצריכה אותו:
@@ -547,7 +581,7 @@
           p ? h('input', { type: 'checkbox', 'aria-label': 'בחר', checked: sel.has(r.id), onchange: e => { e.target.checked ? sel.add(r.id) : sel.delete(r.id); draw(); } })
             : h('span', { style: 'width:4px' }),
           h('div', { style: 'flex:1;min-width:0' }, h('b', {}, n.name), h('div', { class: 'muted small' }, n.sub),
-            p ? fileLine(p, full(p) ? h('span', { class: 'wl-badge done', style: 'margin-inline-start:6px' }, '✓ במכשיר') : p.pre ? h('span', { class: 'wl-badge', style: 'margin-inline-start:6px' }, '⬇ יורד') : null)
+            p ? fileLine(p, full(p) ? h('span', { class: 'wl-badge done', style: 'margin-inline-start:6px' }, '✓ במכשיר') : p.pre ? h('span', { class: 'wl-badge', style: 'margin-inline-start:6px', title: preFail(p) || pre.why || null }, preFail(p) || pre.why ? '⚠ לא ירד: ' + (preFail(p) || pre.why) : '⬇ יורד') : null)
               : x ? h('div', {}, fileLine(prevOf(x)),
                 h('div', { class: 'small wl-match' }, 'בקובץ הקודם: ', ...PREV_BY.filter(c => x.m && x.m[c[0]] != null).map(c => h('span', { class: x.m[c[0]] ? 'yes' : 'no' }, (x.m[c[0]] ? '✓ ' : '✗ ') + c[1] + (x.m[c[0]] ? ' תואם' : ' שונה')))),
                 h('div', { class: 'small', style: 'color:#8a5200' }, (x.sure ? 'הצעה: ' : 'הצעה לבדיקה: ') + x.why + (x.year ? ' · ' + x.year : '')),
