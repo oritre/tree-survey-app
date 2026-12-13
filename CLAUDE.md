@@ -66,7 +66,7 @@ sit in user data; they are ignored.
 | gdrive.js | OD | Google Drive v3 client, OAuth PKCE, folder/file helpers, id cache |
 | signature.js | Sig | ori's signature/stamp image kept off the public site |
 | sync.js | Sync | background sync: photos→Telegram, surveys→Drive; Drive folder layout (project/שכונה/type folders); device-to-device sync (pull+merge); designation ↔ Drive Excel |
-| annotate.js | Annotate, BackGuard | photo markup editor (strokes, brightness); Android back handling |
+| annotate.js | Annotate, BackGuard | photo markup editor (strokes, brightness, optional ⬇ download button `opts.onDownload`); Android back handling |
 | print.js | ReportPrint | safety report PDF, photo appendix pages, fonts |
 | camera.js | Camera | in-app camera |
 | reports.js | Reports | pines summary Excel, share map HTML, managers report |
@@ -104,7 +104,7 @@ Vendor (don't edit): `vendor/` jszip, pdf-lib, fontkit, leaflet, proj4; lazy-loa
 | app-survey.js | `renderSurvey` (frame, tabs), `renderDetails`, `newSurvey` |
 | app-trees.js | `renderTrees`, `renderTreeList`, species/genus/plural helpers, add/delete/duplicate/insert-after, multi-select |
 | app-editor.js | `renderEditor` (tree card: species, notes, urgency, designation…), per-pine popup |
-| app-photos.js | tree GPS (`renderGps`, `pickOnMap`), `renderPhotos`, capture, markup, move photo between trees |
+| app-photos.js | tree GPS (`renderGps`, `pickOnMap`), `renderPhotos`, capture, markup, move photo between trees; photo download (1.251): `downloadPhotos([{t,p}])` = one jpg or ZIP (`tree_<num>_<k>.jpg`), tree photo pick bar `photoPickBar`, editor ⬇ button (`Annotate` `opts.onDownload`), tree list pick bar "⬇ תמונות" in app-trees.js |
 | app-export.js | `renderExport`, `renderConstructionExport`, `buildReport`/`buildPdf`/ZIP/DXF, Yaala, approval letter, `viewPdf`, combined PDF, `renderMultiSend` |
 | app-settings.js | `renderSettings` (lists, Telegram, Drive, camera, tablet memory card `memCard`, backup/restore) |
 | app.js | `APP_VERSION`, `window.App` (API used by sync/cadlink/worklists), startup, one-time list migrations, SW update check. Loaded last |

@@ -308,6 +308,13 @@ a.btn { text-decoration: none; color: inherit; }
 .ph-card .del, .ph-card .pen { position: absolute; bottom: 6px; width: 40px; height: 40px; border-radius: 10px; border: 0; background: rgba(0,0,0,.55); color: #fff; font-size: 18px; cursor: pointer; backdrop-filter: blur(4px); }
 .ph-card .del { inset-inline-start: 6px; }
 .ph-card .pen { inset-inline-end: 6px; }
+/* (1.251) בחירת תמונות להורדה */
+.ph-dl-row { margin-bottom: 8px; }
+.ph-card.pick .ph img { cursor: pointer; }
+.ph-card.picked { border-color: var(--accent); background: var(--accent-soft-2); }
+.ph-card .ph-pick { position: absolute; top: 6px; inset-inline-start: 6px; width: 34px; height: 34px; border-radius: 9px; border: 2px solid #fff; background: rgba(0,0,0,.45); color: #fff; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; box-shadow: 0 1px 3px rgba(0,0,0,.35); }
+.ph-card.picked .ph-pick { background: var(--accent); border-color: var(--accent); }
+.ph-card .ph-pick .ic { width: 20px; height: 20px; }
 .in-report-toggle { font-weight: 700; cursor: pointer; min-height: 40px; padding: 0 4px; }
 .in-report-toggle input { width: 24px; height: 24px; }
 .ph-card .in { min-height: 42px; font-size: 15px; padding: 6px 10px; }

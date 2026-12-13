@@ -261,7 +261,10 @@
       if (!rec.blob) return;
     }
     const orig = rec.orig || rec.blob;
-    let strokes = await Annotate.open(orig, rec.strokes || [], { saveLabel: 'שמור', cancelLabel: 'ביטול' });
+    let strokes = await Annotate.open(orig, rec.strokes || [], { saveLabel: 'שמור', cancelLabel: 'ביטול',
+      onDownload: async st => {
+        try { await deliver(st.length ? await Annotate.flatten(orig, st) : orig, photoOneName(t, p)); } catch (e) { toast('ההורדה נכשלה: ' + e.message, 4000); }
+      } });
     if (!strokes) return;
     strokes = strokes.slice();
     // נפתח רק לצפייה ונשמר בלי שינוי: לא מעלים שוב לטלגרם ולגוגל דרייב
@@ -289,6 +292,7 @@
     const split = Core.splitActive(t);
     const nums = split ? Core.expandNum(t.num) : [];
     if (!t.photos.length) { box.replaceChildren(h('div', { class: 'muted' }, 'אין תמונות לעץ הזה')); return; }
+    const picking = phPickFor === t.id; // מצב בחירת תמונות להורדה
     const items = await Promise.all(t.photos.map(async p => {
       const url = await thumbUrl(p.id);
       // סקר לבנייה: שדה אחד לתמונה, גם לאקסל (התווית בנספח, למשל 7-9) וגם לטלגרם
@@ -300,14 +304,17 @@
             onchange: e => { if (!e.target.value.trim()) e.target.value = Construction.photoName(t, p); } })
         : h('input', { class: 'in note-in', value: p.note || '', placeholder: 'שם / פרטים (לטלגרם בלבד)',
             oninput: e => { p.note = e.target.value; saveSoon(); Sync.kick(); } });
-      return h('div', { class: 'ph-card' + (p.inReport ? ' in-report' : '') },
+      const picked = picking && phPickIds.has(p.id);
+      const togglePh = () => { phPickIds.has(p.id) ? phPickIds.delete(p.id) : phPickIds.add(p.id); renderPhotos(); };
+      return h('div', { class: 'ph-card' + (p.inReport ? ' in-report' : '') + (picking ? ' pick' : '') + (picked ? ' picked' : '') },
         h('div', { class: 'ph' },
-          h('img', { src: url, alt: 'תמונה של עץ ' + Core.photoLabel(t, p), onclick: () => editPhoto(t, p) }), // לחיצה על התמונה: מסך מלא עם סימון ובהירות (ori), גם אחרי שנשמרה
+          h('img', { src: url, alt: 'תמונה של עץ ' + Core.photoLabel(t, p), onclick: () => picking ? togglePh() : editPhoto(t, p) }), // לחיצה על התמונה: מסך מלא עם סימון ובהירות (ori), גם אחרי שנשמרה. במצב בחירה: מסמנת להורדה
+          picking ? h('button', { class: 'ph-pick', 'aria-pressed': String(picked), 'aria-label': 'סמן להורדה', onclick: togglePh }, picked ? icon('check') : null) : null,
           h('span', { class: 'sync' },
             p.fromOld ? null : p.tgMsgId ? h('span', { class: 'tg', title: 'גובתה בטלגרם' }, 'TG ✓') : h('span', { class: 'tg pending', title: 'ממתינה לשליחה לטלגרם' }, 'TG …'),
             p.odId ? h('span', { class: 'od', title: 'נשמרה בגוגל דרייב' }, 'GD ✓') : null),
-          h('button', { class: 'pen', title: 'סימון ובהירות', 'aria-label': 'סימון ובהירות', onclick: () => editPhoto(t, p) }, '✏️'),
-          h('button', { class: 'del', title: 'מחק', 'aria-label': 'מחק תמונה', onclick: async () => {
+          picking ? null : h('button', { class: 'pen', title: 'סימון ובהירות', 'aria-label': 'סימון ובהירות', onclick: () => editPhoto(t, p) }, '✏️'),
+          picking ? null : h('button', { class: 'del', title: 'מחק', 'aria-label': 'מחק תמונה', onclick: async () => {
             if (!confirm('למחוק את התמונה מהסקר? אם כבר נשלחה, היא נשארת בטלגרם.')) return;
             const key = Core.groupKey(t, p);
             t.photos = t.photos.filter(x => x !== p);
@@ -332,7 +339,80 @@
     }));
     const hint = h('div', { class: 'muted small', style: 'margin-top:6px' },
       'כל התמונות מגובות בטלגרם. רק המסומנות "בדוח" נכנסות לנספח התמונות.');
-    box.replaceChildren(h('div', { class: 'photos' }, items), hint);
+    box.replaceChildren(photoPickBar(t), h('div', { class: 'photos' }, items), hint);
+  }
+
+  // ---------- הורדת תמונות כקובץ (1.251, ori) ----------
+  // בעץ: "⬇ הורדה" (תמונה אחת יורדת מיד; כמה: בחירה / בחר הכל → ZIP). ברשימת העצים: בחירה → "⬇ תמונות" (app-trees.js).
+  // בתמונה עצמה: כפתור "⬇ הורד" בעורך. יורדת התמונה כמו שהיא בדוח (עם הסימונים)
+  let phPickFor = null, phPickIds = new Set();
+  function photoPickBar(t) {
+    if (phPickFor !== t.id) phPickIds = new Set();
+    const picking = phPickFor === t.id;
+    const busyRun = async (btn, fn) => { btn.disabled = true; try { await fn(); } finally { btn.disabled = false; } };
+    if (!picking) return h('div', { class: 'row ph-dl-row' },
+      h('button', { class: 'btn small', title: t.photos.length > 1 ? 'לבחור אילו תמונות להוריד (או את כולן) בקובץ ZIP' : 'הורדת התמונה כקובץ',
+        onclick: e => t.photos.length > 1 ? (phPickFor = t.id, phPickIds = new Set(), renderPhotos()) : busyRun(e.currentTarget, () => downloadPhotos([{ t, p: t.photos[0] }])) },
+        '⬇ ' + (t.photos.length > 1 ? 'הורדת תמונות' : 'הורדת התמונה')));
+    for (const id of [...phPickIds]) if (!t.photos.some(p => p.id === id)) phPickIds.delete(id);
+    const all = t.photos.every(p => phPickIds.has(p.id));
+    const done = () => { phPickFor = null; phPickIds = new Set(); renderPhotos(); };
+    return h('div', { class: 'pick-bar ph-dl-row' },
+      h('span', { class: 'pick-count' }, phPickIds.size ? `נבחרו ${phPickIds.size} מתוך ${t.photos.length}` : 'סמן תמונות להורדה'),
+      h('button', { class: 'btn small', onclick: () => { phPickIds = all ? new Set() : new Set(t.photos.map(p => p.id)); renderPhotos(); } }, all ? 'נקה בחירה' : 'בחר הכל'),
+      h('button', { class: 'btn small primary', disabled: !phPickIds.size, onclick: e => busyRun(e.currentTarget, async () => {
+        if (await downloadPhotos(t.photos.filter(p => phPickIds.has(p.id)).map(p => ({ t, p })))) done();
+      }) }, '⬇ הורד' + (phPickIds.size > 1 ? ' (ZIP)' : '')),
+      h('button', { class: 'btn small', onclick: done }, 'ביטול'));
+  }
+  // שם הקובץ בתוך ה-ZIP: באנגלית (כמו ב-ZIP של ההפקה), כדי שווינדוס יפתח בלי ג'יבריש. tree_<מספר>[_<תת-עץ>]_<מספר התמונה בעץ>
+  function photoZipName(t, p) {
+    const num = String(t.num || '').replace(/[^0-9,-]+/g, '') || 'x';
+    const sub = Core.photoSub(t, p);
+    return `tree_${num}${sub ? '_' + sub : ''}_${t.photos.indexOf(p) + 1}`;
+  }
+  // תמונה אחת: שם הסקר - עץ 12 - 2.jpg
+  function photoOneName(t, p) {
+    const n = t.photos.indexOf(p) + 1;
+    return `${fileBase()} - עץ ${safeName(t.num || t.species || '') || 'בלי מספר'}${t.photos.length > 1 ? ' - ' + n : ''}.jpg`;
+  }
+  // items = [{t, p}]. אחת: קובץ jpg. כמה: ZIP. תמונה שפונתה מהטאבלט נטענת מגוגל דרייב. מחזיר true אם ירד משהו
+  async function downloadPhotos(items) {
+    items = items.filter(x => x.p);
+    if (!items.length) { toast('אין תמונות להורדה'); return false; }
+    await saveNow();
+    if (items.length === 1) {
+      const { t, p } = items[0];
+      const b = await photoBlob(cur, p.id).catch(() => null);
+      if (!b) { toast('לא ניתן לטעון את התמונה (אין אותה בטאבלט ולא בגוגל דרייב)', 4000); return false; }
+      await deliver(b, photoOneName(t, p));
+      return true;
+    }
+    const zip = new JSZip(), used = new Set(), failed = [];
+    const msg = h('div', { class: 'toast', role: 'status' }, 'אורז תמונות…');
+    document.body.append(msg);
+    try {
+      let i = 0;
+      for (const { t, p } of items) {
+        msg.textContent = `אורז תמונות… ${++i}/${items.length}`;
+        const b = await photoBlob(cur, p.id).catch(() => null);
+        if (!b) { failed.push(Core.photoLabel(t, p)); continue; }
+        let n = photoZipName(t, p), k = 2;
+        while (used.has(n)) n = photoZipName(t, p) + '_' + k++;
+        used.add(n);
+        zip.file(n + '.jpg', b);
+      }
+      if (!used.size) { toast('לא ניתן לטעון את התמונות (אין אותן בטאבלט ולא בגוגל דרייב)', 4000); return false; }
+      msg.textContent = 'יוצר קובץ ZIP…';
+      const trees = new Set(items.map(x => x.t));
+      const one = trees.size === 1 ? [...trees][0] : null;
+      const blob = await zip.generateAsync({ type: 'blob' });
+      await deliver(blob, `${fileBase()} - תמונות${one ? ' עץ ' + (safeName(one.num || one.species || '') || 'בלי מספר') : ''}.zip`);
+      if (failed.length) toast(`${failed.length} תמונות לא ירדו (אין אותן בטאבלט ולא בגוגל דרייב): עץ ${failed.join(', ')}`, 6000);
+      return true;
+    } catch (e) {
+      toast('ההורדה נכשלה: ' + e.message, 4000); return false;
+    } finally { msg.remove(); }
   }
 
   // העברת תמונה לעץ אחר (למשל אחרי ייבוא סקר ישן שבו תמונה שויכה לעץ הלא נכון).

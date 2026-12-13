@@ -178,6 +178,7 @@
   // עם opts.moreLabel יש כפתור "שמור וצלם עוד": מחזיר את הקווים עם more = true.
   // opts.view: בלי כלי ציור (סקר לבנייה): רק בהירות, הגדלה ושמירה
   // opts.upgrade: Promise של תמונה טובה יותר (הצילום של המצלמה) שמחליפה את התמונה בעורך כשהיא מוכנה; opts.onImage(blob) נקרא כשהוחלפה
+  // opts.onDownload(strokes): כפתור "⬇ הורד" שמוריד את התמונה עם הסימונים הנוכחיים בלי לסגור את העורך
   function open(blob, strokes, opts) {
     opts = opts || {};
     return new Promise(async resolve => {
@@ -213,6 +214,7 @@
           </div>
           <span class="sp"></span>
           ${opts.retakeLabel ? `<button data-act="retake" class="txt">${opts.retakeLabel}</button>` : ''}
+          ${opts.onDownload ? `<button data-act="dl" class="txt" title="הורדת התמונה כקובץ">⬇ הורד</button>` : ''}
           <span class="annot-wait" hidden title="התמונה המלאה מהמצלמה עוד בדרך">⏳</span>
           <button data-act="cancel" class="txt">${opts.cancelLabel || 'ביטול'}</button>
           ${opts.moreLabel ? `<button data-act="more" class="txt">${opts.moreLabel}</button>` : ''}
@@ -349,8 +351,10 @@
         else if (b.dataset.act === 'retake') return close('retake');
         else if (b.dataset.act === 'fit') { zoom = 1; tx = ty = 0; applyZoom(); resize(); }
         else if (b.dataset.act === 'bri0') { bri = 1; syncBri(); }
-        else if (b.dataset.act === 'save' || b.dataset.act === 'more') {
+        else if (b.dataset.act === 'save' || b.dataset.act === 'more' || b.dataset.act === 'dl') {
           const out = Math.abs(bri - 1) > 0.001 ? list.concat([{ t: 'bri', v: Math.round(bri * 100) / 100 }]) : list;
+          // (1.251) הורדה: התמונה כמו שהיא על המסך (עם הסימונים והבהירות), העורך נשאר פתוח
+          if (b.dataset.act === 'dl') { opts.onDownload(out.slice()); return; }
           if (b.dataset.act === 'more') out.more = true;
           return close(out);
         }

@@ -231,6 +231,11 @@
         } }, 'בחר הכל'),
         Construction.isConstruction(cur) ? h('button', { class: 'btn small', disabled: !selIds.size, onclick: () => setPicked('transplant') }, 'היתכנות העתקה') : null,
         Construction.isConstruction(cur) ? h('button', { class: 'btn small', disabled: !selIds.size, onclick: () => setPicked('status') }, 'ייעוד') : null,
+        // (1.251, ori) כל התמונות של העצים שנבחרו בקובץ ZIP (downloadPhotos ב-app-photos.js)
+        h('button', { class: 'btn small', disabled: !selIds.size, title: 'הורדת כל התמונות של העצים שנבחרו בקובץ ZIP', onclick: async e => {
+          const b = e.currentTarget; b.disabled = true;
+          try { await downloadPhotos(Core.sortTrees(cur.trees).filter(t => selIds.has(t.id)).flatMap(t => (t.photos || []).map(p => ({ t, p })))); } finally { b.disabled = false; }
+        } }, '⬇ תמונות'),
         h('button', { class: 'btn small danger', disabled: !selIds.size, onclick: deletePicked }, icon('trash'), 'מחק'),
         h('button', { class: 'btn small', onclick: endPick }, 'ביטול')) : null,
       search,
