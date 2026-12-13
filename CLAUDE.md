@@ -116,10 +116,10 @@ Vendor (don't edit): `vendor/` jszip, pdf-lib, fontkit, leaflet, proj4; lazy-loa
 | wl-same.js | same institution in several lists (mirror), שכונה, folder/colors per קב"ט, institution status, split rows with several codes |
 | wl-assign.js | add institution by hand, assign survey to lists/project/שכונה, link rows to previous-year surveys |
 | wl-screens.js | `render`, `renderLists`, `renderSetup`, `renderList`, `importFile` |
-| wl-prev.js | previous-surveys manager of a list (auto link, approve+download), background pre-download (`prevAuto`, pill; Excel without photos via Drive byte ranges `zipLite`/`prevLite`, photos from the same-name PDF; per-row "📷 תמונות מהאקסל" = full Excel), cleanup of downloads no row needs (`prevCleanup`/`prevStorage`), managers report |
+| wl-prev.js | previous-surveys manager of a list (auto link, approve+download), background pre-download (`prevAuto`, pill; failures kept in `pre.fail`/`pre.why` → red pill with reason + retry/connect, row badge "⚠ לא ירד" via `prevState` in wl-assign.js; Excel without photos via Drive byte ranges `zipLite`/`prevLite`, photos from the same-name PDF; per-row "📷 תמונות מהאקסל" = full Excel), cleanup of downloads no row needs (`prevCleanup`/`prevStorage`), managers report |
 | wl-pdf.js | one PDF for several surveys, send several by mail |
 | wl-geo.js | geocoding, stop order, drive times (OSRM / offline Roads), map tiles warmup |
-| wl-route.js | `renderRoute` (route map screen, pins, numbers, nearby stops) |
+| wl-route.js | `renderRoute` (route map screen, pins, numbers, nearby stops; secondary-list institutions within `SAME_M` join a stop's pin, within `CLOSE_M` are listed in its popup as "צמודים") |
 | worklists.js | file drag-drop, list skill, `WorkLists` API. Loaded last of the wl files |
 
 ## Where to look for common asks

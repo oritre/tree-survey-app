@@ -109,7 +109,7 @@
     const openIn = (S, r) => S.other || S.home ? openRow(S.L, r) : openRow(S.L, r, true);
     // מוסדות מכל רשימה משנית שקרובים לתחנה (אותה כתובת או עד המרחק של אותה רשימה): [{ S, rs }]
     // (1.197) מוסדות באותה נקודה (עד SAME_M מטר) כבר מופיעים בחלון של הסיכה עצמה, אז לא נספרים כאן כ"קרובים"
-    const SAME_M = 15;
+    const SAME_M = 15, CLOSE_M = 40;
     // (1.222, ori: חזרה למפה מסקר איטית) בדיקה מהירה לפני חישוב המרחק המדויק: נקודה רחוקה יותר מהמרחק בקו רוחב או אורך לא נבדקת בכלל
     const farOff = (g, x, m) => Math.abs(g.lat - x.lat) * 111000 > m || Math.abs(g.lon - x.lon) * 92000 > m;
     const sameSpot = (a, b) => !farOff(a, b, SAME_M) && km(a, b) * 1000 <= SAME_M;
@@ -301,7 +301,7 @@
       const one = e => { e.stopPropagation(); setTimeout(() => { mk._one = m; mk.setPopupContent(mk._pop()); }, 0); };
       return h('div', { class: 'wl-stop wl-pop-item', style: 'margin-top:6px' },
         h('div', { style: 'flex:1;min-width:0' }, h('b', {}, lb.name + (sideDone(r) ? ' ✓' : '')), srcTag(sideTag(m), `background:${C};color:${textOn(C)}`), flagBadge(r, h), linkBadge(r, h),
-          mt ? h('div', { class: 'small' }, mt) : null, h('div', { class: 'muted small' }, lb.addr)),
+          mt ? h('div', { class: 'small' }, mt) : null, h('div', { class: 'muted small' }, lb.addr + (m.d ? ` · ${m.d} מ'` : ''))),
         h('div', { class: 'stack', style: 'gap:4px' },
           h('button', { class: 'btn primary', onclick: e => { e.stopPropagation(); map.closePopup(); openIn(S, r); } }, 'פתח סקר'),
           flagBtn(S.L, r, () => map.closePopup()),
@@ -327,7 +327,7 @@
         mk._pop = () => mk._one || n === 1 ? sidePop(mk._one || m0, mk) : h('div', { class: 'wl-popup', dir: 'rtl' },
           h('b', {}, `${n} מוסדות באותה כתובת`), h('div', {}, labelIn(S.L, r).addr), h('div', { class: 'muted small' }, 'בחר מוסד כדי לפתוח את הסקר שלו:'),
           ...all.map(m => sideItem(m, mk)),
-          h('div', { class: 'muted small', style: 'margin-top:6px' }, 'לחיצה ארוכה וגרירת הנקודה מזיזה את כולם יחד'));
+          n > 1 ? h('div', { class: 'muted small', style: 'margin-top:6px' }, 'לחיצה ארוכה וגרירת הנקודה מזיזה את כולם יחד' + (cl.length ? ' (חוץ מהצמודים)' : '')) : null);
         mk.bindPopup(() => mk._pop(), { minWidth: 220, maxWidth: 360 })
           .on('popupclose', () => { mk._one = null; })
           .on('dragend', e => { const p = e.target.getLatLng(); all.forEach(m => setManual(m.r, { lat: p.lat, lon: p.lng }, null, m.side)); ui.toast(n > 1 ? `המיקום של ${n} המוסדות עודכן` : 'המיקום של ' + labelIn(S.L, r).name + ' עודכן', 2500); });
@@ -591,6 +591,14 @@
         if (!c) sideCl.push(c = []);
         c.push(m);
       }
+      // (1.246, ori: גן בהשומר 5 לא הופיע ליד השומר 21) מוסד מרשימה משנית שקרוב מאוד לתחנה (עד CLOSE_M) אבל לא באותה נקודה:
+      // הסיכה הקטנה שלו מוסתרת מתחת לסיכה של התחנה, אז הוא מופיע גם בחלון של התחנה, עם המרחק (הסיכה שלו נשארת, וגרירה לא מזיזה אותו)
+      const closeOf = new Map();
+      for (const c of sideCl) for (const m of c) {
+        let best = null, bd = CLOSE_M + 1;
+        for (const ms of groups) { const g0 = ms[0].g; if (farOff(g0, m.g, CLOSE_M)) continue; const d = km(g0, m.g) * 1000; if (d < bd) { bd = d; best = ms; } }
+        if (best) { if (!closeOf.has(best)) closeOf.set(best, []); closeOf.get(best).push(Object.assign({}, m, { d: Math.round(bd) })); }
+      }
       pinOf.clear(); pinDraws = [];
       const popOf = (m, mk) => {
         const { id, r, g, i } = m, lb = label(r);
@@ -614,7 +622,7 @@
       };
       for (const ms of groups) {
         ms.sort((a, b) => a.i - b.i);
-        const ex = extraOf.get(ms) || [], all = [...ms, ...ex], n = all.length;
+        const ex = extraOf.get(ms) || [], all = [...ms, ...ex], n = all.length, cl = closeOf.get(ms) || [];
         const g = ms[0].g, nums = ms.map(m => m.i + 1);
         const consec = nums.every((n, k) => !k || n === nums[k - 1] + 1);
         const full = ms.length === 1 ? String(nums[0]) : consec ? nums[0] + '-' + nums[nums.length - 1] : nums.join(',');
@@ -634,9 +642,9 @@
         };
         const mk = L.marker([g.lat, g.lon], { icon: iconFor(false) });
         if (g.src !== 'gps') holdDrag(mk);
-        mk._grp = ms; mk._all = all; mk._one = null; mk._icon2 = iconFor;
-        mk._pop = () => mk._one || n === 1 ? (mk._one && mk._one.side ? sidePop(mk._one, mk) : popOf(mk._one || ms[0], mk)) : h('div', { class: 'wl-popup', dir: 'rtl' },
-          h('b', {}, `${n} מוסדות באותה כתובת`), h('div', {}, label(ms[0].r).addr), h('div', { class: 'muted small' }, 'בחר מוסד כדי לפתוח את הסקר שלו:'),
+        mk._grp = ms; mk._all = cl.length ? [...all, ...cl] : all; mk._one = null; mk._icon2 = iconFor;
+        mk._pop = () => mk._one || n + cl.length === 1 ? (mk._one && mk._one.side ? sidePop(mk._one, mk) : popOf(mk._one || ms[0], mk)) : h('div', { class: 'wl-popup', dir: 'rtl' },
+          h('b', {}, n === 1 ? label(ms[0].r).name : `${n} מוסדות באותה כתובת`), h('div', {}, label(ms[0].r).addr), h('div', { class: 'muted small' }, 'בחר מוסד כדי לפתוח את הסקר שלו:'),
           // (1.154, ori) כמו בחלון "קרובים": לכל מוסד שם, תגית הרשימה, סמל, גננת/מנהל וכתובת, ופתח סקר ישר מכאן
           ...ms.map(m => { const lb = label(m.r), mt = metaIn(l, m.r), one = e => { e.stopPropagation(); setTimeout(() => { mk._one = m; mk.setPopupContent(mk._pop()); }, 0); };
             return h('div', { class: 'wl-stop wl-pop-item', style: 'margin-top:6px' },
@@ -647,8 +655,10 @@
                 flagBtn(l, m.r, () => map.closePopup()),
                 h('button', { class: 'btn', title: 'מקום בסדר, תיקון מיקום, ניווט וקרובים', onclick: one }, 'עוד…'))); }),
           ...ex.map(m => sideItem(m, mk)),
+          cl.length ? h('div', { class: 'muted small', style: 'margin-top:8px;font-weight:700' }, `צמודים, עד ${CLOSE_M} מ' מכאן:`) : null,
+          ...cl.map(m => sideItem(m, mk)),
           ...[...new Set(ms.flatMap(m => nearOf(m.id).map(x => x.S)))].map(S => { const m = ms.find(x => nearOf(x.id).some(y => y.S === S)); return nearChips(m.id, 'btn wl-near-btn', () => map.closePopup()).find((_, k) => nearOf(m.id)[k].S === S); }),
-          h('div', { class: 'muted small', style: 'margin-top:6px' }, 'לחיצה ארוכה וגרירת הנקודה מזיזה את כולם יחד'));
+          n > 1 ? h('div', { class: 'muted small', style: 'margin-top:6px' }, 'לחיצה ארוכה וגרירת הנקודה מזיזה את כולם יחד' + (cl.length ? ' (חוץ מהצמודים)' : '')) : null);
         mk.addTo(layer).bindPopup(() => mk._pop(), { minWidth: 220, maxWidth: 360 })
           .on('popupclose', () => { mk._one = null; })
           .on('dragend', e => { const p = e.target.getLatLng(); ms.forEach(m => { m.r.geo = { lat: p.lat, lon: p.lng, key: (m.r.geo && m.r.geo.key) || '', manual: true, at: Date.now() }; m.r.u = Date.now(); geo.set(m.id, m.r.geo); }); ex.forEach(m => setManual(m.r, { lat: p.lat, lon: p.lng }, null, m.side)); persist(); redraw(); mirrorHere(l, ms.map(m => m.r)); ui.toast(n > 1 ? `המיקום של ${n} המוסדות עודכן` : 'המיקום של ' + label(ms[0].r).name + ' עודכן', 2500); });
