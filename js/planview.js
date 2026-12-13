@@ -1713,7 +1713,11 @@
     }
     function pdfDialog() {
       const c = fromMap(map.getCenter());
-      root.PlanPdf.dialog({ s, g, h, toast, itm, upm: root.Plan.upm(s.plan), center: c, title: ctx.fileBase ? ctx.fileBase() : (s.plan.name || ''),
+      // האזור שרואים עכשיו במסך (גם כשהמפה מסובבת): ארבע הפינות של המסך בקואורדינטות השרטוט
+      const r = stage.getBoundingClientRect();
+      const cs = [[r.left, r.top], [r.right, r.top], [r.left, r.bottom], [r.right, r.bottom]].map(([X, Y]) => fromMap(map.containerPointToLatLng(toCont(X, Y))));
+      const view = [Math.min(...cs.map(q => q[0])), Math.min(...cs.map(q => q[1])), Math.max(...cs.map(q => q[0])), Math.max(...cs.map(q => q[1]))];
+      root.PlanPdf.dialog({ s, g, h, toast, itm, upm: root.Plan.upm(s.plan), center: c, view, title: ctx.fileBase ? ctx.fileBase() : (s.plan.name || ''),
         hidIdx, mono, effSt, surveyor, layer: aerial ? pref0 : null });
     }
     // ---------- שרטוט על דף: קנה מידה וכיול ----------
