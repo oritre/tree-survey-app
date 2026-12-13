@@ -531,6 +531,7 @@
     const prefs = Object.assign({ paper: 'A3', scale: 500, aerial: true, sharp: true }, await DB.getKV('planPdf', {}));
     if (!['view', 'one', 'sheets'].includes(prefs.mode)) prefs.mode = 'view';
     if (!o.view && prefs.mode === 'view') prefs.mode = 'one';
+    if (o.rectSet) prefs.mode = 'view'; // אחרי סימון מלבן: הוא מה שמופק
     if (!o.itm) prefs.aerial = false;
     const est = h('div', { class: 'small', style: 'font-weight:600' });
     const printBox = h('div', { class: 'stack' });
@@ -568,7 +569,8 @@
     box.append(h('div', { class: 'card stack', style: 'max-width:440px;width:94%' },
       h('h2', { style: 'margin:0;font-size:20px' }, 'PDF של המדידה'),
       h('div', { class: 'muted small' }, 'השרטוט, העצים והמספרים נשארים חדים בכל זום, בטלפון ובמחשב. לשליחה בוואטסאפ ובמייל.'),
-      seg('mode', [o.view ? ['view', 'מה שרואים במסך'] : null, ['one', 'כל העצים'], ['sheets', 'דפים להדפסה']].filter(Boolean)),
+      seg('mode', [o.view ? ['view', o.rectSet ? 'האזור שסימנתי' : 'מה שרואים במסך'] : null, ['one', 'כל העצים'], ['sheets', 'דפים להדפסה']].filter(Boolean)),
+      o.pickRect ? h('button', { class: 'btn', onclick: () => { box.remove(); o.pickRect(); } }, o.rectSet ? '▭ סימון אזור אחר' : '▭ סימון אזור במלבן') : null,
       printBox,
       o.itm ? chk('aerial', 'תצלום אוויר ברקע (צריך קליטה)') : null,
       o.itm ? chk('sharp', 'תצלום אוויר באיכות גבוהה') : null,

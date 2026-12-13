@@ -1711,14 +1711,47 @@
           h('button', { class: 'btn primary', onclick: () => box.remove() }, 'סגור')));
       document.body.append(box);
     }
-    function pdfDialog() {
-      const c = fromMap(map.getCenter());
-      // האזור שרואים עכשיו במסך (גם כשהמפה מסובבת): ארבע הפינות של המסך בקואורדינטות השרטוט
+    // מלבן במסך (קואורדינטות של הדף) -> המלבן שמכיל אותו בקואורדינטות השרטוט (גם כשהמפה מסובבת)
+    function planBox(l, t, r, b) {
+      const cs = [[l, t], [r, t], [l, b], [r, b]].map(([X, Y]) => fromMap(map.containerPointToLatLng(toCont(X, Y))));
+      return [Math.min(...cs.map(q => q[0])), Math.min(...cs.map(q => q[1])), Math.max(...cs.map(q => q[0])), Math.max(...cs.map(q => q[1]))];
+    }
+    // rect: אזור שסומן במלבן (pickPdfRect). בלעדיו: מה שרואים עכשיו במסך
+    function pdfDialog(rect) {
       const r = stage.getBoundingClientRect();
-      const cs = [[r.left, r.top], [r.right, r.top], [r.left, r.bottom], [r.right, r.bottom]].map(([X, Y]) => fromMap(map.containerPointToLatLng(toCont(X, Y))));
-      const view = [Math.min(...cs.map(q => q[0])), Math.min(...cs.map(q => q[1])), Math.max(...cs.map(q => q[0])), Math.max(...cs.map(q => q[1]))];
-      root.PlanPdf.dialog({ s, g, h, toast, itm, upm: root.Plan.upm(s.plan), center: c, view, title: ctx.fileBase ? ctx.fileBase() : (s.plan.name || ''),
-        hidIdx, mono, effSt, surveyor, layer: aerial ? pref0 : null });
+      root.PlanPdf.dialog({ s, g, h, toast, itm, upm: root.Plan.upm(s.plan), center: fromMap(map.getCenter()),
+        view: rect || planBox(r.left, r.top, r.right, r.bottom), rectSet: !!rect, pickRect: pickPdfRect,
+        title: ctx.fileBase ? ctx.fileBase() : (s.plan.name || ''), hidIdx, mono, effSt, surveyor, layer: aerial ? pref0 : null });
+    }
+    // ori (1.250): מלבן שגוררים על המפה, ורק מה שבתוכו נכנס ל-PDF. אפשר לגרור שוב כדי לתקן
+    function pickPdfRect() {
+      let p0 = null, last = null;
+      const rc = h('div', { style: 'position:absolute;border:2.5px dashed #ff1744;background:rgba(255,23,68,.10);display:none;pointer-events:none;box-sizing:border-box' });
+      const ok = h('button', { class: 'btn primary', disabled: true, onclick: () => {
+        const box = planBox(last.l, last.t, last.r, last.b);
+        done(); pdfDialog(box);
+      } }, 'המשך ל-PDF');
+      const bar = h('div', { style: 'position:absolute;top:10px;left:50%;transform:translateX(-50%);display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:center;background:rgba(17,17,17,.88);color:#fff;padding:8px 12px;border-radius:12px;font-size:15px;max-width:94%' },
+        h('span', {}, 'גרור מלבן סביב האזור שייכנס ל-PDF'), ok, h('button', { class: 'btn', style: 'color:#111;background:#fff', onclick: () => done() }, 'ביטול'));
+      bar.addEventListener('pointerdown', e => e.stopPropagation());
+      const ov = h('div', { class: 'plan-rect-ov', style: 'position:absolute;inset:0;z-index:1000;touch-action:none;cursor:crosshair' }, rc, bar);
+      const sr = () => stage.getBoundingClientRect();
+      const show = (a, b) => {
+        const l = Math.min(a.x, b.x), t = Math.min(a.y, b.y), r = Math.max(a.x, b.x), bt = Math.max(a.y, b.y), S = sr();
+        Object.assign(rc.style, { display: 'block', left: (l - S.left) + 'px', top: (t - S.top) + 'px', width: (r - l) + 'px', height: (bt - t) + 'px' });
+        return { l, t, r, b: bt };
+      };
+      ov.addEventListener('pointerdown', e => { p0 = { x: e.clientX, y: e.clientY }; ov.setPointerCapture(e.pointerId); show(p0, p0); });
+      ov.addEventListener('pointermove', e => { if (p0) show(p0, { x: e.clientX, y: e.clientY }); });
+      ov.addEventListener('pointerup', e => {
+        if (!p0) return;
+        const q = show(p0, { x: e.clientX, y: e.clientY }); p0 = null;
+        // מלבן קטן מדי (נגיעה בטעות): לא נחשב
+        if (q.r - q.l < 20 || q.b - q.t < 20) { rc.style.display = 'none'; return; }
+        last = q; ok.disabled = false;
+      });
+      function done() { ov.remove(); }
+      stage.append(ov);
     }
     // ---------- שרטוט על דף: קנה מידה וכיול ----------
     // מיקום GPS במפה: רשת ישראל, ובשרטוט מכויל דרך הכיול ההפוך
