@@ -327,7 +327,7 @@
         mk._pop = () => mk._one || n === 1 ? sidePop(mk._one || m0, mk) : h('div', { class: 'wl-popup', dir: 'rtl' },
           h('b', {}, `${n} מוסדות באותה כתובת`), h('div', {}, labelIn(S.L, r).addr), h('div', { class: 'muted small' }, 'בחר מוסד כדי לפתוח את הסקר שלו:'),
           ...all.map(m => sideItem(m, mk)),
-          n > 1 ? h('div', { class: 'muted small', style: 'margin-top:6px' }, 'לחיצה ארוכה וגרירת הנקודה מזיזה את כולם יחד' + (cl.length ? ' (חוץ מהצמודים)' : '')) : null);
+          h('div', { class: 'muted small', style: 'margin-top:6px' }, 'לחיצה ארוכה וגרירת הנקודה מזיזה את כולם יחד'));
         mk.bindPopup(() => mk._pop(), { minWidth: 220, maxWidth: 360 })
           .on('popupclose', () => { mk._one = null; })
           .on('dragend', e => { const p = e.target.getLatLng(); all.forEach(m => setManual(m.r, { lat: p.lat, lon: p.lng }, null, m.side)); ui.toast(n > 1 ? `המיקום של ${n} המוסדות עודכן` : 'המיקום של ' + labelIn(S.L, r).name + ' עודכן', 2500); });
