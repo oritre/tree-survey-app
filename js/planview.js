@@ -883,8 +883,9 @@
     function showNorth() { northBtn.hidden = !rot; northIco.style.transform = `rotate(${rot}rad)`; }
     stage.append(h('div', { class: 'plan-zoom' },
       h('div', { class: 'pz-bar' },
-        h('button', { title: 'הגדלה', 'aria-label': 'הגדלה', onclick: () => map.zoomIn() }, '+'),
-        h('button', { title: 'הקטנה', 'aria-label': 'הקטנה', onclick: () => map.zoomOut() }, '−'),
+        h('button', { title: 'הגדלה', 'aria-label': 'הגדלה', onclick: () => map.zoomIn(1) }, '+'),
+        h('button', { title: 'הקטנה', 'aria-label': 'הקטנה', onclick: () => map.zoomOut(1) }, '−'),
+        // כפתורי +/− בקפיצה של פי 2 (zoomDelta של המפה חצי, והקטנה מגובה העצים לקחה הרבה לחיצות)
         // כל השרטוט: חוזרים אליו מכל מקום (למשל אחרי מעבר למיקום ה-GPS)
         h('button', { title: 'כל המדידה', 'aria-label': 'כל המדידה', style: 'font-size:18px', onclick: () => { if (follow) setFollow(false); map.fitBounds(fit, { padding: [20, 20] }); } }, '⛶')),
       northBtn));
