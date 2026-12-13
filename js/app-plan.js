@@ -135,24 +135,29 @@
     }
     return { g, img };
   }
-  async function openPlan(focusId) {
+  // planId: לפתוח קובץ מדידה מסוים בלי להחליף את הראשי (ori 1.246.3). המסך מקבל את הסקר עם plan = הקובץ הזה,
+  // וכל השאר (עצים, תחומים, שמירה) הולך לסקר עצמו
+  async function openPlan(focusId, planId) {
     if (!cur.plan && !(await loadPlanFile())) return;
+    const plan = (planId && planList(cur).find(p => p.id === planId)) || cur.plan;
+    const sv = plan === cur.plan ? cur : new Proxy(cur, { get: (t, k) => k === 'plan' ? plan : Reflect.get(t, k) });
     let pg;
-    try { pg = await planGeom(cur.plan); } catch (e) { console.error(e); }
+    try { pg = await planGeom(plan); } catch (e) { console.error(e); }
     const g = pg && pg.g;
-    if (!g) { toast(cur.plan.odGeoId ? 'לא הצלחתי להוריד את המדידה מגוגל דרייב. צריך קליטה' : 'המדידה עוד לא עלתה מהמכשיר שבו נטענה', 4000); return; }
+    if (!g) { toast(plan.odGeoId ? 'לא הצלחתי להוריד את המדידה מגוגל דרייב. צריך קליטה' : 'המדידה עוד לא עלתה מהמכשיר שבו נטענה', 4000); return; }
     try { await loadLeaflet(); } catch (e) { toast(e.message, 3000); return; }
     const before = cur.trees.length;
     const imageUrl = pg.img ? URL.createObjectURL(pg.img) : null;
     const openId = await PlanView.open({
-      survey: cur, geom: g, imageUrl, h, toast, uid, makeTree, focusId,
+      survey: sv, geom: g, imageUrl, h, toast, uid, makeTree, focusId,
       plans: planList(cur).map(p => ({ id: p.id, label: planLabel(p), main: p === cur.plan })),
       askNumber, askChoice, save: saveSoon,
       tileLayer: name => tileLayer(...(LAYERS[name] || LAYERS['גוגל – לוויין'])),
     });
     if (imageUrl) URL.revokeObjectURL(imageUrl);
     await saveNow();
-    // החלפת הקובץ הראשי מתוך מסך המדידה: נפתח מיד על הקובץ שנבחר
+    // קובץ אחר מתוך מסך המדידה: נפתח מיד עליו (הראשי לא משתנה)
+    if (openId && openId.viewPlan) return openPlan(focusId, openId.viewPlan);
     if (openId && openId.switchTo) { await setMainPlan(openId.switchTo); return openPlan(focusId); }
     if (openId && treeById(openId)) { curTreeId = openId; go(`#/s/${cur.id}/trees/t/${encodeURIComponent(openId)}`); return; }
     if (!treeById(curTreeId)) autoPickTree();

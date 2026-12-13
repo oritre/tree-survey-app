@@ -103,10 +103,11 @@
       const st = 'font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap';
       const plans = ctx.plans || [];
       if (plans.length < 2 || !ctx.askChoice) return h('span', { class: 'sp', style: st }, s.plan.name || 'מדידה');
-      return h('button', { class: 'txt sp', style: st + ';text-align:right', title: 'החלפת קובץ המדידה הראשי', onclick: async () => {
-        const id = await ctx.askChoice('קובץ המדידה הראשי', 'העצים שסימנת נשארים באותן קואורדינטות',
-          plans.map(p => ({ value: p.id, label: p.label, primary: p.main, hint: p.main ? 'פתוח עכשיו' : null })));
-        if (id && !plans.find(p => p.id === id).main) close({ switchTo: id });
+      // ori (1.246.3): פותחים כל קובץ בלי להחליף את הראשי (הראשי = לאקסל ול-DXF בלבד)
+      return h('button', { class: 'txt sp', style: st + ';text-align:right', title: 'פתיחת קובץ מדידה אחר', onclick: async () => {
+        const id = await ctx.askChoice('איזו מדידה לפתוח?', 'העצים שסימנת נשארים באותן קואורדינטות ומופיעים בכל הקבצים',
+          plans.map(p => ({ value: p.id, label: p.label, primary: p.id === s.plan.id, hint: [p.id === s.plan.id ? 'פתוח עכשיו' : null, p.main ? 'ראשי' : null].filter(Boolean).join(' · ') || null })));
+        if (id && id !== s.plan.id) close({ viewPlan: id });
       } }, (s.plan.name || 'מדידה') + ` ▾ (${plans.length})`);
     }
     const ov = h('div', { class: 'annot map-ov plan-ov' },
@@ -125,7 +126,9 @@
 
     // ---------- מפה ----------
     // המקום האחרון שבו עבדו על הסקר הזה (מרכז, זום וסיבוב)
-    let last = await DB.getKV('planView:' + s.id, null);
+    // המיקום האחרון נשמר לכל קובץ מדידה לחוד (קודם: אחד לכל הסקר)
+    const viewKey = 'planView:' + s.id + ':' + s.plan.id;
+    let last = await DB.getKV(viewKey, null) || await DB.getKV('planView:' + s.id, null);
     // ---------- סיבוב המפה ----------
     // Leaflet לא יודעת על הסיבוב: כל קופסת המפה מסובבת ב-CSS סביב מרכז המסך, וכל נגיעה מתורגמת חזרה
     // לנקודה במפה הלא מסובבת (mouseEventToContainerPoint). בזמן תנועת האצבעות רק ה-CSS זז (חלק גם בשרטוט כבד),
@@ -187,7 +190,7 @@
     // מיקום שמור שלא בתוך המדידה (מקובץ מדידה אחר, או ערך שבור) נפתח בכל המדידה, כדי שהמסך לא ייתקע ריק
     const viewOk = l => {
       const F = Number.isFinite; if (!l || !l.c || !F(l.c.lat) || !F(l.c.lng) || !F(l.z)) return false;
-      if (!fit.pad(3).contains(L.latLng(l.c.lat, l.c.lng))) return false;
+      if (!fit.pad(1).contains(L.latLng(l.c.lat, l.c.lng))) return false; // רחוק מהשרטוט (למשל מיקום ה-GPS): נפתח על השרטוט
       try { const q = fromMap(L.latLng(l.c.lat, l.c.lng)); return Number.isFinite(q[0]) && Number.isFinite(q[1]); } catch (_) { return false; }
     };
     if (!viewOk(last)) last = null;
@@ -195,7 +198,7 @@
     if (focus) { map.setView(toMap(focus.px, focus.py), Math.max(last ? last.z : 0, itm ? 21 : 4)); selId = focus.id; }
     else if (last) map.setView(last.c, last.z); else map.fitBounds(fit, { padding: [20, 20] });
     await setBase();
-    map.setMinZoom(Math.floor(map.getBoundsZoom(fit) - 3));
+    map.setMinZoom(Math.floor(map.getBoundsZoom(fit) - 6));
     // בשרטוט על דף: עד פי 64 מהדף כולו (מעבר לזה רואים רק פיקסלים)
     if (!itm) map.setMaxZoom(Math.ceil(map.getBoundsZoom(fit) + 6));
 
@@ -880,8 +883,11 @@
     function showNorth() { northBtn.hidden = !rot; northIco.style.transform = `rotate(${rot}rad)`; }
     stage.append(h('div', { class: 'plan-zoom' },
       h('div', { class: 'pz-bar' },
-        h('button', { title: 'הגדלה', 'aria-label': 'הגדלה', onclick: () => map.zoomIn() }, '+'),
-        h('button', { title: 'הקטנה', 'aria-label': 'הקטנה', onclick: () => map.zoomOut() }, '−')),
+        h('button', { title: 'הגדלה', 'aria-label': 'הגדלה', onclick: () => map.zoomIn(1) }, '+'),
+        h('button', { title: 'הקטנה', 'aria-label': 'הקטנה', onclick: () => map.zoomOut(1) }, '−'),
+        // כפתורי +/− בקפיצה של פי 2 (zoomDelta של המפה חצי, והקטנה מגובה העצים לקחה הרבה לחיצות)
+        // כל השרטוט: חוזרים אליו מכל מקום (למשל אחרי מעבר למיקום ה-GPS)
+        h('button', { title: 'כל המדידה', 'aria-label': 'כל המדידה', style: 'font-size:18px', onclick: () => { if (follow) setFollow(false); map.fitBounds(fit, { padding: [20, 20] }); } }, '⛶')),
       northBtn));
     showNorth();
 
@@ -1850,7 +1856,7 @@
       stopGps();
       endTyping();
       document.removeEventListener('keydown', onKey, true);
-      { const c0 = map.getCenter(), z0 = map.getZoom(); if (Number.isFinite(c0.lat) && Number.isFinite(c0.lng) && Number.isFinite(z0)) DB.setKV('planView:' + s.id, { c: c0, z: z0, r: rot }); }
+      { const c0 = map.getCenter(), z0 = map.getZoom(); if (Number.isFinite(c0.lat) && Number.isFinite(c0.lng) && Number.isFinite(z0)) DB.setKV(viewKey, { c: c0, z: z0, r: rot }); }
       root.removeEventListener('resize', onResize);
       cancelAnimationFrame(glRaf); glStop();
       map.remove(); ov.remove();

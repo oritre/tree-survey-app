@@ -185,9 +185,10 @@
         h('button', { class: 'btn', onclick: async () => { if (await loadPlanFile()) renderSurvey(); } }, p ? 'הוסף קובץ' : 'טען מדידה (DWG / PDF)'),
         p ? del(p) : null),
       all.length > 1 ? h('div', { class: 'stack', style: 'gap:6px' },
-        h('div', { class: 'muted small' }, 'קבצים נוספים. "קבע כראשי" פותח אותו במסך המדידה, והעצים שסימנת נשארים באותן קואורדינטות.'),
+        h('div', { class: 'muted small' }, 'קבצים נוספים. "פתח" פותח את הקובץ בלי לשנות את הראשי. הראשי הוא זה שיוצא לאקסל ול-DXF. העצים שסימנת מופיעים בכל הקבצים, באותן קואורדינטות.'),
         (cur.planAlt || []).map(q => h('div', { class: 'row', style: 'align-items:center;gap:8px;flex-wrap:wrap' },
           h('div', { class: 'sp', style: 'min-width:0;overflow-wrap:anywhere' }, planLabel(q), sub(q) ? h('div', { class: 'muted small' }, sub(q)) : null),
+          h('button', { class: 'btn primary', onclick: () => openPlan(null, q.id) }, 'פתח'),
           h('button', { class: 'btn', onclick: async () => { await setMainPlan(q.id); renderSurvey(); } }, 'קבע כראשי'),
           del(q)))) : null);
   }

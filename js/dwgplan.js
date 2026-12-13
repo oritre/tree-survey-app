@@ -604,7 +604,7 @@
   }
   // אזור העבודה של השרטוט: הקבוצה הגדולה של הנקודות, 2%-98% ממנה.
   // ב-223-138-4-1a (קו מים) היו באותו מודל גם גיליונות במרחק 60-500 ק"מ, והמסך נפתח על כל הארץ, ריק
-  // מקבצים לרשת (1/16 מהרוחב), לוקחים את הקבוצה המחוברת הגדולה כשהיא בולטת, וחוזרים עליה
+  // מקבצים לרשת (1/16 מהרוחב), מתחילים מהקבוצה הגדולה ומצרפים כל מה שקרוב אליה, וחוזרים על מה שנשאר
   function workArea(xs, ys) {
     const n = xs.length, step = Math.max(1, Math.ceil(n / 200000)); // מדידה ענקית: מדגם
     let idx = []; for (let i = 0; i < n; i += step) if (Number.isFinite(xs[i]) && Number.isFinite(ys[i])) idx.push(i);
@@ -618,23 +618,42 @@
       if (!(cell > 0)) break;
       const grid = new Map();
       for (const i of idx) { const k = Math.floor(xs[i] / cell) + ',' + Math.floor(ys[i] / cell); (grid.get(k) || grid.set(k, []).get(k)).push(i); }
-      const seen = new Set(); let best = [], second = 0;
+      // קבוצות מחוברות ברשת, כל אחת עם המלבן שלה
+      const seen = new Set(), comps = [];
       for (const k0 of grid.keys()) {
         if (seen.has(k0)) continue;
         seen.add(k0);
-        const st = [k0], comp = [];
+        const st = [k0], comp = { ix: [], b: [Infinity, Infinity, -Infinity, -Infinity] };
         while (st.length) {
           const k = st.pop(), [a, c] = k.split(',').map(Number);
-          for (const i of grid.get(k)) comp.push(i);
+          for (const i of grid.get(k)) comp.ix.push(i);
+          comp.b = [Math.min(comp.b[0], a * cell), Math.min(comp.b[1], c * cell), Math.max(comp.b[2], (a + 1) * cell), Math.max(comp.b[3], (c + 1) * cell)];
           for (let da = -1; da <= 1; da++) for (let dc = -1; dc <= 1; dc++) {
             const m = (a + da) + ',' + (c + dc);
             if (grid.has(m) && !seen.has(m)) { seen.add(m); st.push(m); }
           }
         }
-        if (comp.length > best.length) { second = best.length; best = comp; } else if (comp.length > second) second = comp.length;
+        comps.push(comp);
       }
-      // נשארים בקבוצה הגדולה רק כשהיא בולטת (פי 2 מהבאה). עצים פזורים שווה בשווה = כל השטח
-      if (best.length === idx.length || best.length < second * 2) break;
+      if (comps.length < 2) break;
+      // מהקבוצה הגדולה מצרפים כל קבוצה שקרובה אליה יותר מהגודל שלה (קו ארוך שנקטע, עצים פזורים).
+      // נשאר בחוץ רק מה שרחוק באמת: גיליון או העתק שמצוירים במרחק של קילומטרים
+      comps.sort((p, q) => q.ix.length - p.ix.length);
+      const keep = comps[0], bb = keep.b.slice(), rest = comps.slice(1);
+      let ix = keep.ix.slice(), grew = true;
+      while (grew) {
+        grew = false;
+        const size = Math.max(bb[2] - bb[0], bb[3] - bb[1], cell);
+        for (let j = rest.length - 1; j >= 0; j--) {
+          const q = rest[j].b, gap = Math.max(q[0] - bb[2], bb[0] - q[2], q[1] - bb[3], bb[1] - q[3], 0);
+          if (gap > size) continue;
+          for (const i of rest[j].ix) ix.push(i);
+          bb[0] = Math.min(bb[0], q[0]); bb[1] = Math.min(bb[1], q[1]); bb[2] = Math.max(bb[2], q[2]); bb[3] = Math.max(bb[3], q[3]);
+          rest.splice(j, 1); grew = true;
+        }
+      }
+      if (!rest.length) break;
+      const best = ix;
       idx = best;
     }
     return box(idx);

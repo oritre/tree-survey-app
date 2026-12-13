@@ -74,7 +74,7 @@ sit in user data; they are ignored.
 | construction-data.js | ConstructionData | tables generated from the construction template (don't hand-edit) |
 | construction.js | Construction | construction survey fields/formulas, fill template, BF:BK photo appendix, row insertion, Yaala Excel, designation sync with Drive Excel |
 | construction-pdf.js | ConstructionPdf | full construction PDF in-app |
-| dwgplan.js | Plan | DWG/DXF read (libredwg wasm, lazy), ITM coords, surveyor trees, statuses, DXF markup; `workArea`/`workView` = the plan's working area (largest point cluster, ignores far sheets in the same model; recomputed on open for old stored geometry) |
+| dwgplan.js | Plan | DWG/DXF read (libredwg wasm, lazy), ITM coords, surveyor trees, statuses, DXF markup; `workArea`/`workView` = the plan's working area (largest point cluster, ignores far sheets in the same model, keeps nearby pieces of a long line; recomputed on open for old stored geometry) |
 | planformats.js | PlanFormats | DXF / PDF / DWFx / image plans |
 | planview.js | PlanView | the plan screen: tap surveyor tree / empty spot, numbers, areas, renumber; own finger gestures (pan, pinch, two-finger rotate, right-drag rotate) — the map box is CSS-rotated, touches mapped back by `toCont`, trees/numbers drawn upright via `toScr`, north button resets; CAD drawn by PlanGL (WebGL pane `cadPane` under the 2D trees canvas, `glDraw` re-renders live during gestures, falls back to `drawCad` 2D; toggle ⋯ "ציור מהיר", KV `planNoGL`); tap hits via grid `hitsNear`, surveyor trees culled by `gridIndex` |
 | plangl.js | PlanGL | WebGL renderer for DWG/DXF geometry: lines (dash in shader), fills (stencil even-odd), texts as SDF atlas (prepared once, cached in photos store `planprep:<planId>`) |
@@ -97,7 +97,7 @@ Vendor (don't edit): `vendor/` jszip, pdf-lib, fontkit, leaflet, proj4; lazy-loa
 |---|---|
 | app-base.js | helpers (`h`, `$`, `toast`, `busy`, `icon`, `uid`), state (`cur`, `tab`, `curTreeId`, settings, suggestions, `saveNow`), navigation `route()`/`go()`, clear-X on inputs |
 | app-home.js | `renderHome` (survey cards, filters, offHome), `renderHealth` (backup check), power button, map accuracy for coordinates |
-| app-plan.js | load/switch DWG plans of a construction survey (screen itself: planview.js) |
+| app-plan.js | load/switch DWG plans of a construction survey; `openPlan(focusId, planId)` opens any plan file without changing the main one (Proxy of `cur` with that `plan`) (screen itself: planview.js) |
 | app-cloud.js | `renderCloud` (cloud/archive search), construction Excel copies (Drive/Desktop), Drive archive index, `browseDrive` (Drive folder browser: back/forward, up to parent, clickable path; used by `pickDriveFolder`, the cloud search screen and the link-previous-survey dialog `openRow` in wl-assign.js; `archCard` = archive file card), `renderImport` (old Excels) |
 | app-summary.js | `renderSummary` (pines across surveys, share map), planned surveys from Drive json |
 | app-survey.js | `renderSurvey` (frame, tabs), `renderDetails`, `newSurvey` |
