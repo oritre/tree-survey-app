@@ -922,6 +922,10 @@
       const n = root.Core.normNum(t.num);
       const x = n && !hasData(t) && unplaced(t).find(y => root.Core.normNum(y.num) === n);
       if (!x) return false;
+      mergeInto(t, x);
+      return true;
+    }
+    function mergeInto(t, x) {
       const old = PLACE.map(k => x[k]), oldNotes = x.notes;
       for (const k of PLACE) { if (t[k] != null) x[k] = t[k]; else delete x[k]; }
       syncApprox(x);
@@ -932,7 +936,38 @@
       undo.push({ what: `סימון עץ ${x.num}`, run: () => { PLACE.forEach((k, j) => { if (old[j] != null) x[k] = old[j]; else delete x[k]; }); x.notes = oldNotes; } });
       if (selId === t.id) selId = x.id;
       changed();
-      return true;
+    }
+    // הסימון התחיל כעץ קיים שלא סומן (המספר האוטומטי שלו, למשל "עץ הבא" שנפתח מהכרטיס למדידה) והוקלד/נבחר מספר אחר:
+    // זה אותו עץ במספר אחר, ולא עץ נוסף. בלי זה נשאר העץ המקורי ריק ובלי מיקום (באג 1.254)
+    function srcOf(t, auto) {
+      const a = root.Core.normNum(auto);
+      if (!a || a === root.Core.normNum(t.num) || hasData(t)) return null;
+      const src = unplaced(t).find(y => root.Core.normNum(y.num) === a);
+      // עץ מסקר ישן עם פרטים שרק הוצע כמספר הבא: מספר אחר = עץ אחר, הוא נשאר לא מסומן
+      return src && (src === placeFor || !hasData(src)) ? src : null;
+    }
+    function renumSource(t, src, auto) {
+      const typed = String(t.num).trim(), v = root.Core.normNum(typed);
+      // המספר שהוקלד שייך לעץ אחר מהסקר שלא סומן: הסימון עובר אליו, והעץ הריק שהתחלנו ממנו נמחק
+      const x = unplaced(t).find(y => y !== src && root.Core.normNum(y.num) === v);
+      if (x) {
+        mergeInto(t, x);
+        if (!hasData(src)) {
+          const i = s.trees.indexOf(src);
+          s.trees.splice(i, 1);
+          undo.push({ what: `עץ ${x.num}`, run: () => { if (!s.trees.includes(src)) s.trees.splice(Math.min(i, s.trees.length), 0, src); } });
+          changed();
+        }
+        renderSheet(); return;
+      }
+      // הסימון עובר לעץ המקורי (עם הפרטים והתמונות שלו), ואז הוא מקבל את המספר החדש
+      t.num = auto;
+      mergeInto(t, src);
+      const y = s.trees.find(z => z !== src && root.Core.normNum(z.num) === v);
+      if (y) { numTaken(src, y, v, auto); return; }
+      src.num = typed;
+      undo.push({ what: `מספר ${auto} ← ${typed}`, run: () => { src.num = auto; } });
+      changed(); renderSheet(); flash(`עץ ${typed}`);
     }
     // "עץ N נמצא כאן": העץ הקיים עם המספר (עם הפרטים והתמונות) עובר לסימון הזה, והסימון הריק נמחק.
     // אם לעץ הקיים היה סימון אחר במדידה, הוא מתפנה
@@ -979,6 +1014,8 @@
       const ty = typing;
       typing = null;
       if (!t) return;
+      const src = ty.buf && srcOf(t, ty.auto);
+      if (src) { renumSource(t, src, ty.auto); redraw(); return; }
       if (mergeIntoExisting(t)) { redraw(); return; }
       // מספר שהוקלד ושייך לעץ שכבר סומן במקום אחר: שואלים אם זה אותו עץ
       const v = ty.buf && root.Core.normNum(t.num);
@@ -1205,6 +1242,8 @@
       if (n == null) return;
       const v = String(n);
       t = s.trees.find(x => x.id === t.id) || t;
+      // סימון שעוד מקבל מספר (הוסף זה עתה): כמו הקלדה, כדי שלא יישאר עץ ריק במספר האוטומטי
+      if (typing && typing.id === t.id) { t.num = v; typing.buf = v; endTyping(); renderSheet(); return; }
       const x = s.trees.find(y => y !== t && root.Core.normNum(y.num) === v);
       if (x) { await numTaken(t, x, v, t.num); return; }
       const old = t.num;
@@ -1978,7 +2017,10 @@
     let done;
     function close(openId) {
       stopGps();
+      // "פרטי העץ" בזמן הקלדה: אם הסימון התמזג לעץ קיים, פותחים את העץ הזה
+      const tid = typing && typing.id;
       endTyping();
+      if (openId && openId === tid && selId && selId !== tid) openId = selId;
       document.removeEventListener('keydown', onKey, true);
       { const c0 = map.getCenter(), z0 = map.getZoom(); if (Number.isFinite(c0.lat) && Number.isFinite(c0.lng) && Number.isFinite(z0)) DB.setKV(viewKey, { c: c0, z: z0, r: rot }); }
       root.removeEventListener('resize', onResize);
