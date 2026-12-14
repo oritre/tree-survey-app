@@ -115,7 +115,9 @@
       for (const p of list) {
         const trunks = (p.trunks || []).filter(x => x != null && x !== '' && !isNaN(+x)).map(Number);
         const lat = p.lat != null ? p.lat : null, lon = p.lon != null ? p.lon : null;
-        out.push([++k, String(t.num || '').trim() || (Core.isOk(t) ? 'תקין' : ''), (t.species || '').trim(), (p.loc || '').trim(), num(p.h),
+        // (1.253) עץ שנאסף ממוסד אחר (app-join.js): המספר המקורי שלו ושם המוסד
+        const tn = t.joinFrom ? `${t.joinFrom.num || 'תקין'} (${t.joinFrom.name})` : String(t.num || '').trim() || (Core.isOk(t) ? 'תקין' : '');
+        out.push([++k, tn, (t.species || '').trim(), (p.loc || '').trim(), num(p.h),
           trunks.length || '', trunks.length === 1 ? trunks[0] : trunks.join(', '), trunks.length ? Math.round(trunks.reduce((x, y) => x + y, 0) * 10) / 10 : '',
           p.itmX != null ? Math.round(p.itmX * 10) / 10 : '', p.itmY != null ? Math.round(p.itmY * 10) / 10 : '',
           lat != null ? +(+lat).toFixed(6) : '', lon != null ? +(+lon).toFixed(6) : '',

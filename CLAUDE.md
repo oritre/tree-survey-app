@@ -102,6 +102,7 @@ Vendor (don't edit): `vendor/` jszip, pdf-lib, fontkit, leaflet, proj4; lazy-loa
 | app-cloud.js | `renderCloud` (cloud/archive search), construction Excel copies (Drive/Desktop), Drive archive index, `browseDrive` (Drive folder browser: back/forward, up to parent, clickable path; used by `pickDriveFolder`, the cloud search screen and the link-previous-survey dialog `openRow` in wl-assign.js; `archCard` = archive file card), `renderImport` (old Excels) |
 | app-summary.js | `renderSummary` (pines across surveys, share map), planned surveys from Drive json |
 | app-survey.js | `renderSurvey` (frame, tabs), `renderDetails`, `newSurvey` |
+| app-join.js | (1.253) survey details card "🏫 מוסדות נוספים": collect trees from other institutions' surveys (same address first) into this survey, per institution `pines` (pine details only: `t.ref`+`refPines=false` → pines summary, not the report) or `all` (trees+photos); copies marked `t.joinFrom`, numbers shifted after this survey's max (`s.joins[].shift`), 🔄 re-copy; pines Excel shows original number + institution (reports.js `pineLines`), `pinesGroup` skips joined sources |
 | app-trees.js | `renderTrees`, `renderTreeList`, species/genus/plural helpers, add/delete/duplicate/insert-after, multi-select |
 | app-editor.js | `renderEditor` (tree card: species, notes, urgency, designation…), per-pine popup |
 | app-photos.js | tree GPS (`renderGps`, `pickOnMap`), `renderPhotos`, capture, markup, move photo between trees; photo download (1.251): `downloadPhotos([{t,p}])` = one jpg or ZIP (`tree_<num>_<k>.jpg`), tree photo pick bar `photoPickBar`, editor ⬇ button (`Annotate` `opts.onDownload`), tree list pick bar "⬇ תמונות" in app-trees.js |
@@ -114,7 +115,7 @@ Vendor (don't edit): `vendor/` jszip, pdf-lib, fontkit, leaflet, proj4; lazy-loa
 |---|---|
 | wl-base.js | long-press marker drag, storage + Drive sync of lists, reading Excel/CSV |
 | wl-open.js | previous survey lookup, open survey from a row |
-| wl-same.js | same institution in several lists (mirror), שכונה, folder/colors per קב"ט, institution status, split rows with several codes |
+| wl-same.js | same institution in several lists (mirror; a hand-edited table cell asks before copying to the other lists, 1.253), שכונה, folder/colors per קב"ט, institution status, split rows with several codes |
 | wl-assign.js | add institution by hand, assign survey to lists/project/שכונה, link rows to previous-year surveys |
 | wl-screens.js | `render`, `renderLists`, `renderSetup`, `renderList`, `importFile` |
 | wl-prev.js | previous-surveys manager of a list (auto link, approve+download), background pre-download (`prevAuto`, pill; failures kept in `pre.fail`/`pre.why` → red pill with reason + retry/connect, row badge "⚠ לא ירד" via `prevState` in wl-assign.js; Excel without photos via Drive byte ranges `zipLite`/`prevLite`, photos from the same-name PDF; per-row "📷 תמונות מהאקסל" = full Excel), cleanup of downloads no row needs (`prevCleanup`/`prevStorage`), managers report |
