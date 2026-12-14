@@ -88,8 +88,11 @@
   async function pinesGroup(s) {
     const ref = s.listRef && s.listRef.list;
     const same = x => ref ? !!(x.listRef && x.listRef.list === ref) : !x.listRef && (x.project || '') === (s.project || '');
-    const g = (await DB.allSurveys()).filter(x => x.id !== s.id && same(x) && hasPines(x) && !x.pinesHold);
+    let g = (await DB.allSurveys()).filter(x => x.id !== s.id && same(x) && hasPines(x) && !x.pinesHold);
     if (hasPines(s) && !s.pinesHold) g.push(s);
+    // (1.253) מוסד שהעצים שלו נאספו לסקר אחר בקבוצה (app-join.js) לא נספר פעמיים
+    const joined = new Set(g.flatMap(x => (x.joins || []).map(j => j.sid)));
+    g = g.filter(x => !joined.has(x.id));
     return { title: ref ? (s.listRef.name || 'רשימת עבודה') : (s.project || 'ללא פרויקט'), list: Reports.latestPerPlace(g) };
   }
   async function pinesFile(s) {

@@ -729,18 +729,22 @@
     return done;
   }
   // תא שנערך ברשימה l: אם העמודה משויכת לשדה (לא סמל מוסד), אותו ערך עובר לעמודה של אותו שדה ברשימות האחרות
+  // (1.253, ori) שואלים קודם: הפרטים (כתובת, מנהל/ת…) יכולים להיות שונים בכוונה בכל רשימה
   async function mirrorCell(l, r, colId) {
     const f = fieldsOf(l).find(f => f.key !== 'code' && oneCol(l, f.key) === colId);
     if (!f) return 0;
     const v = r.cells[colId] || '', lists = new Set();
-    let n = 0;
-    for (const p of await peersOf(l, r)) {
-      const c = oneCol(p.L, f.key);
-      if (!c || (p.r.cells[c] || '') === v) continue;
-      p.r.cells[c] = v; p.r.u = Date.now(); lists.add(p.L); n++;
-    }
+    const todo = (await peersOf(l, r)).map(p => ({ p, c: oneCol(p.L, f.key) })).filter(x => x.c && (x.p.r.cells[x.c] || '') !== v);
+    if (!todo.length) return 0;
+    const names = [...new Set(todo.map(x => `"${x.p.L.name || 'רשימה'}"`))].join(', ');
+    const was = [...new Set(todo.map(x => clean(x.p.r.cells[x.c])).filter(Boolean))].join(' / ');
+    const ok = await U().askChoice('לעדכן גם ברשימות האחרות?', `אותו מוסד נמצא גם ב${names}${was ? `, ושם כתוב "${was}"` : ', ושם השדה ריק'}.`, [
+      { value: true, primary: true, label: `כן, לעדכן גם שם ל-"${clean(v) || 'ריק'}"` },
+      { value: false, label: 'לא, רק ברשימה הזו', hint: 'בכל רשימה נשאר הערך שלה' }]);
+    if (!ok) return 0;
+    for (const { p, c } of todo) { p.r.cells[c] = v; p.r.u = Date.now(); lists.add(p.L); }
     for (const L of lists) await save(L);
-    return n;
+    return todo.length;
   }
   // (1.220, ori) סקר קודם שקושר לשורה ("קשר לשורה", כולל "הורד ברקע") עובר לשורות של אותו מוסד ברשימות האחרות,
   // כדי שגם שם יופיע "קושר" ולא יקשרו שוב. לא נוגע בשורה שכבר נפתח בה סקר, או שקושר בה סקר קודם חדש יותר

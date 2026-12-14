@@ -112,6 +112,7 @@
       h('span', { class: 'badges' },
         Construction.isConstruction(cur) ? constructionBadge(t)
           : t.urgency ? h('span', { class: 'badge u-' + urgCls(t.urgency) }, t.urgency) : null,
+        t.joinFrom ? h('span', { class: 'badge soft', title: 'נאסף מהסקר של מוסד אחר (פרטי הסקר > מוסדות נוספים)' }, `🏫 ${t.joinFrom.name}${t.joinFrom.num ? ' · עץ ' + t.joinFrom.num : ''}`) : null,
         t.ref || (isPineTree(t) && Core.pineRef(t)) ? h('span', { class: 'badge soft', title: 'לא להתייחסות: נשמר בסקר בלבד, לא נכנס לקבצים' + refWhere(t, ' (', ')') }, 'לא להתייחסות' + refWhere(t, ' · ', '')) : null,
         pineMissing ? h('span', { class: 'badge alert', title: 'חסרים פרטי אורנים' }, pineN ? `🌲${pineN}?` : 'אורנים?')
           : pineN ? h('span', { class: 'badge soft', title: 'אורנים עם פרטים' }, '🌲' + pineN) : null,
