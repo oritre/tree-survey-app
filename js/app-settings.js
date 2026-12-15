@@ -44,6 +44,41 @@
       head, mapSt, roadSt, keepSt, bar, h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' }, dl, del),
       h('div', { class: 'muted small' }, 'מפת כל הארץ כולל יהודה ושומרון והגולן (OpenStreetMap, כ-170MB) ורשת הכבישים לסידור המסלול. מורידים רק כאן, פעם אחת בכל מכשיר (עדיף ב-Wi‑Fi). כשאין קליטה או שגוגל לא נטען, המפה מופיעה לבד בכל המפות באפליקציה, והסידור האוטומטי מחושב במכשיר. עם קליטה רואים את גוגל כרגיל.'));
   }
+  // הדבקה בשדה אחד של טקסט שמכיל את שני פרטי החיבור (למשל קובץ ה-JSON מגוגל): ממלא את שני השדות
+  function credPaste(idIn, secretIn) {
+    for (const el of [idIn, secretIn]) el.addEventListener('input', () => {
+      const c = OD.parseCreds(el.value);
+      if (c.id && c.secret) { idIn.value = c.id; secretIn.value = c.secret; }
+      else if (el === idIn && c.id) idIn.value = c.id;
+      else if (el === secretIn && c.secret) secretIn.value = c.secret;
+    });
+  }
+
+  // (1.255, ori) מכשיר חדש: האתר ציבורי, אז עד ההתחברות לגוגל דרייב לא מוצג כלום (לא סקרים, לא רשימות, לא הגדרות).
+  // רק התחברות. אחרי ההתחברות הכל נטען מהדרייב: הטלגרם, הרשימות, הכישורים, החתימה והסקרים (app.js "הפעלה")
+  async function renderWelcome() {
+    const idIn = h('input', { class: 'in', value: await OD.clientId(), dir: 'ltr', placeholder: 'Client ID', autocomplete: 'off' });
+    const secretIn = h('input', { class: 'in', value: await OD.clientSecret(), dir: 'ltr', placeholder: 'Client secret', autocomplete: 'off' });
+    credPaste(idIn, secretIn);
+    const st = h('div', { class: 'small', role: 'status' });
+    const lost = await DB.getKV('welcomeErr', '');
+    if (lost) { st.textContent = 'החיבור לגוגל דרייב נכשל: ' + lost; await DB.setKV('welcomeErr', ''); }
+    app.replaceChildren(h('main', { class: 'stack', style: 'max-width:520px;margin:40px auto;padding:0 16px' },
+      h('div', { class: 'card stack' },
+        h('h2', { style: 'margin:0;font-size:22px' }, 'התחברות'),
+        h('div', { class: 'muted small' }, 'כדי להתחיל, מתחברים לגוגל דרייב. ההגדרות והסקרים נטענים משם.'),
+        field('Client ID', idIn),
+        field('Client secret', secretIn),
+        h('button', { class: 'btn primary', onclick: async () => {
+          const id = idIn.value.trim(), sec = secretIn.value.trim();
+          if (!id || !sec) { st.textContent = 'חסר מזהה או סוד.'; (id ? secretIn : idIn).focus(); return; }
+          if (!navigator.onLine) { st.textContent = 'צריך קליטה כדי להתחבר.'; return; }
+          await DB.setKV('gdClientId', id); await DB.setKV('gdClientSecret', sec);
+          try { await OD.beginLogin(); } catch (e) { st.textContent = e.message; }
+        } }, 'התחבר לגוגל דרייב'),
+        st)));
+  }
+
   async function renderSettings() {
     const app = $('#app');
     const token = await DB.getKV('tgToken', '');
@@ -74,13 +109,14 @@
     const backupStatus = h('div', { class: 'small', role: 'status' });
     const odClientIn = h('input', { class: 'in', value: await OD.clientId(), dir: 'ltr', placeholder: '1234567890-xxxx.apps.googleusercontent.com', autocomplete: 'off' });
     const odSecretIn = h('input', { class: 'in', value: await OD.clientSecret(), dir: 'ltr', placeholder: 'GOCSPX-…', autocomplete: 'off' });
-    const hasSecret = !!(await OD.clientSecret());
-    // פרטי החיבור לגוגל מוסתרים; נפתחים רק בלחיצה על "החלף" (או כשעוד אין סוד במכשיר הזה)
+    const hasSecret = !!(await OD.clientSecret()) && !!(await OD.clientId());
+    credPaste(odClientIn, odSecretIn);
+    // פרטי החיבור לגוגל מוסתרים; נפתחים רק בלחיצה על "החלף" (או כשעוד חסרים במכשיר הזה)
     const credBox = h('div', { class: 'stack', hidden: hasSecret },
-      field('מזהה הלקוח מגוגל (Client ID). מובנה באפליקציה, משנים רק אם יוצרים לקוח חדש', odClientIn),
+      field('מזהה הלקוח מגוגל (Client ID). מקלידים פעם אחת בכל מכשיר', odClientIn),
       field('הסוד מגוגל (Client secret). מקלידים פעם אחת בכל מכשיר', odSecretIn));
     const credLine = h('div', { class: 'row small' },
-      h('span', {}, 'פרטי החיבור לגוגל: ' + (hasSecret ? 'שמורים במכשיר' : 'חסר הסוד (Client secret)')),
+      h('span', {}, 'פרטי החיבור לגוגל: ' + (hasSecret ? 'שמורים במכשיר' : 'חסרים (Client ID / Client secret)')),
       h('button', { class: 'btn', onclick: () => { credBox.hidden = !credBox.hidden; } }, 'החלף'));
     const archive = await DB.getKV('gdArchive', null);
     const archLine = h('div', { class: 'row small' },
@@ -145,10 +181,10 @@
           field('תיקיית הדוחות בגוגל דרייב (אקסל ו-PDF; הגיבוי נשמר בנפרד ב"גיבוי אפליקציית סקרי עצים")', odRootIn),
           h('div', { class: 'row' },
             h('button', { class: 'btn primary', onclick: async () => {
-              // מזהה זהה למובנה לא נשמר, כדי שעדכון של המזהה המובנה יגיע לכל המכשירים
-              const cid = odClientIn.value.trim();
-              await DB.setKV('gdClientId', cid === OD.defaultClientId ? '' : cid); await DB.setKV('gdClientSecret', odSecretIn.value.trim());
-              if (!odSecretIn.value.trim()) { credBox.hidden = false; odSecretIn.focus(); odStatus.textContent = 'הדבק את הסוד (Client secret) מגוגל ולחץ שוב.'; return; } await DB.setKV('odRoot', odRootIn.value.trim() || 'סקרי עצים');
+              await DB.setKV('gdClientId', odClientIn.value.trim()); await DB.setKV('gdClientSecret', odSecretIn.value.trim());
+              const miss = !odClientIn.value.trim() ? odClientIn : !odSecretIn.value.trim() ? odSecretIn : null;
+              if (miss) { credBox.hidden = false; miss.focus(); odStatus.textContent = 'הדבק את מזהה הלקוח ואת הסוד (Client ID + Client secret) מגוגל ולחץ שוב.'; return; }
+              await DB.setKV('odRoot', odRootIn.value.trim() || 'סקרי עצים');
 
               if (!navigator.onLine) { odStatus.textContent = 'צריך קליטה כדי להתחבר.'; return; }
               await saveNow();
