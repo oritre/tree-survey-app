@@ -54,7 +54,7 @@
     });
   }
 
-  // (1.255, ori) מכשיר חדש: האתר ציבורי, אז עד ההתחברות לגוגל דרייב לא מוצג כלום (לא סקרים, לא רשימות, לא הגדרות).
+  // (1.256, ori) מכשיר חדש: האתר ציבורי, אז עד ההתחברות לגוגל דרייב לא מוצג כלום (לא סקרים, לא רשימות, לא הגדרות).
   // רק התחברות. אחרי ההתחברות הכל נטען מהדרייב: הטלגרם, הרשימות, הכישורים, החתימה והסקרים (app.js "הפעלה")
   async function renderWelcome() {
     const idIn = h('input', { class: 'in', value: await OD.clientId(), dir: 'ltr', placeholder: 'Client ID', autocomplete: 'off' });
@@ -123,6 +123,23 @@
       h('span', {}, 'תיקיית הארכיון לחיפוש סקרים ישנים: ', h('b', {}, archive ? archive.name : 'כל הדרייב')),
       h('button', { class: 'btn', onclick: () => pickDriveFolder() }, 'בחר תיקייה'),
       archive ? h('button', { class: 'btn', onclick: async () => { await DB.setKV('gdArchive', null); renderSettings(); } }, 'כל הדרייב') : null);
+    // (1.256, ori) תיקיות נוספות לחיפוש בארכיון. ברירת מחדל: "סקרי עצים" של האפליקציה, שאליה עולים כל הסקרים
+    const moreBox = h('div', { class: 'stack small' });
+    const drawMore = async () => {
+      if (!archive) { moreBox.replaceChildren(); return; }
+      const more = (await OD.connected()) && navigator.onLine !== false ? await archiveMore().catch(() => []) : (await DB.getKV('gdArchiveMore', null)) || [];
+      const save = async list => { await DB.setKV('gdArchiveMore', list.map(({ id, name }) => ({ id, name }))); drawMore(); };
+      moreBox.replaceChildren(h('div', {}, 'חיפוש גם בתיקיות (בנוסף לתיקיית הארכיון):'),
+        ...more.map((x, i) => h('div', { class: 'row', style: 'align-items:center;gap:6px' },
+          h('b', {}, '📁 ' + x.name), x.auto ? h('span', { class: 'muted' }, '(תיקיית הסקרים של האפליקציה)') : null,
+          h('button', { class: 'btn', title: 'לא לחפש בתיקייה הזו', onclick: () => save(more.filter((_, k) => k !== i)) }, 'הסר'))),
+        more.length ? null : h('div', { class: 'muted' }, 'אין תיקיות נוספות'),
+        h('div', { class: 'row' }, h('button', { class: 'btn', onclick: () => pickDriveFolder(f => {
+          if (!f || more.some(x => x.id === f.id) || f.id === archive.id) return;
+          save([...more, f]);
+        }, null, 'בחר תיקייה נוספת לחיפוש סקרים (למשל "סקרי עצים", שאליה האפליקציה מעלה את הסקרים)') }, '➕ הוסף תיקייה לחיפוש')));
+    };
+    drawMore();
     const odRootIn = h('input', { class: 'in', value: await DB.getKV('odRoot', 'סקרי עצים') });
     const odConnected = await OD.connected();
     const odUser = await DB.getKV('odUser', '');
@@ -177,7 +194,7 @@
           odConnected ? splitLine() : null,
           odStatus,
           credLine, credBox,
-          archLine,
+          archLine, moreBox,
           field('תיקיית הדוחות בגוגל דרייב (אקסל ו-PDF; הגיבוי נשמר בנפרד ב"גיבוי אפליקציית סקרי עצים")', odRootIn),
           h('div', { class: 'row' },
             h('button', { class: 'btn primary', onclick: async () => {

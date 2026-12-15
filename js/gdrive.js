@@ -31,7 +31,7 @@
   const shape = f => f && Object.assign({ id: f.id, name: f.name, size: +f.size || 0, lastModifiedDateTime: f.modifiedTime, parents: f.parents },
     f.mimeType === FOLDER ? { folder: {} } : { file: { mimeType: f.mimeType } });
 
-  // (1.255, ori) אין מזהה לקוח מובנה: מכשיר חדש מקליד את המזהה ואת הסוד (Client ID + Client secret), כך שבאתר הציבורי
+  // (1.256, ori) אין מזהה לקוח מובנה: מכשיר חדש מקליד את המזהה ואת הסוד (Client ID + Client secret), כך שבאתר הציבורי
   // לא מופיע שום פרט חיבור. המזהה הישן נשאר כאן רק כדי שמכשיר שכבר מחובר (ונשען עליו) ישמור אותו אצלו ולא יתנתק
   // (keepOldId בעלייה). אפשר למחוק אחרי שכל המכשירים עלו ל-1.255
   const OLD_ID = '59129286840-gdjk14sc5kja0ls0s76lmr472hlbhi9v.apps.googleusercontent.com';
@@ -325,6 +325,15 @@
       return b ? JSON.parse(await b.text()) : null;
     },
 
+    // תיקייה לפי שם בתוך תיקייה (null = הדרייב שלי), בלי ליצור אותה: {id, name} או null. מזהה מוכר לא נבדק שוב
+    async findFolder(parentId, name) {
+      const key = OD._key(parentId, name, true);
+      const known = await OD._cached(key);
+      if (known) return { id: known, name: OD.clean(name) };
+      const f = shape(await OD._find(parentId, name, true));
+      if (f) await OD._remember(key, f.id);
+      return f;
+    },
     // קובץ לפי שם בתיקייה: {id, name} או null
     async findFile(parentId, name) { return shape(await OD._find(parentId, name, false)); },
 
@@ -352,15 +361,18 @@
 
     // חיפוש קובצי אקסל בכל הדרייב (שם הקובץ, וגם תוכן הקובץ כמו סמל מוסד), החדשים קודם
     // rootId: רק בתוך התיקייה הזו ובתתי התיקיות שלה (null = כל הדרייב). עמוד תוצאות אחד בלבד, כדי שיהיה מהיר
+    // (1.256, ori) rootId יכול להיות גם רשימת תיקיות (הארכיון + תיקיית "סקרי עצים" של האפליקציה): קובץ באחת מהן נמצא.
+    // לכל תיקייה נוספת עץ תיקיות משלה בטאבלט ('gdTree:<id>'), כדי שלא תדרוס את העץ של הארכיון
     async searchExcel(text, rootId, treeKey) {
       const t = q(text.trim());
+      const roots = (Array.isArray(rootId) ? rootId : [rootId]).filter(Boolean);
       const types = ['application/vnd.ms-excel.sheet.macroEnabled.12', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'].map(m => `mimeType = '${m}'`).join(' or ');
-      const [found, tree] = await Promise.all([
-        OD._list(`(name contains ${t} or fullText contains ${t}) and (${types}) and trashed = false`, { pageSize: rootId ? '1000' : '150', orderBy: 'modifiedTime desc', fields: 'nextPageToken,files(id,name,parents,modifiedTime,mimeType,size)' }, 1),
-        rootId ? OD.folderTree(rootId, treeKey) : null]);
+      const [found, ...trees] = await Promise.all([
+        OD._list(`(name contains ${t} or fullText contains ${t}) and (${types}) and trashed = false`, { pageSize: roots.length ? '1000' : '150', orderBy: 'modifiedTime desc', fields: 'nextPageToken,files(id,name,parents,modifiedTime,mimeType,size)' }, 1),
+        ...roots.map((id, i) => i ? OD.folderTree(id, 'gdTree:' + id).catch(() => new Map()) : OD.folderTree(id, treeKey))]);
       // קובצי "מעקב ביקורות" (טבלת המעקב והגיבויים שלה) הם לא סקרים
       let files = found.filter(f => !/מעקב\s*ביקור/.test(f.name || ''));
-      if (tree) files = files.filter(f => (f.parents || []).some(p => tree.has(p)));
+      if (roots.length) files = files.filter(f => (f.parents || []).some(p => trees.some(tr => tr.has(p))));
       return files.slice(0, 60).map(shape);
     },
     // כל התיקיות בתוך תיקיית הארכיון: מזהה -> {שם, תיקיית אב}. נשמר בטאבלט ליום, ומתעדכן ברקע אחרי שעה
