@@ -167,6 +167,8 @@
     const seg = h('div', { class: 'seg', role: 'group', 'aria-label': 'דחיפות' }, [[Core.OK, 'תקין'], ['כ', 'כ - כריתה'], ['1', '1 - מיידי'], ['2', '2 - חצי שנה'], ['', 'ללא']].map(([v, label]) =>
       h('button', { type: 'button', class: (v ? 'v-' + (v === Core.OK ? 'ok' : v) : '') + ((t.urgency || '') === v ? ' on' : ''), onclick: e => {
         const num0 = t.num, notes0 = t.notes;
+        // (1.254.2, ori) הערות אפורות מסקר קודם שלא נגעו בהן: שינוי דחיפות מוחק אותן (הסקר של היום קובע)
+        if (isGhost(t, 'notes')) { t.notes = ''; delete t.ghost.notes; }
         const others = applyUrgency(t, v); changed();
         [...seg.children].forEach(b => b.classList.toggle('on', b === e.currentTarget));
         if (t.num !== num0 || t.notes !== notes0) { renderTreeList(); renderEditor(); }
