@@ -196,9 +196,10 @@
   }
 
   // המספר הבא לעץ חדש
-  // withOk (סקר חוזר): גם המספר הישן של עץ תקין תפוס, כי הוא עדיין כתוב על הגזע
-  // (1.254.1, ori) חוץ מעץ שנוסף בסקר הזה וסומן תקין (okFree): המספר שלו לא נכתב על גזע, והעץ הבא מקבל אותו
-  const heldOk = t => t.okNum && !t.okFree ? t.okNum : '';
+  // withOk (סקר חוזר): גם המספר הישן של עץ תקין תפוס, כי הוא עדיין כתוב על הגזע.
+  // (1.254.1, ori) רק עץ שהגיע מהסקר הקודם (fromPrev, markPainted ב-app-trees.js): לעץ שנוסף בסקר הזה וסומן תקין
+  // אין מספר על הגזע, והמספר שלו עובר לעץ הבא
+  const heldOk = t => t.okNum && t.fromPrev ? t.okNum : '';
   function nextNum(trees, withOk) {
     let max = 0;
     // כל מספר שכתוב בשדה, גם סוף של טווח ארוך ("1-100") ורשימה ארוכה, ש-expandNum חותך (מוגבל למספר התמונות)
@@ -262,8 +263,6 @@
       const num = String(t.num || '').trim();
       if (!num) return [];
       t.okNum = num; t.num = '';
-      // (1.254.1) סקר חוזר: עץ חדש מהסקר הזה (newNum, המספר מהאפליקציה ולא מהגזע) משחרר את המספר שלו לעץ הבא
-      if (keep && t.newNum) t.okFree = true;
       if (t.split) t.split = false;
       for (const p of t.photos || []) p.sub = null;
       if (keep) return [];
@@ -273,7 +272,7 @@
     }
     if (!isOk(t) && was && !String(t.num || '').trim()) {
       const ins = expandNum(t.okNum || '');
-      delete t.okNum; delete t.okFree;
+      delete t.okNum;
       const used = otherNums(trees, t);
       if (keep && ins && ins.length && ins.some(n => used.has(n))) { t.num = next ? next() : nextNum(trees, true); return []; }
       if (!ins || !ins.length) { t.num = next ? next() : nextNum(trees); return []; }

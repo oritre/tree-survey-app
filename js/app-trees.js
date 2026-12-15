@@ -434,20 +434,31 @@
 
   // (1.204, ori) סקר חוזר (נפתח מסקר קודם או מהארכיון): המספרים כבר כתובים על הגזעים בשטח, אז מחיקה, "תקין"
   // ועץ חדש לא משנים מספרים של עצים אחרים (מותרים חורים כמו 4, 7, 13). תמיד בסקר חוזר, בלי תיבה (ori, 1.204.1). תיקונים ידנית
+  // (1.254.1, ori) רק כשיש בסקר עצים מהסקר הקודם (מספרים על הגזעים). סקר שנפתח מסקר קודם בלי העצים שלו
+  // (יסודי אריאל גילה: כל העצים נוספו היום) ממוספר כמו סקר חדש
   function keepNums(s = cur) {
-    return !!(s && !Construction.isConstruction(s) && (s.prev || s.source || s.imported));
+    return !!(s && !Construction.isConstruction(s) && (s.prev || s.source || s.imported) && markPainted(s));
+  }
+  // מסמן fromPrev על העצים שהגיעו מהסקר הקודם (copySurvey מסמן מ-1.254.1). סקר ישן בלי הסימון (paintV):
+  // סקר מקובץ (source/imported) = כל העצים. סקר מסקר קודם = העצים שנוצרו ברצף יחד עם הסקר (ההעתקה יוצרת אותם
+  // באותו רגע), עד הפער הראשון של יותר מ-2 שניות. עץ שנוסף ביד נוצר לפחות כמה שניות אחרי
+  function markPainted(s) {
+    if (!s.paintV) {
+      if (s.prev && !s.source && !s.imported) {
+        let last = s.created || 0;
+        for (const t of s.trees.slice().sort((a, b) => (a.created || 0) - (b.created || 0))) {
+          if (!t.created || t.created - last > 2000) break;
+          t.fromPrev = true; last = t.created;
+        }
+      } else for (const t of s.trees) t.fromPrev = true;
+      s.paintV = 1;
+    }
+    return s.trees.some(t => t.fromPrev);
   }
   // המספר לעץ חדש: בסקר חוזר לפי מה שאורי בחר (אחרי המספר האחרון, או המספר הפנוי הראשון מ-1)
   function newNum() {
     if (!keepNums()) return Core.nextNum(cur.trees);
-    freeLegacyOk();
     return cur.numMode === 'fill' ? Core.freeNum(cur.trees) : Core.nextNum(cur.trees, true);
-  }
-  // (1.254.1) עץ שנוסף בסקר חוזר לפני 1.254.1 וסומן תקין (בלי newNum): נוצר יותר מחצי שעה אחרי הסקר שהועתק מהסקר הקודם,
-  // אז המספר שלו לא מהגזע, ומשחררים אותו לעץ הבא. עצים שהועתקו מהסקר הקודם נוצרו יחד עם הסקר
-  function freeLegacyOk() {
-    if (!cur.prev || !cur.created) return;
-    for (const t of cur.trees) if (t.okNum && !t.okFree && !t.newNum && t.created - cur.created > 30 * 60 * 1000) { t.newNum = true; t.okFree = true; }
   }
   // שואלים פעם אחת בסקר חוזר, כשיש מספרים פנויים לפני המספר האחרון
   // מחזיר false אם החלון בוטל (✕ / אחורה): אז לא מוסיפים עץ ולא שומרים כלום
@@ -468,8 +479,6 @@
   function makeTree(after) {
     const t = { id: uid(), num: newNum(), species: '', notes: '', urgency: '', pines: null, split: false, photos: [], created: Date.now() };
     defaultUrgency(t);
-    // (1.254.1) סקר חוזר: המספר ניתן כאן ולא כתוב על הגזע. אם העץ יסומן תקין, המספר חוזר לעץ הבא (Core.setUrgency)
-    if (keepNums()) t.newNum = true;
     // סקר לבנייה: מין העץ של העץ הקודם עובר לעץ החדש (מוצג באפור). בלי לגעת הוא נשאר; בלחיצה בוחרים מין אחר בלי למחוק
     const prev = after || cur.trees[cur.trees.length - 1];
     if (Construction.isConstruction(cur) && prev && (prev.species || '').trim()) { t.species = prev.species; t.speciesAuto = true; }
