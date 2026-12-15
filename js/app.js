@@ -1,6 +1,6 @@
 // אפליקציית סקר בטיחות עצים לטאבלט: גרסה, window.App והפעלה. נטען אחרון (אחרי app-*.js). מפת הקוד: CLAUDE.md
 'use strict';
-  const APP_VERSION = '1.254.2';
+  const APP_VERSION = '1.255.0';
 
   Sync.onChange(() => { const el = $('#syncPill'); if (el) { $('.txt', el).textContent = syncText(); el.className = 'sync-pill icon-btn ' + syncClass(); } });
 
@@ -203,8 +203,22 @@
     }
     await DB.setKV('topSafetyNotes2026', true);
   }
-  addTopSafetyNotes().catch(() => {}).then(() => OD.handleRedirect()).then(r => {
-    if (r) { toast(r.ok ? '✓ מחובר לגוגל דרייב' : 'החיבור לגוגל דרייב נכשל: ' + r.message, 4000); Sync.state.odNeedsLogin = false; }
+  // (1.255, ori) האתר ציבורי: מכשיר שעוד לא התחבר לגוגל דרייב רואה רק מסך התחברות (renderWelcome), בלי נתונים והגדרות.
+  // מכשיר שכבר עבד (מחובר, יש סקרים, טלגרם או פרטי חיבור) לא ננעל לעולם, גם אם החיבור נותק אחר כך
+  async function lockCheck() {
+    await OD.keepOldId();
+    if (await DB.getKV('appUnlocked', false)) return;
+    const used = (await OD.connected()) || !!(await OD.clientSecret()) || !!(await DB.getKV('tgToken', '')) || (await DB.allSurveys(true)).length > 0;
+    if (used) await DB.setKV('appUnlocked', true); else appLocked = true;
+  }
+  addTopSafetyNotes().catch(() => {}).then(() => lockCheck()).catch(() => {}).then(() => OD.handleRedirect()).then(async r => {
+    if (r && r.ok && appLocked) {
+      appLocked = false; await DB.setKV('appUnlocked', true);
+      history.replaceState(null, '', location.pathname + '#/');
+      toast('✓ מחובר לגוגל דרייב. טוען הגדרות וסקרים…', 5000);
+    } else if (r && appLocked) await DB.setKV('welcomeErr', r.message || '');
+    else if (r) toast(r.ok ? '✓ מחובר לגוגל דרייב' : 'החיבור לגוגל דרייב נכשל: ' + r.message, 4000);
+    if (r) Sync.state.odNeedsLogin = false;
     route();
     Sync.kick(true);
     if (window.CadLink) CadLink.init().then(() => { if (cur && tab === 'trees' && $('.list-pane')) renderTreeList(); }).catch(() => {});

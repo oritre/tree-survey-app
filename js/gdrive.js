@@ -31,9 +31,10 @@
   const shape = f => f && Object.assign({ id: f.id, name: f.name, size: +f.size || 0, lastModifiedDateTime: f.modifiedTime, parents: f.parents },
     f.mimeType === FOLDER ? { folder: {} } : { file: { mimeType: f.mimeType } });
 
-  // מזהה הלקוח "Tree Survey Web" בגוגל (ציבורי), מובנה כדי שכל מכשיר יתחבר בלי להקליד אותו.
-  // הסוד (Client secret) לא נשמר בקוד, כי המאגר ציבורי: מקלידים אותו פעם אחת בכל מכשיר
-  const DEFAULT_ID = '59129286840-gdjk14sc5kja0ls0s76lmr472hlbhi9v.apps.googleusercontent.com';
+  // (1.255, ori) אין מזהה לקוח מובנה: מכשיר חדש מקליד את המזהה ואת הסוד (Client ID + Client secret), כך שבאתר הציבורי
+  // לא מופיע שום פרט חיבור. המזהה הישן נשאר כאן רק כדי שמכשיר שכבר מחובר (ונשען עליו) ישמור אותו אצלו ולא יתנתק
+  // (keepOldId בעלייה). אפשר למחוק אחרי שכל המכשירים עלו ל-1.255
+  const OLD_ID = '59129286840-gdjk14sc5kja0ls0s76lmr472hlbhi9v.apps.googleusercontent.com';
 
   class AuthError extends Error {}
 
@@ -42,8 +43,18 @@
     provider: 'gdrive',
     name: 'גוגל דרייב',
 
-    defaultClientId: DEFAULT_ID,
-    async clientId() { return (await DB.getKV('gdClientId', '')).trim() || DEFAULT_ID; },
+    async clientId() { return (await DB.getKV('gdClientId', '')).trim(); },
+    async keepOldId() {
+      if ((await OD.clientId()) || !(await DB.getKV('odAuth', null))) return;
+      await DB.setKV('gdClientId', OLD_ID);
+    },
+    // הדבקה של פרטי החיבור: גם קובץ ה-JSON שגוגל נותן להורדה (client_id + client_secret) או טקסט שמכיל את שניהם
+    parseCreds(text) {
+      const t = String(text || '');
+      const id = (t.match(/[\w-]+\.apps\.googleusercontent\.com/) || [])[0] || '';
+      const secret = (t.match(/GOCSPX-[\w-]+/) || [])[0] || '';
+      return { id, secret };
+    },
     async clientSecret() { return (await DB.getKV('gdClientSecret', '')).trim(); },
 
     async beginLogin() {

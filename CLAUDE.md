@@ -63,7 +63,7 @@ sit in user data; they are ignored.
 | telegram.js | TG | Bot API: sendPhoto/editPhoto/editCaption/findChat |
 | gis.js | Gis | GeoJSON / KML export |
 | geo.js | Geo | shared always-on GPS (watchPosition), accuracy |
-| gdrive.js | OD | Google Drive v3 client, OAuth PKCE, folder/file helpers, id cache |
+| gdrive.js | OD | Google Drive v3 client, OAuth PKCE, folder/file helpers, id cache. No built-in Client ID (1.255): typed per device with the secret (`parseCreds` takes Google's JSON); `keepOldId` keeps the old ID on already-connected devices |
 | signature.js | Sig | ori's signature/stamp image kept off the public site |
 | sync.js | Sync | background sync: photos→Telegram, surveys→Drive; Drive folder layout (project/שכונה/type folders); device-to-device sync (pull+merge); designation ↔ Drive Excel |
 | annotate.js | Annotate, BackGuard | photo markup editor (strokes, brightness, optional ⬇ download button `opts.onDownload`); Android back handling |
@@ -107,7 +107,7 @@ Vendor (don't edit): `vendor/` jszip, pdf-lib, fontkit, leaflet, proj4; lazy-loa
 | app-editor.js | `renderEditor` (tree card: species, notes, urgency, designation…), per-pine popup; grey copied values (1.254): `ghostCopy`/`ghostInput`/`isGhost` = value kept in data and shown grey (`o.ghost`), tap empties the field to type, leaving it empty restores; changing urgency clears grey notes (1.254.2) (pine ⧉ copy, and `copySurvey` in app-home.js for species/notes/measures/pines from a previous survey) |
 | app-photos.js | tree GPS (`renderGps`, `pickOnMap`), `renderPhotos`, capture, markup, move photo between trees; photo download (1.251): `downloadPhotos([{t,p}])` = one jpg or ZIP (`tree_<num>_<k>.jpg`), tree photo pick bar `photoPickBar`, editor ⬇ button (`Annotate` `opts.onDownload`), tree list pick bar "⬇ תמונות" in app-trees.js |
 | app-export.js | `renderExport`, `renderConstructionExport`, `buildReport`/`buildPdf`/ZIP/DXF, Yaala, approval letter, `viewPdf`, combined PDF, `renderMultiSend` |
-| app-settings.js | `renderSettings` (lists, Telegram, Drive, camera, tablet memory card `memCard`, backup/restore) |
+| app-settings.js | `renderSettings` (lists, Telegram, Drive, camera, tablet memory card `memCard`, backup/restore); `renderWelcome` (1.255): a never-connected device (public site) shows ONLY a Drive sign-in screen, `appLocked` in app-base.js gates `route()`, decided by `lockCheck` in app.js (KV `appUnlocked`; devices with data/connection never lock) |
 | app.js | `APP_VERSION`, `window.App` (API used by sync/cadlink/worklists), startup, one-time list migrations, SW update check. Loaded last |
 
 ## Work lists (shared global scope, in load order)

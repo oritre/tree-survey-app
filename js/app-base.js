@@ -84,6 +84,7 @@
 
   // ---------- מצב ----------
   let cur = null; // הסקר הפתוח
+  let appLocked = false; // (1.255) מכשיר שעוד לא התחבר לגוגל דרייב: רק מסך ההתחברות (renderWelcome ב-app-settings.js)
   let curTreeId = null;
   // (1.200) העץ שנבחר לבד (העץ הראשון בפתיחת הסקר), לא בלחיצה של אורי. "עץ חדש" מתייחס אליו כאילו אין עץ פתוח
   let autoTreeId = null;
@@ -275,6 +276,7 @@
   }
   const surveyBack = id => surveyFrom[id] || '#/';
   async function route() {
+    if (appLocked) return renderWelcome();
     const hash = location.hash || '#/';
     const prev = lastHash; lastHash = hash;
     const m = /^#\/s\/([^/]+)(?:\/(\w+))?(?:\/t\/(.+))?/.exec(hash);
