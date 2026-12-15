@@ -196,17 +196,20 @@
   }
 
   // המספר הבא לעץ חדש
-  // withOk (סקר חוזר): גם המספר הישן של עץ תקין תפוס, כי הוא עדיין כתוב על הגזע
+  // withOk (סקר חוזר): גם המספר הישן של עץ תקין תפוס, כי הוא עדיין כתוב על הגזע.
+  // (1.254.1, ori) רק עץ שהגיע מהסקר הקודם (fromPrev, markPainted ב-app-trees.js): לעץ שנוסף בסקר הזה וסומן תקין
+  // אין מספר על הגזע, והמספר שלו עובר לעץ הבא
+  const heldOk = t => t.okNum && t.fromPrev ? t.okNum : '';
   function nextNum(trees, withOk) {
     let max = 0;
     // כל מספר שכתוב בשדה, גם סוף של טווח ארוך ("1-100") ורשימה ארוכה, ש-expandNum חותך (מוגבל למספר התמונות)
-    for (const t of trees) for (const m of normNum(t.num + (withOk && t.okNum ? ',' + t.okNum : '')).match(/\d+/g) || []) if (+m > max) max = +m;
+    for (const t of trees) for (const m of normNum(t.num + (withOk && heldOk(t) ? ',' + heldOk(t) : '')).match(/\d+/g) || []) if (+m > max) max = +m;
     return String(max + 1);
   }
   // (1.204, ori) סקר חוזר: המספרים שתפוסים על הגזעים (גם המספר הישן של עץ תקין), והמספר הפנוי הראשון מ-1
   function usedNums(trees) {
     const used = new Set();
-    for (const t of trees) for (const v of [t.num, t.okNum]) for (const n of expandNum(v || '') || []) used.add(n);
+    for (const t of trees) for (const v of [t.num, heldOk(t)]) for (const n of expandNum(v || '') || []) used.add(n);
     return used;
   }
   function freeNum(trees) {

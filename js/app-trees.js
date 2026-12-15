@@ -434,8 +434,26 @@
 
   // (1.204, ori) סקר חוזר (נפתח מסקר קודם או מהארכיון): המספרים כבר כתובים על הגזעים בשטח, אז מחיקה, "תקין"
   // ועץ חדש לא משנים מספרים של עצים אחרים (מותרים חורים כמו 4, 7, 13). תמיד בסקר חוזר, בלי תיבה (ori, 1.204.1). תיקונים ידנית
+  // (1.254.1, ori) רק כשיש בסקר עצים מהסקר הקודם (מספרים על הגזעים). סקר שנפתח מסקר קודם בלי העצים שלו
+  // (יסודי אריאל גילה: כל העצים נוספו היום) ממוספר כמו סקר חדש
   function keepNums(s = cur) {
-    return !!(s && !Construction.isConstruction(s) && (s.prev || s.source || s.imported));
+    return !!(s && !Construction.isConstruction(s) && (s.prev || s.source || s.imported) && markPainted(s));
+  }
+  // מסמן fromPrev על העצים שהגיעו מהסקר הקודם (copySurvey מסמן מ-1.254.1). סקר ישן בלי הסימון (paintV):
+  // סקר מקובץ (source/imported) = כל העצים. סקר מסקר קודם = העצים שנוצרו ברצף יחד עם הסקר (ההעתקה יוצרת אותם
+  // באותו רגע), עד הפער הראשון של יותר מ-2 שניות. עץ שנוסף ביד נוצר לפחות כמה שניות אחרי
+  function markPainted(s) {
+    if (!s.paintV) {
+      if (s.prev && !s.source && !s.imported) {
+        let last = s.created || 0;
+        for (const t of s.trees.slice().sort((a, b) => (a.created || 0) - (b.created || 0))) {
+          if (!t.created || t.created - last > 2000) break;
+          t.fromPrev = true; last = t.created;
+        }
+      } else for (const t of s.trees) t.fromPrev = true;
+      s.paintV = 1;
+    }
+    return s.trees.some(t => t.fromPrev);
   }
   // המספר לעץ חדש: בסקר חוזר לפי מה שאורי בחר (אחרי המספר האחרון, או המספר הפנוי הראשון מ-1)
   function newNum() {

@@ -192,8 +192,12 @@
       'px', 'py', 'pref', 'pname', 'polyId'];
     const s = { id: uid(), type: Construction.typeOf(old), project: old.project || '', siteName: old.siteName != null ? old.siteName : (old.site || ''), street: old.street || '', city: old.city || '',
       code: old.code || '', manager: old.manager || '', gush: old.gush || '', helka: old.helka || '', purpose: old.purpose || undefined, planNo: old.planNo || undefined, cset: old.cset ? Object.assign({}, old.cset) : undefined, warnGps: !!old.warnGps, pinesMode: old.pinesMode || undefined, pinesHold: old.pinesHold || undefined, date: today(), created: Date.now(), prev: { id: old.id, date: old.date }, odLayout: 2, trees: [] };
+    // (1.254.1) העצים שהועתקו = המספרים שעל הגזעים (fromPrev, keepNums ב-app-trees.js). מספר ישן של עץ תקין עובר רק
+    // אם הוא עצמו היה על גזע בסקר הקודם: בסקר רגיל המספר עבר לעץ הבא, ועץ תקין שנוסף בסקר חוזר לא קיבל מספר על הגזע
+    const oldPainted = !Construction.isConstruction(old) && (old.prev || old.source || old.imported) && markPainted(old);
+    s.paintV = 1;
     for (const t of old.trees || []) {
-      const nt = Object.assign({ id: uid(), photos: [], created: Date.now() }, Object.fromEntries(keep.filter(k => t[k] !== undefined).map(k => [k, k === 'pineList' ? JSON.parse(JSON.stringify(t[k])) : t[k]])));
+      const nt = Object.assign({ id: uid(), photos: [], created: Date.now(), fromPrev: true }, Object.fromEntries(keep.filter(k => t[k] !== undefined && (k !== 'okNum' || (oldPainted && t.fromPrev))).map(k => [k, k === 'pineList' ? JSON.parse(JSON.stringify(t[k])) : t[k]])));
       // (1.254, ori) מה שהגיע מהסקר הקודם מוצג באפור בכרטיס העץ: לחיצה מרוקנת לכתיבה, בלי לגעת נשאר (ghostCopy ב-app-editor.js)
       ghostCopy(nt, ['species', 'notes', ...Construction.MEASURES.map(m => m[0])]);
       for (const p of nt.pineList || []) ghostCopy(p);
