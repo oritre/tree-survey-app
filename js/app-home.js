@@ -193,7 +193,7 @@
     const s = { id: uid(), type: Construction.typeOf(old), project: old.project || '', siteName: old.siteName != null ? old.siteName : (old.site || ''), street: old.street || '', city: old.city || '',
       code: old.code || '', manager: old.manager || '', gush: old.gush || '', helka: old.helka || '', purpose: old.purpose || undefined, planNo: old.planNo || undefined, cset: old.cset ? Object.assign({}, old.cset) : undefined, warnGps: !!old.warnGps, pinesMode: old.pinesMode || undefined, pinesHold: old.pinesHold || undefined, date: today(), created: Date.now(), prev: { id: old.id, date: old.date }, odLayout: 2, trees: [] };
     for (const t of old.trees || []) {
-      const nt = Object.assign({ id: uid(), photos: [], created: Date.now() }, Object.fromEntries(keep.filter(k => t[k] !== undefined).map(k => [k, k === 'pineList' ? JSON.parse(JSON.stringify(t[k])) : t[k]])));
+      const nt = Object.assign({ id: uid(), photos: [], created: Date.now() }, Object.fromEntries(keep.filter(k => t[k] !== undefined && !(k === 'okNum' && t.okFree)).map(k => [k, k === 'pineList' ? JSON.parse(JSON.stringify(t[k])) : t[k]])));
       // (1.254, ori) מה שהגיע מהסקר הקודם מוצג באפור בכרטיס העץ: לחיצה מרוקנת לכתיבה, בלי לגעת נשאר (ghostCopy ב-app-editor.js)
       ghostCopy(nt, ['species', 'notes', ...Construction.MEASURES.map(m => m[0])]);
       for (const p of nt.pineList || []) ghostCopy(p);

@@ -440,7 +440,14 @@
   // המספר לעץ חדש: בסקר חוזר לפי מה שאורי בחר (אחרי המספר האחרון, או המספר הפנוי הראשון מ-1)
   function newNum() {
     if (!keepNums()) return Core.nextNum(cur.trees);
+    freeLegacyOk();
     return cur.numMode === 'fill' ? Core.freeNum(cur.trees) : Core.nextNum(cur.trees, true);
+  }
+  // (1.254.1) עץ שנוסף בסקר חוזר לפני 1.254.1 וסומן תקין (בלי newNum): נוצר יותר מחצי שעה אחרי הסקר שהועתק מהסקר הקודם,
+  // אז המספר שלו לא מהגזע, ומשחררים אותו לעץ הבא. עצים שהועתקו מהסקר הקודם נוצרו יחד עם הסקר
+  function freeLegacyOk() {
+    if (!cur.prev || !cur.created) return;
+    for (const t of cur.trees) if (t.okNum && !t.okFree && !t.newNum && t.created - cur.created > 30 * 60 * 1000) { t.newNum = true; t.okFree = true; }
   }
   // שואלים פעם אחת בסקר חוזר, כשיש מספרים פנויים לפני המספר האחרון
   // מחזיר false אם החלון בוטל (✕ / אחורה): אז לא מוסיפים עץ ולא שומרים כלום
@@ -461,6 +468,8 @@
   function makeTree(after) {
     const t = { id: uid(), num: newNum(), species: '', notes: '', urgency: '', pines: null, split: false, photos: [], created: Date.now() };
     defaultUrgency(t);
+    // (1.254.1) סקר חוזר: המספר ניתן כאן ולא כתוב על הגזע. אם העץ יסומן תקין, המספר חוזר לעץ הבא (Core.setUrgency)
+    if (keepNums()) t.newNum = true;
     // סקר לבנייה: מין העץ של העץ הקודם עובר לעץ החדש (מוצג באפור). בלי לגעת הוא נשאר; בלחיצה בוחרים מין אחר בלי למחוק
     const prev = after || cur.trees[cur.trees.length - 1];
     if (Construction.isConstruction(cur) && prev && (prev.species || '').trim()) { t.species = prev.species; t.speciesAuto = true; }

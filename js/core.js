@@ -197,16 +197,18 @@
 
   // המספר הבא לעץ חדש
   // withOk (סקר חוזר): גם המספר הישן של עץ תקין תפוס, כי הוא עדיין כתוב על הגזע
+  // (1.254.1, ori) חוץ מעץ שנוסף בסקר הזה וסומן תקין (okFree): המספר שלו לא נכתב על גזע, והעץ הבא מקבל אותו
+  const heldOk = t => t.okNum && !t.okFree ? t.okNum : '';
   function nextNum(trees, withOk) {
     let max = 0;
     // כל מספר שכתוב בשדה, גם סוף של טווח ארוך ("1-100") ורשימה ארוכה, ש-expandNum חותך (מוגבל למספר התמונות)
-    for (const t of trees) for (const m of normNum(t.num + (withOk && t.okNum ? ',' + t.okNum : '')).match(/\d+/g) || []) if (+m > max) max = +m;
+    for (const t of trees) for (const m of normNum(t.num + (withOk && heldOk(t) ? ',' + heldOk(t) : '')).match(/\d+/g) || []) if (+m > max) max = +m;
     return String(max + 1);
   }
   // (1.204, ori) סקר חוזר: המספרים שתפוסים על הגזעים (גם המספר הישן של עץ תקין), והמספר הפנוי הראשון מ-1
   function usedNums(trees) {
     const used = new Set();
-    for (const t of trees) for (const v of [t.num, t.okNum]) for (const n of expandNum(v || '') || []) used.add(n);
+    for (const t of trees) for (const v of [t.num, heldOk(t)]) for (const n of expandNum(v || '') || []) used.add(n);
     return used;
   }
   function freeNum(trees) {
@@ -260,6 +262,8 @@
       const num = String(t.num || '').trim();
       if (!num) return [];
       t.okNum = num; t.num = '';
+      // (1.254.1) סקר חוזר: עץ חדש מהסקר הזה (newNum, המספר מהאפליקציה ולא מהגזע) משחרר את המספר שלו לעץ הבא
+      if (keep && t.newNum) t.okFree = true;
       if (t.split) t.split = false;
       for (const p of t.photos || []) p.sub = null;
       if (keep) return [];
@@ -269,7 +273,7 @@
     }
     if (!isOk(t) && was && !String(t.num || '').trim()) {
       const ins = expandNum(t.okNum || '');
-      delete t.okNum;
+      delete t.okNum; delete t.okFree;
       const used = otherNums(trees, t);
       if (keep && ins && ins.length && ins.some(n => used.has(n))) { t.num = next ? next() : nextNum(trees, true); return []; }
       if (!ins || !ins.length) { t.num = next ? next() : nextNum(trees); return []; }
