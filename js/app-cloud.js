@@ -32,14 +32,18 @@
         browseDrive({ start: await DB.getKV('gdArchive', null), files: /\.xls[xm]?$/i, onFile: (f, path) => archCard(f, path.slice(-5)) }));
     } }, '📂 עיון בתיקיות');
     const archive = await DB.getKV('gdArchive', null);
-    const archWhere = h('div', { class: 'muted small' }, 'הארכיון: ' + (archive ? 'התיקייה "' + archive.name + '" ותתי התיקיות שלה' : 'כל הדרייב') + ' · ',
+    const more = archive && await OD.connected() ? await archiveMore().catch(() => []) : [];
+    const archWhere = h('div', { class: 'muted small' }, 'הארכיון: ' + (archive ? [archive, ...more].map(x => '"' + x.name + '"').join(' + ') + (more.length ? ' ותתי התיקיות שלהן' : ' ותתי התיקיות שלה') : 'כל הדרייב') + ' · ',
       h('a', { href: '#/settings' }, 'שינוי בהגדרות'));
     q.addEventListener('keydown', e => { if (e.key === 'Enter') searchArchive(q.value, arch, archBtn); });
     app.replaceChildren(bar('חיפוש סקרים בענן', '#/'), h('main', { class: 'stack', style: 'max-width:820px;margin:0 auto' }, q,
       h('div', { class: 'row' }, archBtn, browseBtn, h('button', { class: 'btn', onclick: () => go('#/import') }, '📥 ייבוא סקרים ישנים מאקסל')), archWhere, arch, offBox, msg, list));
     drawOff();
     if (!(await OD.connected())) { msg.textContent = 'צריך לחבר את גוגל דרייב בהגדרות כדי לחפש בענן.'; return; }
-    if (archive && navigator.onLine) OD.folderTree(archive.id).catch(() => {}); // מכין מראש את מבנה התיקיות של הארכיון, כדי שהחיפוש יהיה מהיר
+    if (archive && navigator.onLine) { // מכין מראש את מבנה התיקיות של הארכיון (ושל התיקיות הנוספות), כדי שהחיפוש יהיה מהיר
+      OD.folderTree(archive.id).catch(() => {});
+      for (const x of more) if (x.id !== archive.id) OD.folderTree(x.id, 'gdTree:' + x.id).catch(() => {});
+    }
     const local = new Map((await DB.allSurveys()).map(s => [s.id, s]));
     const draw = () => {
       const words = q.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
@@ -128,6 +132,21 @@
 
   // ---------- הארכיון בגוגל דרייב: כל קובצי האקסל של הסקרים (גם מהתוכנה במחשב) ----------
   // חיפוש לפי שם הקובץ או תוכן (שם מוסד, סמל), ופתיחה כסקר חדש להיום עם העצים, ההערות והתמונות מהקובץ
+  // (1.256, ori) איפה מחפשים בארכיון: תיקיית הארכיון מההגדרות + תיקיות נוספות (KV gdArchiveMore). ברירת המחדל לנוספות
+  // (כשלא נבחר כלום) = תיקיית "סקרי עצים" של האפליקציה, שאליה עולים כל הסקרים בסוף. ארכיון = כל הדרייב: אין סינון (null)
+  async function archiveMore() {
+    const more = await DB.getKV('gdArchiveMore', null);
+    if (more) return more;
+    const name = (await DB.getKV('odRoot', 'סקרי עצים')) || 'סקרי עצים';
+    const f = await OD.findFolder(null, name).catch(() => null);
+    return f ? [{ id: f.id, name, auto: true }] : [];
+  }
+  async function archiveRoots() {
+    const archive = await DB.getKV('gdArchive', null);
+    if (!archive) return null;
+    const ids = [archive.id, ...(await archiveMore()).map(x => x.id)];
+    return [...new Set(ids)];
+  }
   const pathCache = new Map();
   async function pathOf(f) {
     const pid = f.parents && f.parents[0];
@@ -242,8 +261,7 @@
     btn.disabled = true;
     box.replaceChildren(h('div', { class: 'muted small' }, 'מחפש בארכיון…'));
     try {
-      const archive = await DB.getKV('gdArchive', null);
-      const files = await OD.searchExcel(text, archive && archive.id);
+      const files = await OD.searchExcel(text, await archiveRoots());
       const paths = await Promise.all(files.map(pathOf)); // במקביל
       const rows = files.map((f, i) => ({ f, path: paths[i] }))
         .filter(r => !r.path.some(n => /^גיבוי אפליקציית סקרי עצים$/.test(n))); // עותקים של האפליקציה עצמה מופיעים למעלה

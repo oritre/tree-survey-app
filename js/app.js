@@ -1,6 +1,6 @@
 // אפליקציית סקר בטיחות עצים לטאבלט: גרסה, window.App והפעלה. נטען אחרון (אחרי app-*.js). מפת הקוד: CLAUDE.md
 'use strict';
-  const APP_VERSION = '1.255.0';
+  const APP_VERSION = '1.256.0';
 
   Sync.onChange(() => { const el = $('#syncPill'); if (el) { $('.txt', el).textContent = syncText(); el.className = 'sync-pill icon-btn ' + syncClass(); } });
 
@@ -59,7 +59,7 @@
     reportDirName: s => safeName(`${s.site || 'ללא שם'} - ${fmtDate(s.date).replace(/\//g, '.')}${(s.odFolderK || 1) > 1 ? ' - ' + s.odFolderK : ''}`),
     // עזרים למסכים שבקבצים אחרים (הצעות מחיר)
     ui: { h, icon, bar, go, toast, askChoice: (...a) => askChoice(...a), downloadFile: (...a) => downloadFile(...a), debounce, safeName, shareName, today, fmtDate,
-      app: () => $('#app'), composeSite: s => composeSite(s), pathOf: f => pathOf(f), suggestCombo: (...a) => suggestCombo(...a), projectsRecent: id => projectsRecent(id),
+      app: () => $('#app'), composeSite: s => composeSite(s), pathOf: f => pathOf(f), archiveRoots: () => archiveRoots(), archiveMore: () => archiveMore(), suggestCombo: (...a) => suggestCombo(...a), projectsRecent: id => projectsRecent(id),
       leaflet: () => loadLeaflet(), mapLayers: () => LAYERS,
       // עבודה לפי רשימה (js/worklists.js): apply(s) מכניס את פרטי השורה לסקר החדש לפני השמירה
       pickDriveFolder: (...a) => pickDriveFolder(...a), browseDrive: o => browseDrive(o),

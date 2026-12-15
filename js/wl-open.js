@@ -56,9 +56,10 @@
   // קבצים בארכיון (כמו בחיפוש הרגיל), עם התיקייה והשנה, בלי עותקי האפליקציה
   // folder: תיקייה בדרייב של הרשימה (למשל "אמונה 2025"); בלי: תיקיית הארכיון מההגדרות
   async function archiveFiles(terms, folder) {
-    const archive = folder || await DB.getKV('gdArchive', null);
+    // (1.256) בלי תיקייה של רשימה: הארכיון + התיקיות הנוספות מההגדרות (ברירת מחדל: "סקרי עצים" של האפליקציה)
+    const roots = folder ? folder.id : await U().archiveRoots().catch(() => null);
     const files = new Map();
-    for (const res of await Promise.all(terms.map(t => OD.searchExcel(t, archive && archive.id, folder ? 'gdTreeList' : undefined).catch(() => []))))
+    for (const res of await Promise.all(terms.map(t => OD.searchExcel(t, roots, folder ? 'gdTreeList' : undefined).catch(() => []))))
       for (const f of res) files.set(f.id, f);
     const list = [...files.values()];
     const paths = await Promise.all(list.map(f => U().pathOf(f).catch(() => [])));
