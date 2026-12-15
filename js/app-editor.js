@@ -78,6 +78,8 @@
     const spIn = h('input', { class: 'in', value: t.speciesAuto ? '' : t.species || '', placeholder: t.speciesAuto ? t.species.trim() : '', 'aria-label': 'מין עץ',
       oninput: e => { t.species = e.target.value; if (t.speciesAuto) { delete t.speciesAuto; spIn.placeholder = ''; } markPine(); changed(); if (Construction.isConstruction(cur) && constructionFields.refresh) constructionFields.refresh(); if (e.inputType === 'insertReplacementText' || !e.inputType) askPines(); },
       onchange: askPines });
+    // (1.254) מין מסקר קודם: באפור, לחיצה מרוקנת לכתיבה
+    if (!t.speciesAuto) ghostInput(spIn, t, 'species', null, v => { t.species = v; markPine(); changed(); });
     markPine();
     const chipSpecies = Construction.isConstruction(cur)
       ? heSort([...new Set(sug.speciesAll.map(Construction.canonSpecies).filter(x => Construction.SPECIES.has(x)))].slice(0, 16))
@@ -87,6 +89,7 @@
       const v = (t.species || '').trim();
       const gs = Construction.isConstruction(cur) ? [v] : v.split(',').map(genusOf).filter(Boolean);
       for (const c of spChips.children) c.classList.toggle('on', c.textContent === v || gs.includes(c.textContent));
+      if (spIn !== document.activeElement) ghostMark(spIn, t, 'species');
       if (spExtra.refresh) spExtra.refresh();
       spIn.dispatchEvent(new Event('fit'));
     };
@@ -140,6 +143,8 @@
     // הערות. צ'יפ של הערה שכבר כתובה מסומן, ולחיצה עליו מסירה אותה
     const notesIn = h('textarea', { class: 'in', 'data-clear': '', 'aria-label': 'הערות וטיפול מומלץ', oninput: e => { t.notes = e.target.value; markNoteChips(); changed(); } });
     notesIn.value = t.notes || '';
+    // (1.254) הערות מסקר קודם: באפור, לחיצה מרוקנת לכתיבה, יציאה בלי לכתוב מחזירה
+    ghostInput(notesIn, t, 'notes', null, v => { t.notes = v; markNoteChips(); changed(); });
     const noteParts = () => notesIn.value.split(/\s*[,.]\s*/).map(s => s.trim()).filter(Boolean);
     const markNoteChips = () => { const parts = noteParts(); for (const c of notesChips.children) c.classList.toggle('on', parts.includes(c.textContent)); };
     // בסקר מוצגות לפי א-ב, בלי קשר לסדר שבהגדרות
@@ -148,10 +153,11 @@
       // האות הראשונה של ההערה הראשונה בכל אות מודגשת קצת, כדי למצוא מהר איפה מתחילה כל אות
       .map((p, i, arr) => h('button', { class: !isCons && sug.phrasesHot && sug.phrasesHot.has(p) ? 'chip chip-top' : 'chip', type: 'button',
       onclick: () => {
+        if (isGhost(t, 'notes')) notesIn.value = ''; // הערה מסקר קודם (אפור): צ'יפ מתחיל הערה חדשה
         const parts = noteParts();
         if (parts.includes(p)) notesIn.value = parts.filter(x => x !== p).join(', ');
         else { const cur0 = notesIn.value.trim(); notesIn.value = cur0 ? cur0.replace(/[,.]$/, '') + ', ' + p : p; }
-        t.notes = notesIn.value; markNoteChips(); changed(); notesIn.dispatchEvent(new Event('fit'));
+        t.notes = notesIn.value; markNoteChips(); ghostMark(notesIn, t, 'notes'); changed(); notesIn.dispatchEvent(new Event('fit'));
         refreshSuggestions();
       } }, i && arr[i - 1].trim()[0] === p.trim()[0] ? p : [h('b', { class: 'chip-l' }, p.slice(0, 1)), p.slice(1)])));
     markNoteChips();
@@ -291,8 +297,8 @@
     };
     showAuto();
     const upd = () => { changed(); showAuto(); drawSt(); };
-    const measure = ([k, label]) => field(label, h('input', { class: 'in', inputmode: 'decimal', value: t[k] == null ? '' : t[k],
-      oninput: e => { t[k] = e.target.value.trim(); upd(); } }));
+    const measure = ([k, label]) => field(label, ghostInput(h('input', { class: 'in', inputmode: 'decimal', value: t[k] == null ? '' : t[k],
+      oninput: e => { t[k] = e.target.value.trim(); upd(); } }), t, k, null, v => { t[k] = v; upd(); }));
     const score = ([k, label]) => {
       const seg = h('div', { class: 'seg score', role: 'group', 'aria-label': label }, [0, 1, 2, 3, 4, 5].map(v =>
         h('button', { type: 'button', class: String(t[k]) === String(v) ? 'on' : '', onclick: e => {
@@ -376,6 +382,45 @@
       document.body.append(ov);
       setTimeout(() => inp.focus(), 50);
     });
+  }
+
+  // ---------- ערכים באפור (1.254, ori) ----------
+  // ערך שהועתק (שכפול אורן, סקר חוזר מסקר קודם) נשמר בנתונים ומוצג באפור כל עוד לא שינו אותו.
+  // o.ghost שומר את הערך שהועתק לכל שדה (trunks: מערך), והשדה אפור כל עוד הערך שבו זהה לזה.
+  // לחיצה על שדה אפור מרוקנת אותו כדי לכתוב ישר; יציאה בלי לכתוב (או מחיקה של כל מה שנכתב) מחזירה את האפור
+  const ghostSame = (a, b) => String(a == null ? '' : a).trim() === String(b == null ? '' : b).trim();
+  function ghostVal(o, key, j) {
+    const g = o && o.ghost; if (!g || !(key in g)) return undefined;
+    return j == null ? g[key] : (g[key] || [])[j];
+  }
+  function isGhost(o, key, j) {
+    const g = ghostVal(o, key, j);
+    return g != null && g !== '' && ghostSame(j == null ? o[key] : (o[key] || [])[j], g);
+  }
+  // מסמן ערכים שהועתקו כאפורים. keys: אילו שדות (ברירת מחדל: loc, h, trunks של אורן)
+  function ghostCopy(o, keys = ['loc', 'h', 'trunks']) {
+    const g = {};
+    for (const k of keys) {
+      const v = o[k];
+      if (Array.isArray(v)) { if (v.some(x => x != null && x !== '')) g[k] = v.slice(); }
+      else if (v != null && String(v).trim() !== '') g[k] = v;
+    }
+    if (Object.keys(g).length) o.ghost = g; else delete o.ghost;
+    return o;
+  }
+  const ghostMark = (el, o, key, j) => el.classList.toggle('ghost', isGhost(o, key, j));
+  // write=true: השדה כותב לנתונים דרך set. write=false: לשדה יש oninput משלו, ו-set רק מחזיר את הערך האפור
+  function ghostInput(el, o, key, j, set, write) {
+    let held = null; // הערך האפור, מרגע הלחיצה עד היציאה מהשדה
+    ghostMark(el, o, key, j);
+    el.addEventListener('focus', () => { if (!isGhost(o, key, j)) return; held = ghostVal(o, key, j); el.value = ''; el.classList.remove('ghost'); });
+    el.addEventListener('input', () => {
+      if (held != null && el.value === '') { set(held); return; } // השדה ריק: בנתונים נשאר האפור
+      if (write) set(el.value);
+      if (el !== document.activeElement) ghostMark(el, o, key, j);
+    });
+    el.addEventListener('blur', () => { if (held != null && el.value === '') el.value = String(held); held = null; ghostMark(el, o, key, j); });
+    return el;
   }
 
   // ---------- פרטי אורנים (1.116, ori) ----------
@@ -567,21 +612,23 @@
     const countEl = h('b', { style: 'font-size:22px;min-width:2ch;text-align:center' });
     // מיקומים שכבר נכתבו בסקר הזה, לבחירה מהירה
     const locs = () => [...new Set(cur.trees.flatMap(x => (x.pineList || []).map(p => (p.loc || '').trim())).filter(Boolean))].slice(0, 10);
-    const numIn = (p, k, ph) => h('input', { class: 'in', type: 'text', inputmode: 'decimal', placeholder: ph, value: p[k] == null ? '' : p[k], style: 'width:100%',
-      oninput: e => { p[k] = pineNum(e.target.value); onChange(); } });
+    const numIn = (p, k, ph) => ghostInput(h('input', { class: 'in', type: 'text', inputmode: 'decimal', placeholder: ph, value: p[k] == null ? '' : p[k], style: 'width:100%' }),
+      p, k, null, v => { p[k] = pineNum(v); onChange(); }, true);
     const card = (p, i) => {
       const missEl = h('span', { class: 'small', style: 'color:var(--danger)' });
       const showMiss = () => { const m = Core.pineMissing(p); missEl.textContent = m.length ? 'חסר: ' + m.join(', ') : ''; };
       const ch = () => { onChange(); showMiss(); };
-      const locIn = h('input', { class: 'in', value: p.loc || '', placeholder: 'למשל: בחצר האחורית, ליד השער', oninput: e => { p.loc = e.target.value; ch(); } });
-      const chips = h('div', { class: 'chips' }, ...locs().filter(l => l !== (p.loc || '').trim()).map(l => h('button', { class: 'chip', type: 'button', onclick: () => { p.loc = l; locIn.value = l; ch(); } }, l)));
+      const locIn = ghostInput(h('input', { class: 'in', value: p.loc || '', placeholder: 'למשל: בחצר האחורית, ליד השער' }), p, 'loc', null, v => { p.loc = v; ch(); }, true);
+      const chips = h('div', { class: 'chips' }, ...locs().filter(l => l !== (p.loc || '').trim()).map(l => h('button', { class: 'chip', type: 'button', onclick: () => { p.loc = l; locIn.value = l; ghostMark(locIn, p, 'loc'); ch(); } }, l)));
       const trunks = h('div', { class: 'row', style: 'gap:6px;flex-wrap:wrap;align-items:center' });
       const drawTrunks = () => {
         if (!(p.trunks || []).length) p.trunks = [''];
         trunks.replaceChildren(...p.trunks.map((v, j) => h('span', { class: 'row', style: 'gap:2px;align-items:center' },
-          h('input', { class: 'in', type: 'text', inputmode: 'decimal', value: v == null ? '' : v, placeholder: p.trunks.length > 1 ? `גזע ${j + 1}` : 'ס"מ', style: 'width:128px', // (1.205) רחב מספיק ל-3-4 ספרות גם כשה-X מוצג
-            oninput: e => { p.trunks[j] = pineNum(e.target.value); ch(); } }),
-          p.trunks.length > 1 ? h('button', { class: 'icon-btn', type: 'button', title: 'הסר גזע', style: 'font-size:22px', onclick: () => { p.trunks.splice(j, 1); drawTrunks(); ch(); } }, '×') : null)),
+          ghostInput(h('input', { class: 'in', type: 'text', inputmode: 'decimal', value: v == null ? '' : v, placeholder: p.trunks.length > 1 ? `גזע ${j + 1}` : 'ס"מ', style: 'width:128px' }), // (1.205) רחב מספיק ל-3-4 ספרות גם כשה-X מוצג
+            p, 'trunks', j, x => { p.trunks[j] = pineNum(x); ch(); }, true),
+          p.trunks.length > 1 ? h('button', { class: 'icon-btn', type: 'button', title: 'הסר גזע', style: 'font-size:22px', onclick: () => {
+            p.trunks.splice(j, 1); if (p.ghost && p.ghost.trunks) p.ghost.trunks.splice(j, 1);
+            drawTrunks(); ch(); } }, '×') : null)),
           h('button', { class: 'btn small', type: 'button', onclick: () => { p.trunks.push(''); drawTrunks(); ch(); const ins = trunks.querySelectorAll('input'); ins[ins.length - 1].focus(); } }, icon('plus'), 'גזע נוסף'));
       };
       drawTrunks();
@@ -617,10 +664,12 @@
           if ((p.loc || p.h !== '' || p.lat != null) && !confirm(`למחוק את אורן ${i + 1} ואת הפרטים שלו?`)) return;
           t.pineList.splice(t.pineList.indexOf(p), 1); t.pines = t.pineList.length || null; onChange(); draw();
         } }, icon('trash'), 'מחק אורן') : null;
-      // (1.161) שכפול: אורן חדש מיד אחרי זה, עם אותו מיקום, גובה וקטרי גזעים (בלי נ"צ)
+      // (1.161) שכפול: אורן חדש מיד אחרי זה, עם אותו מיקום, גובה וקטרי גזעים (בלי נ"צ).
+      // (1.254) הערכים המשוכפלים באפור (ghostCopy), לחיצה מרוקנת לכתיבה
       const dup = h('button', { class: 'btn small', type: 'button', title: 'אורן חדש עם אותם פרטים, בלי נ"צ', onclick: () => {
         const k = t.pineList.indexOf(p) + 1;
-        t.pineList.splice(k, 0, Object.assign(newPine(), { loc: p.loc || '', h: p.h == null ? '' : p.h, trunks: (p.trunks || ['']).slice() }));
+        const np = Object.assign(newPine(), { loc: p.loc || '', h: p.h == null ? '' : p.h, trunks: (p.trunks || ['']).slice() });
+        t.pineList.splice(k, 0, ghostCopy(np));
         t.pines = t.pineList.length; onChange(); draw();
         const c = list.children[k]; if (c) c.scrollIntoView({ behavior: 'smooth', block: 'start' });
         toast(`נוצר אורן ${k + 1} עם אותם פרטים. צריך לסמן לו נ"צ`, 2500);

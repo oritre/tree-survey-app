@@ -153,6 +153,7 @@ select.in { appearance: none; -webkit-appearance: none; background-image: url("d
 :root[dir="ltr"] select.in { background-position: calc(100% - 12px) 50%; }
 textarea.in { min-height: 96px; resize: vertical; line-height: 1.5; }
 input.in::placeholder, textarea.in::placeholder { color: var(--muted); opacity: .7; }
+input.in.ghost, textarea.in.ghost { color: var(--muted); } /* (1.254) ערך משוכפל באפור: לחיצה מרוקנת, יציאה בלי כתיבה מחזירה */
 input.in:focus, textarea.in:focus, select.in:focus { outline: none; border-color: var(--accent); box-shadow: var(--ring); }
 .in.alert { border-color: var(--danger); background: var(--danger-soft); }
 input[type="checkbox"] { accent-color: var(--accent); }
