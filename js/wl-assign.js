@@ -269,9 +269,21 @@
       if (done) done();
     }, start, 'הסקרים הקודמים של הרשימה יחופשו קודם בתיקייה שתבחר ובכל התיקיות שבתוכה (למשל אמונה 2025)');
   }
+  // (1.257) סקר קודם שהורד למכשיר ושקושר לאותו מוסד ברשימה אחרת (peersOf ב-wl-same.js)
+  async function peerPrev(l, r) {
+    await prevIndex();
+    for (const p of await peersOf(l, r)) if (!p.r.sid && p.r.prev && !p.r.prev.none && prevHere(p.r.prev)) return p.r.prev;
+    return null;
+  }
   async function openFromPrev(l, r) {
     const ui = U(), v = valuesOf(l, r), p = r.prev, b = ui.h('button');
-    ui.toast(`פותח סקר חדש מהיום על בסיס הסקר מ-${p.year || 'שנה קודמת'}: העצים וההערות משם, הפרטים מהרשימה…`, 4000);
+    // (1.257) הסקר הקודם עוד לא ירד ואין קליטה: אומרים את זה, במקום לנסות את הדרייב ולפתוח את חלון החיפוש
+    if (navigator.onLine === false && !prevHere(p) && (await prevIndex()) && !prevHere(p)) {
+      ui.toast(`הסקר הקודם (מ-${p.year || 'שנה קודמת'}) עוד לא ירד למכשיר ואין קליטה. אפשר לפתוח סקר חדש ריק, או לחכות לקליטה.`, 6000);
+      return openRow(l, r, true);
+    }
+    ui.toast(prevHere(p) ? `פותח סקר חדש מהיום על בסיס הסקר מ-${p.year || 'שנה קודמת'} (מהמכשיר): העצים וההערות משם, הפרטים מהרשימה…`
+      : `הסקר מ-${p.year || 'שנה קודמת'} עוד לא ירד למכשיר: מוריד אותו עכשיו מגוגל דרייב…`, 4000);
     try {
       if (p.kind === 'file') await ui.lists.fromArchive(p.f, p.path || [], b, applier(l, r, v, true));
       else await ui.lists.fromApp(p.e, b, applier(l, r, v, true));
@@ -312,6 +324,11 @@
     }
     if (joined) { U().go('#/s/' + joined.id); return; }
     if (!choose && !r.sid && r.prev && !r.prev.none) return openFromPrev(l, r);
+    // (1.257, ori) לשורה אין קישור, אבל אותו מוסד ברשימה אחרת קושר לסקר קודם שכבר הורד למכשיר: פותחים ממנו ישר, בלי חיפוש בדרייב
+    if (!choose && !r.sid && !r.prev) {
+      const pr = await peerPrev(l, r).catch(() => null);
+      if (pr) { r.prev = JSON.parse(JSON.stringify(pr)); r.u = Date.now(); await save(l); return openFromPrev(l, r); }
+    }
     const ui = U();
     if (r.sid) {
       const s = await DB.getSurvey(r.sid);
