@@ -281,7 +281,7 @@
     for (const L of await live()) if (hoodOn(L)) { await ensureHood(L).catch(() => {}); await hoodToSurveys(L, local).catch(() => {}); }
     await kabatToSurveys(local).catch(e => console.warn('kabat', e));
   }
-  setTimeout(() => { sync(false).catch(() => {}).then(async () => { try { const local = new Map((await DB.allSurveys()).map(s => [s.id, s])); await cloudIdx(true); await relinkRefs(await live(), local); } catch (e) { console.warn('relink', e); } }).then(() => splitAll().catch(e => console.warn('split', e))).then(() => mirrorGeoAll().catch(e => console.warn('mirror', e))).then(() => mirrorPrevAll().catch(e => console.warn('mirror prev', e))).then(autoHoods).catch(() => {}).then(srcAll); }, 6000);
+  setTimeout(() => { sync(false).catch(() => {}).then(async () => { try { const local = new Map((await DB.allSurveys()).map(s => [s.id, s])); await cloudIdx(true); if (await healLost(await live(), local)) await cloudIdx(true); await relinkRefs(await live(), local); } catch (e) { console.warn('relink', e); } }).then(() => splitAll().catch(e => console.warn('split', e))).then(() => mirrorGeoAll().catch(e => console.warn('mirror', e))).then(() => mirrorPrevAll().catch(e => console.warn('mirror prev', e))).then(autoHoods).catch(() => {}).then(srcAll); }, 6000);
 
   // ---------- תיקייה לפי קב"ט (1.163, ori) ----------
   // ירושלים כללי: סקרי עצים / ירושלים / <קב"ט ראשון> / <שכונה>. שורה בלי קב"ט ודאי: "ללא שיוך" / <שכונה>.
@@ -607,6 +607,16 @@
       }
     }
     return out;
+  }
+  // (1.263, ori: 113399 ו-120212 "הסתיימו" וחזרו ל"טרם נפתחו") שורה מקושרת לסקר שלא נמצא במכשיר וגם לא באינדקס בענן
+  // (רשומה שנמחקה כששני מכשירים כתבו לאינדקס יחד): הסקר נמצא בדרייב לפי המזהה ומוחזר לאינדקס (Sync.findLost)
+  async function healLost(lists, local) {
+    if (!root.Sync || !Sync.findLost || navigator.onLine === false || !(await OD.connected().catch(() => false))) return 0;
+    const idx = await cloudIdx(false), sids = new Set();
+    for (const L of lists) if (!L.deleted) for (const r of L.rows) if (r.sid && !r.deleted && !local.has(r.sid) && !idx.has(r.sid)) sids.add(r.sid);
+    let n = 0;
+    for (const id of sids) { try { if (await Sync.findLost(id)) n++; } catch (e) { console.warn('findLost', e); } }
+    return n;
   }
   async function relinkRefs(lists, local) {
     let n = 0;

@@ -782,6 +782,35 @@
       added++;
     }
     if (added) { log('info', `${added} סקרים נוספו ממכשיר אחר`); if (root.App && root.App.remoteUpdated) root.App.remoteUpdated(null); }
+    // (1.263, ori: 113399 ו-120212 חזרו ל"טרם נפתחו") האינדקס נקרא ונכתב כולו, ושני מכשירים שכותבים בו באותו רגע
+    // מוחקים אחד לשני רשומות. סקר שבמכשיר הזה ונשמר בענן אבל חסר באינדקס: odIndexKey מתאפס, והסבב כותב אותו שוב (updateIndex)
+    const inIdx = new Set(list.map(e => e.id));
+    for (const l of local.values()) {
+      if (l.deleted || !l.odDataId || !l.odIndexKey || inIdx.has(l.id)) continue;
+      l.odIndexKey = null;
+      await DB.putSurvey(l, false);
+      log('info', 'הסקר חסר באינדקס בענן, נכתב אליו שוב', l);
+    }
+  }
+  // (1.263) סקר ששורה ברשימת עבודה מקושרת אליו, ולא נמצא במכשיר ולא באינדקס (אף מכשיר שמחזיק אותו לא תיקן עדיין):
+  // מחפשים את "נתוני סקר.json" שלו בדרייב לפי המזהה, ומחזירים אותו לאינדקס. פעם אחת לכל סקר בכל הפעלה
+  const lostTried = new Set();
+  async function findLost(id) {
+    if (!id || !/^[a-z0-9]+$/i.test(id) || lostTried.has(id)) return null;
+    lostTried.add(id);
+    const files = await OD._list(`name = 'נתוני סקר.json' and fullText contains '${id}' and trashed = false`, { pageSize: '10' }, 1);
+    for (const f of files) {
+      const b = await OD.download(f.id).catch(() => null);
+      let s = null;
+      try { s = b && JSON.parse(await b.text()); } catch (_) {}
+      if (!s || s.id !== id || !Array.isArray(s.trees)) continue;
+      s.odDataId = f.id; s.odFolderId = (f.parents || [])[0] || s.odFolderId;
+      const e = indexEntry(s);
+      await withIndex(() => writeIndexEntries([e]));
+      log('info', 'סקר שחסר באינדקס בענן נמצא בגוגל דרייב והוחזר לאינדקס', s);
+      return e;
+    }
+    return null;
   }
   const dayKey = t => { const d = new Date(t || 0); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
@@ -1444,7 +1473,7 @@
     reportPath, splitRoot, projDir, projNames, legacyProjects, TYPE_DIRS, _reportFolder: reportFolder,
     // (1.155) אחרי שינוי שכונה / רשימה / פרויקט: מעבירים עכשיו את הקבצים שכבר עלו (בלי להעלות מחדש)
     async relocate(s) { if (!navigator.onLine || !(await OD.connected()) || isBuild(s) || !s.odReportDir) return 0; return relocate(s); },
-    cloudIndex, allInCloud, freeLocal, log, hashSurvey, loadSurvey, mergeSurvey,
+    cloudIndex, findLost, allInCloud, freeLocal, log, hashSurvey, loadSurvey, mergeSurvey,
     // לפני פתיחת סקר: מושכים את הגרסה האחרונה מהענן (עד כמה שניות), על אותו עותק שהגיבוי מחזיק
     async refresh(id) {
       if (!navigator.onLine || running || !(await OD.connected())) return null;

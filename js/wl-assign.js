@@ -334,7 +334,8 @@
       const s = await DB.getSurvey(r.sid);
       if (s && !s.deleted) { ui.go('#/s/' + s.id); return; }
       const idx = navigator.onLine !== false && await OD.connected() ? await Sync.cloudIndex().catch(() => []) : [];
-      const e = idx.find(x => x.id === r.sid && !x.deleted);
+      // (1.263) חסר באינדקס: מחפשים אותו בדרייב לפי המזהה (ומחזירים לאינדקס)
+      const e = idx.find(x => x.id === r.sid && !x.deleted) || (idx.length ? await Sync.findLost(r.sid).catch(() => null) : null);
       if (e) { const b = ui.h('button'); await ui.lists.fromCloud(e, false, b); return; }
     }
     const v = valuesOf(l, r);
