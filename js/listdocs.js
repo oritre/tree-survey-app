@@ -57,10 +57,12 @@
   }
 
   // מעלה לדרייב מה שעוד לא עלה, מוריד מה שחסר במכשיר, ומפנה קבצים שנמחקו. save(l) שומר את הרשימה
-  let busy = null;
-  async function syncDocs(l, save, onChange) {
-    if (busy) return busy;
-    busy = (async () => {
+  // (1.252, ori) l יכול להיות גם סקר (מסמכים של הסקר): dir() = התיקייה בדרייב (null = עוד אין, ננסה בפעם הבאה)
+  const busyOf = new Map();
+  async function syncDocs(l, save, onChange, dir_) {
+    const key = l.id || l;
+    if (busyOf.has(key)) return busyOf.get(key);
+    const busy = (async () => {
       for (const d of l.docs || []) if (d.deleted && (blobs.has(d.id) || await DB.getKV(KEY(d.id), null))) { blobs.delete(d.id); await DB.delKV(KEY(d.id)).catch(() => {}); }
       if (navigator.onLine === false || !(await OD.connected())) return;
       let dir = null, changed = false;
@@ -68,7 +70,8 @@
         try {
           if (!d.gid) {
             const b = await localBlob(d); if (!b) continue;
-            dir = dir || await dirOf(l);
+            dir = dir || await (dir_ ? dir_(l) : dirOf(l));
+            if (!dir) continue;
             const j = await OD.upload(dir, d.name, b, false);
             if (j && j.id) { d.gid = j.id; d.u = Date.now(); changed = true; }
           } else if (!(await localBlob(d))) { await getBlob(d); if (onChange) onChange(); }
@@ -76,13 +79,14 @@
       }
       if (changed) { await save(l); if (onChange) onChange(); }
     })();
-    try { await busy; } finally { busy = null; }
+    busyOf.set(key, busy);
+    try { await busy; } finally { busyOf.delete(key); }
   }
 
-  async function addFiles(l, files, save) {
+  async function addFiles(l, files, save, names) {
     l.docs = l.docs || [];
-    for (const f of files) {
-      const d = { id: uid(), name: f.name || 'מסמך', type: f.type || '', size: f.size, added: Date.now(), u: Date.now() };
+    for (const [i, f] of files.entries()) {
+      const d = { id: uid(), name: (names && names[i]) || f.name || 'מסמך', type: f.type || '', size: f.size, added: Date.now(), u: Date.now() };
       await DB.setKV(KEY(d.id), f.slice(0, f.size, f.type));
       blobs.set(d.id, f);
       l.docs.push(d);
@@ -499,7 +503,9 @@
 
   // ---------- חלק במסך הרשימה ----------
   // others(): רשימות פעילות אחרות (לא הסתיימו), לחיפוש מסמכים שכבר הוספו שם
-  function section(l, save, others) {
+  // opts (1.252, מסמכים של סקר): dir = תיקייה בדרייב, of = 'מהסקר', hint = שורת ההסבר, empty = טקסט כשאין מסמכים
+  function section(l, save, others, opts) {
+    opts = opts || {};
     const ui = U(), { h } = ui;
     const box = h('div', { class: 'card stack wl-docs' });
     const input = h('input', { type: 'file', multiple: true, class: 'hidden' });
@@ -516,8 +522,8 @@
       const head = h('div', { class: 'row', style: 'gap:8px;align-items:center;flex-wrap:wrap' },
         h('button', { class: 'link-btn', style: 'font-weight:700;font-size:16px', 'aria-expanded': open_ ? 'true' : 'false', onclick: () => { open_ = !open_; DB.setKV(KV, open_).catch(() => {}); draw(); } },
           (open_ ? '▾ ' : '▸ ') + `📁 מסמכים (${ds.length})`),
-        h('span', { class: 'muted small', style: 'flex:1' }, 'אישורי כניסה וכל מה שצריך להראות. נפתח בתוך האפליקציה, גם בלי קליטה'),
-        h('button', { class: 'btn', title: 'קובץ מהזיכרון של המכשיר', onclick: () => input.click() }, '➕ הוסף מהמכשיר'),
+        h('span', { class: 'muted small', style: 'flex:1' }, opts.hint || 'אישורי כניסה וכל מה שצריך להראות. נפתח בתוך האפליקציה, גם בלי קליטה'),
+        h('button', { class: 'btn', title: 'קובץ מהזיכרון של המכשיר', onclick: () => input.click() }, opts.addLabel || '➕ הוסף מהמכשיר'),
         others ? h('button', { class: 'btn', title: 'מסמך שכבר נמצא ברשימה פעילה אחרת', onclick: () => pickOther(l, others, fromOthers) }, '🔎 מרשימות אחרות') : '');
       if (!open_) { box.replaceChildren(head, input); return; }
       const item = d => {
@@ -528,6 +534,10 @@
             h('span', { class: 'wl-doc-ic', 'aria-hidden': 'true' }, ICON[k]),
             h('span', { class: 'wl-doc-name', dir: 'auto' }, d.name),
             h('span', { class: 'muted small' }, sizeText(d.size || 0) + (d.source ? (d.built ? ' · אקסל הרשימה (נבנה מהשורות ברשימה)' : ' · האקסל שממנו נוצרה הרשימה') : '') + (d.from ? ' · מהרשימה ' + d.from : '') + (pending ? ' · ממתין לגיבוי בדרייב' : ''))),
+          h('button', { class: 'icon-btn', title: 'הורדה למכשיר', 'aria-label': 'הורדה: ' + d.name, onclick: async ev => {
+            const b = ev.currentTarget; b.disabled = true;
+            try { ui.downloadFile(await getBlob(d), d.name); } catch (e) { ui.toast(e.message || String(e), 5000); } finally { b.disabled = false; }
+          } }, '⬇'),
           h('button', { class: 'icon-btn', title: 'שנה שם', 'aria-label': 'שנה שם: ' + d.name, onclick: async () => {
             const e = extOf(d.name);
             const n = prompt('שם המסמך', e ? d.name.slice(0, -(e.length + 1)) : d.name);
@@ -536,30 +546,50 @@
             if (d.gid && await OD.connected().catch(() => false)) OD.rename(d.gid, d.name).catch(() => {});
           } }, '✎'),
           h('button', { class: 'icon-btn', title: 'מחק', 'aria-label': 'מחק: ' + d.name, onclick: async () => {
-            if (!confirm(`למחוק את "${d.name}" מהרשימה? (בכל המכשירים. העותק בגוגל דרייב נשאר)`)) return;
+            if (!confirm(`למחוק את "${d.name}" ${opts.of || 'מהרשימה'}? (בכל המכשירים. העותק בגוגל דרייב נשאר)`)) return;
             d.deleted = Date.now(); d.u = Date.now(); blobs.delete(d.id); DB.delKV(KEY(d.id)).catch(() => {});
             await save(l); draw();
           } }, '✕'));
       };
       box.replaceChildren(head, input,
         ds.length ? h('div', { class: 'wl-doc-list' }, ds.map(item))
-          : h('div', { class: 'muted small' }, 'אין עדיין מסמכים. אפשר להוסיף PDF, אקסל, וורד, תמונות וכל קובץ אחר, או לגרור קבצים לכאן.'));
+          : h('div', { class: 'muted small' }, opts.empty || 'אין עדיין מסמכים. אפשר להוסיף PDF, אקסל, וורד, תמונות וכל קובץ אחר, או לגרור קבצים לכאן.'));
     }
     DB.getKV(KV, true).then(v => { open_ = v !== false; draw(); }).catch(() => draw());
     draw();
-    const add = async files => { await addFiles(l, files, save); open_ = true; draw(); ui.toast(files.length > 1 ? `נוספו ${files.length} מסמכים` : 'המסמך נוסף', 2500); syncDocs(l, save, draw); };
+    // (1.260, ori) askName: שם המסמך נבחר לפני ההעלאה (ברירת מחדל: שם הקובץ). הסיומת נשמרת
+    const names = files => {
+      if (!opts.askName) return null;
+      const out = [];
+      for (const f of files) {
+        const e = extOf(f.name), base = e ? f.name.slice(0, -(e.length + 1)) : (f.name || '');
+        const n = prompt('שם המסמך' + (files.length > 1 ? ` (${f.name})` : '') + ', למשל: חוות דעת לכריתה', base);
+        if (n == null) return false;
+        out.push((ui.safeName(n.trim()) || base || 'מסמך') + (e ? '.' + e : ''));
+      }
+      return out;
+    };
+    const add = async files => { const ns = names(files); if (ns === false) return; await addFiles(l, files, save, ns); open_ = true; draw(); ui.toast(files.length > 1 ? `נוספו ${files.length} מסמכים` : 'המסמך נוסף', 2500); syncDocs(l, save, draw, opts.dir); };
     const fromOthers = async picks => {
       const { ok, bad } = await copyDocs(l, picks, save);
       open_ = true; draw();
       if (ok) ui.toast(ok > 1 ? `נוספו ${ok} מסמכים` : 'המסמך נוסף', 2500);
       if (bad.length) ui.toast(`${bad.length} לא נוספו: ` + bad.join(' · '), 6000);
-      if (ok) syncDocs(l, save, draw);
+      if (ok) syncDocs(l, save, draw, opts.dir);
     };
-    syncDocs(l, save, draw);
+    syncDocs(l, save, draw, opts.dir);
     // PDF בלי קליטה: טוענים את קורא ה-PDF למטמון כבר עכשיו
     if (live(l).some(d => kindOf(d) === 'pdf') && navigator.onLine !== false) pdfjs().catch(() => {});
+    if (opts.drop) { // גרירת קבצים על הכרטיס
+      box.addEventListener('dragover', e => { if ([...(e.dataTransfer.types || [])].includes('Files')) { e.preventDefault(); e.stopPropagation(); box.classList.add('drop-on'); } });
+      box.addEventListener('dragleave', () => box.classList.remove('drop-on'));
+      box.addEventListener('drop', e => { if (!e.dataTransfer.files.length) return; e.preventDefault(); e.stopPropagation(); box.classList.remove('drop-on'); add([...e.dataTransfer.files]); });
+    }
     return { el: box, redraw: draw, add };
   }
 
-  root.ListDocs = { section, merge, open, syncDocs, popup, count, showPdf, addSource, backfillSource, _t: { kindOf, merge, copyDocs, sameDoc, SRC_ID } };
+  // מחיקת הקבצים מהמכשיר (סקר שנמחק)
+  async function dropLocal(l) { for (const d of l.docs || []) { blobs.delete(d.id); await DB.delKV(KEY(d.id)).catch(() => {}); } }
+
+  root.ListDocs = { section, merge, open, syncDocs, popup, count, showPdf, addSource, backfillSource, dropLocal, _t: { kindOf, merge, copyDocs, sameDoc, SRC_ID } };
 })(window);
