@@ -27,12 +27,13 @@
     return od ? OD.download(od) : null;
   }
   // src: דף נוסף מקובץ שכבר שמור (בלי לשמור את הקובץ שוב)
-  async function readPlanFile(f, scale, page, src) {
+  // quiet: בלי הודעה כשנכשל (טעינת דפים ברקע, דף שער ריק)
+  async function readPlanFile(f, scale, page, src, quiet) {
     let r;
     try { r = await Plan.parseFileBg(f, page); }
-    catch (e) { console.error(e); alert(`לא הצלחתי לקרוא את ${f.name}: ` + e.message); return null; }
+    catch (e) { console.error(e); if (!quiet) alert(`לא הצלחתי לקרוא את ${f.name}: ` + e.message); return null; }
     const g = r.geom;
-    if (!g.paths.length && !g.image) { alert(`לא נמצאו קווים בקובץ ${f.name}`); return null; }
+    if (!g.paths.length && !g.image) { if (!quiet) alert(`לא נמצאו קווים בקובץ ${f.name}`); return null; }
     const id = uid();
     await DB.putPhoto({ id: planKey({ id }), geom: g });
     if (!src || !src.id) await DB.putPhoto({ id: 'plandwg:' + id, blob: new Blob([f], { type: f.type || 'application/octet-stream' }), name: f.name });
@@ -47,20 +48,6 @@
     if (g.crs === 'paper') p.scale = scale || 250;
     return { p, g };
   }
-  // בחירת דף מקובץ עם כמה דפים. all: גם "כל הדפים"
-  function askPage(file, names, all) {
-    return new Promise(resolve => {
-      const done = v => { ov.remove(); resolve(v); };
-      const ov = h('div', { class: 'modal', onclick: e => { if (e.target === ov) done(null); } },
-        h('div', { class: 'card stack', style: 'max-width:460px;width:92%;max-height:86vh' },
-          h('h2', { style: 'margin:0;font-size:21px' }, 'איזה דף לפתוח?'),
-          h('div', { class: 'muted small' }, `ב-${file} יש ${names.length} דפים. אפשר לעבור לדף אחר בכל רגע מהכותרת במסך המדידה.`),
-          h('div', { class: 'stack', style: 'gap:6px;overflow:auto;min-height:0' },
-            names.map((n, k) => h('button', { class: 'btn big block' + (k === 0 ? ' primary' : ''), style: 'text-align:right', onclick: () => done([k]) }, n))),
-          all ? h('button', { class: 'btn block', onclick: () => done(names.map((_, k) => k)) }, `כל הדפים (${names.length})`) : null));
-      document.body.append(ov);
-    });
-  }
   // טעינת קובץ אחד או כמה. כשכבר יש מדידה, הקבצים החדשים נוספים לסקר ושואלים איזה מהם הראשי
   async function loadPlanFile(file) {
     let files = file ? (Array.isArray(file) ? file : [file]) : await pickFile(PLAN_ACCEPT, true);
@@ -70,22 +57,20 @@
     if (bad.length) { toast(`${bad.map(f => f.name).join(', ')}: סוג קובץ לא נתמך. אפשר DWG, DXF, DWF, DWFx, PDF או תמונה`, 4500); files = files.filter(f => PLAN_EXT.test(f.name)); }
     if (!files.length) return false;
     toast(files.length > 1 ? `קורא ${files.length} קובצי מדידה…` : 'קורא את המדידה…', 2500);
-    const had = !!cur.plan, added = [];
+    const had = !!cur.plan, added = [], bgStart = [];
     const add = r => { added.push(r); if (!cur.plan) cur.plan = r.p; else cur.planAlt = [...(cur.planAlt || []), r.p]; };
     for (const f of files) {
       // PDF / DWF / DWFx עם כמה דפים: שואלים באיזה דף להתחיל. כל דף שנפתח נשמר כמדידה משלו, אבל בפרטי הסקר הקובץ הוא שורה אחת
       // והדפים מתחלפים בתוך מסך המדידה (ori 1.259: 22 שורות מקובץ אחד היו קשות לעבודה)
+      // ori 1.262: בלי לשאול: נטען הדף הראשון (שיש בו קווים, דף שער ריק מדלגים), והשאר נטענים ברקע אחרי שהוא נפתח (bgPages)
       const names = await Plan.filePages(f);
       if (names.length > 1) {
-        const pick = await askPage(f.name, names, false);
-        if (!pick) continue;
-        if (pick.length > 1) toast(`קורא ${pick.length} דפים…`, 2500);
-        let first = null;
-        for (const k of pick) {
-          const r = await readPlanFile(f, cur.plan && cur.plan.scale, k, { id: first && first.id, names });
+        for (let k = 0; k < names.length; k++) {
+          const r = await readPlanFile(f, cur.plan && cur.plan.scale, k, { id: null, names }, k < names.length - 1);
           if (!r) continue;
-          if (!first) first = r.p;
-          add(r);
+          add(r); bgStart.push(r.p);
+          if (names.length > 1) toast(`בקובץ ${names.length} דפים. שאר הדפים נטענים ברקע, ועוברים ביניהם מהכותרת במסך המדידה`, 4500);
+          break;
         }
         continue;
       }
@@ -105,21 +90,66 @@
     const nsv = Plan.surveyorTrees(g).length;
     toast(added.length > 1 && cur.plan !== r.p ? `נוספו ${added.length} קובצי מדידה`
       : g.crs === 'paper' ? 'השרטוט נטען. קנה מידה וכיול: בכפתור ⋯ במסך המדידה' : `המדידה נטענה${nsv ? `: ${nsv} עצים של המודד` : ''}${g.crs === 'itm' ? '' : ' (לא ברשת ישראל, בלי תצלום אוויר ו-GPS)'}`, 4500);
+    for (const p of bgStart) bgPages(cur.id, p); // שאר הדפים ברקע (1.262)
     return true;
   }
   // דף אחר מקובץ שכבר בסקר: אם כבר נטען פותחים אותו, אחרת קוראים אותו מהקובץ השמור ומוסיפים (הראשי לא משתנה). מחזיר את המזהה
   async function planPage(p, k) {
-    const srcId = p.src || p.id;
-    const have = planList(cur).find(q => (q.src || q.id) === srcId && q.page === k);
+    const have = planList(cur).find(q => planGroupKey(q) === planGroupKey(p) && q.page === k);
     if (have) return have.id;
     toast('קורא את הדף…', 2500);
-    const blob = await planBlob(p);
-    if (!blob) { toast('הקובץ המקורי לא נמצא במכשיר. צריך קליטה (גוגל דרייב)', 4000); return null; }
-    const r = await readPlanFile(new File([blob], p.file || 'מדידה'), p.scale, k, { id: srcId, names: p.pageNames || [] });
-    if (!r) return null;
-    cur.planAlt = [...(cur.planAlt || []), r.p];
-    await saveNow(); Sync.kick();
-    return r.p.id;
+    const id = await loadPage(cur.id, p, k, false);
+    if (id === false) toast('הקובץ המקורי לא נמצא במכשיר. צריך קליטה (גוגל דרייב)', 4000);
+    return id || null;
+  }
+  // דף אחד מקובץ שכבר בסקר -> מדידה חדשה בסקר sid. אותו דף שכבר נקרא (ברקע או מהכותרת) לא נקרא פעמיים.
+  // הסקר נלקח חי בכל פעם (cur אם הוא פתוח, אחרת מהמכשיר), כדי לא לדרוס שינויים שנעשו בינתיים. מחזיר מזהה, null (נכשל) או false (אין קובץ)
+  const pageJobs = new Map();
+  function loadPage(sid, p, k, quiet) {
+    const key = sid + ':' + planGroupKey(p) + ':' + k;
+    if (pageJobs.has(key)) return pageJobs.get(key);
+    const job = (async () => {
+      const blob = await planBlob(p).catch(() => null);
+      if (!blob) return false;
+      const r = await readPlanFile(new File([blob], p.file || 'מדידה'), p.scale, k, { id: planGroupKey(p), names: p.pageNames || [] }, quiet);
+      const s = cur && cur.id === sid ? cur : await DB.getSurvey(sid);
+      if (!s || s.deleted || !planList(s).some(q => planGroupKey(q) === planGroupKey(p))) return null; // הקובץ הוסר בינתיים
+      const have = planList(s).find(q => planGroupKey(q) === planGroupKey(p) && q.page === k);
+      if (have) return have.id;
+      if (!r) { // לא לנסות שוב ברקע בכל פתיחה (דף שער ריק וכד')
+        const own = planList(s).find(q => q.id === planGroupKey(p));
+        if (own) { own.pageBad = [...new Set([...(own.pageBad || []), k])]; s === cur ? await saveNow() : await DB.putSurvey(s); }
+        return null;
+      }
+      s.planAlt = [...(s.planAlt || []), r.p];
+      s === cur ? await saveNow() : await DB.putSurvey(s);
+      Sync.kick();
+      return r.p.id;
+    })().finally(() => pageJobs.delete(key));
+    pageJobs.set(key, job);
+    return job;
+  }
+  // ori 1.262: אחרי שהדף הראשון נטען, כל שאר הדפים של הקובץ נטענים ברקע, אחד אחד (גם לקבצים שהועלו קודם, בפתיחת המדידה)
+  const bgRun = new Set();
+  async function bgPages(sid, p) {
+    const names = p.pageNames || [], key = sid + ':' + planGroupKey(p);
+    if (names.length < 2 || bgRun.has(key)) return;
+    bgRun.add(key);
+    try {
+      let n = 0;
+      for (let k = 0; k < names.length; k++) {
+        const s = cur && cur.id === sid ? cur : await DB.getSurvey(sid);
+        if (!s) break;
+        const all = planList(s).filter(q => planGroupKey(q) === planGroupKey(p)), own = all.find(q => q.id === planGroupKey(p));
+        if (!all.length) break;
+        if (all.some(q => q.page === k) || (own && (own.pageBad || []).includes(k))) continue;
+        const id = await loadPage(sid, p, k, true);
+        if (id === false) break;
+        if (id) n++;
+      }
+      if (n && cur && cur.id === sid) toast(`נטענו עוד ${n} דפים של ${p.file || 'הקובץ'}`, 2500);
+    } catch (e) { console.warn('bg pages', e); }
+    finally { bgRun.delete(key); }
   }
   async function setMainPlan(id, quiet) {
     const alt = cur.planAlt || [], np = alt.find(p => p.id === id);
@@ -292,6 +322,7 @@
   async function openPlan(focusId, planId) {
     if (!cur.plan && !(await loadPlanFile())) return;
     const plan = (planId && planList(cur).find(p => p.id === planId)) || cur.plan;
+    if (plan.pageNames && plan.pageNames.length > 1) bgPages(cur.id, plan); // דפים שעוד לא נטענו: ברקע (1.262)
     const sv = plan === cur.plan ? cur : new Proxy(cur, { get: (t, k) => k === 'plan' ? plan : Reflect.get(t, k) });
     let pg;
     try { pg = await planGeom(plan); } catch (e) { console.error(e); }

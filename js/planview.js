@@ -111,7 +111,7 @@
       return h('button', { class: 'txt sp', style: st + ';text-align:right', title: 'פתיחת קובץ מדידה אחר', onclick: async () => {
         // 1.259: קודם הדפים של הקובץ הפתוח, אחריהם שאר הקבצים (שורה לקובץ)
         const id = await ctx.askChoice(plans.some(p => p.page != null && !p.file) && plans.length > 1 ? 'איזה דף או קובץ לפתוח?' : 'איזו מדידה לפתוח?', 'העצים שסימנת נשארים באותן קואורדינטות ומופיעים בכל הדפים והקבצים',
-          plans.map(p => ({ value: p.id, label: p.label, primary: p.id === s.plan.id, hint: [p.id === s.plan.id ? 'פתוח עכשיו' : null, p.main ? 'ראשי' : null, p.page ? 'עוד לא נפתח' : null, p.file ? 'קובץ אחר' : null].filter(Boolean).join(' · ') || null })));
+          plans.map(p => ({ value: p.id, label: p.label, primary: p.id === s.plan.id, hint: [p.id === s.plan.id ? 'פתוח עכשיו' : null, p.main ? 'ראשי' : null, p.page ? 'נטען ברקע' : null, p.file ? 'קובץ אחר' : null].filter(Boolean).join(' · ') || null })));
         if (id && id !== s.plan.id) close({ viewPlan: id });
       } }, (s.plan.name || 'מדידה') + ` ▾ (${plans.length})`);
     }
