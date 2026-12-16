@@ -65,7 +65,7 @@ sit in user data; they are ignored.
 | geo.js | Geo | shared always-on GPS (watchPosition), accuracy |
 | gdrive.js | OD | Google Drive v3 client, OAuth PKCE, folder/file helpers, id cache. No built-in Client ID (1.255): typed per device with the secret (`parseCreds` takes Google's JSON); `keepOldId` keeps the old ID on already-connected devices |
 | signature.js | Sig | ori's signature/stamp image kept off the public site |
-| sync.js | Sync | background sync: photos→Telegram, surveys→Drive; Drive folder layout (project/שכונה/type folders); device-to-device sync (pull+merge); designation ↔ Drive Excel |
+| sync.js | Sync | background sync: photos→Telegram, surveys→Drive; Drive folder layout (project/שכונה/type folders); device-to-device sync (pull+merge); designation ↔ Drive Excel; a photo with no local blob and no `odId` is matched to a same-name file in the survey's photos folder or marked `odLost` after סיום סקר (`noBlob`, 1.257.1) so finish never waits forever |
 | annotate.js | Annotate, BackGuard | photo markup editor (strokes, brightness, optional ⬇ download button `opts.onDownload`); Android back handling |
 | print.js | ReportPrint | safety report PDF, photo appendix pages, fonts |
 | camera.js | Camera | in-app camera |

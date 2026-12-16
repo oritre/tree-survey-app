@@ -504,14 +504,14 @@
     const used = new Map();
     for (const t of Core.sortTrees(s.trees)) { let k = 1; for (const p of t.photos || []) jobs.push({ t, p, name: photoFileName(t, p, k++, s, used) }); }
     let lost = false;
-    const uploadNew = async ({ p, name }) => {
+    const uploadNew = async ({ t, p, name }) => {
       if (lost || p.odId) return;
       const d = await DB.getPhoto(p.id);
-      if (!d || !d.blob) return;
+      if (!d || !d.blob) { await noBlob(s, t, p, name); return; }
       const ver = p.ver || 0;
       const item = await OD.upload(s.odPhotosId, name, d.blob, false);
       if (!item) { lost = true; return; }
-      p.odId = item.id; p.odName = name; p.odVer = ver;
+      p.odId = item.id; p.odName = name; p.odVer = ver; delete p.odLost;
       await DB.putSurvey(s, false);
       emit();
     };
@@ -520,12 +520,16 @@
     const worker = async () => { while (nextJob < fresh.length) await uploadNew(fresh[nextJob++]); };
     await Promise.all([worker(), worker(), worker()]);
     if (lost) { s.odFolderId = s.odPhotosId = null; await DB.putSurvey(s, false); throw new Error('תיקיית הגיבוי בגוגל דרייב נמחקה, יוצר אותה מחדש'); }
-    for (const { p, name } of jobs) {
+    for (const { t, p, name } of jobs) {
       if (!p.odId || p.odShared) continue; // תמונה מסקר קודם שנשארת בקובץ של הסקר הקודם: לא נוגעים בה
       if ((p.ver || 0) !== (p.odVer || 0)) {
         // התמונה עודכנה (ציור): מחליפים את הקובץ בגוגל דרייב
         const d = await DB.getPhoto(p.id);
-        if (!d || !d.blob) continue;
+        if (!d || !d.blob) {
+          // (1.257.1) הגרסה המצוירת כבר לא בטאבלט: מה שבענן נשאר, ו"סיום סקר" לא נתקע עליה
+          if (s.finishPending) { p.odVer = p.ver || 0; await DB.putSurvey(s, false); log('error', `תמונה של עץ ${Core.photoLabel(t, p) || 'בלי מספר'} שונתה, אבל הגרסה החדשה כבר לא בטאבלט: נשארת הגרסה שבגוגל דרייב`, s); }
+          continue;
+        }
         const ver = p.ver || 0;
         let item;
         try { item = await OD.replaceContent(p.odId, d.blob); }
@@ -782,7 +786,33 @@
   const dayKey = t => { const d = new Date(t || 0); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
   const preparing = new Set(); // סקרים שהאקסל וה-PDF שלהם נבנים עכשיו אחרי "סיום סקר"
-  const allInCloud = s => s.trees.every(t => (t.photos || []).every(p => p.odId && (p.ver || 0) === (p.odVer || 0)));
+  const allInCloud = s => s.trees.every(t => (t.photos || []).every(p => p.odLost || (p.odId && (p.ver || 0) === (p.odVer || 0))));
+
+  // (1.257.1, ori: "גן פת" נתקע ב"ממתין להעלאה" ימים) תמונה בלי סימון שעלתה ובלי הקובץ המלא בטאבלט: לא הייתה עולה אף פעם,
+  // ו"סיום סקר" חיכה לה לנצח. אם קובץ באותו שם כבר בתיקיית התמונות של הסקר (עלה פעם והסימון אבד) — מסמנים אותו.
+  // אחרת, אחרי "סיום סקר" ורק לתמונה שצולמה לפני יותר מ-10 דקות, היא מסומנת שאבדה (odLost) והסקר מסתיים בלעדיה
+  const soughtPhoto = new Set();
+  async function noBlob(s, t, p, name) {
+    if (!s.odPhotosId) return;
+    if (!soughtPhoto.has(p.id)) {
+      soughtPhoto.add(p.id);
+      const taken = new Set(s.trees.flatMap(x => (x.photos || []).map(y => y.odId).filter(Boolean)));
+      for (const n of [...new Set([name, p.odName].filter(Boolean))]) {
+        const f = await OD.findFile(s.odPhotosId, n).catch(() => null);
+        if (f && f.id && !taken.has(f.id)) {
+          p.odId = f.id; p.odName = f.name || n; p.odVer = p.ver || 0; delete p.odLost;
+          await DB.putSurvey(s, false); emit();
+          log('info', `תמונה של עץ ${Core.photoLabel(t, p) || 'בלי מספר'} כבר הייתה בגוגל דרייב (${p.odName}) וסומנה כמגובה`, s);
+          return;
+        }
+      }
+    }
+    if (!p.odLost && s.finishPending && Date.now() - (p.taken || 0) > 10 * 60e3) {
+      p.odLost = true;
+      await DB.putSurvey(s, false); emit();
+      log('error', `תמונה של עץ ${Core.photoLabel(t, p) || 'בלי מספר'} חסרה בטאבלט ולא נמצאה בגוגל דרייב: הסקר מסתיים בלעדיה`, s);
+    }
+  }
 
   // מפנה מקום בטאבלט: התמונות המלאות נמחקות (נשארת תמונה ממוזערת), והן נטענות מגוגל דרייב כשצריך
   async function freeLocal(s) {
@@ -1206,7 +1236,7 @@
       if (s.deleted) { if (odOn) od++; continue; }
       for (const t of s.trees) for (const p of t.photos || []) {
         if (tgOn && !p.fromOld && (!p.tgMsgId || (p.ver || 0) !== (p.tgVer || 0))) tg++;
-        if (odOn && (!p.odId || (p.ver || 0) !== (p.odVer || 0))) od++;
+        if (odOn && !p.odLost && (!p.odId || (p.ver || 0) !== (p.odVer || 0))) od++;
       }
       if (odOn && s.trees.length && (s.odDataHash !== hashSurvey(s) || (s.odSyncHash !== syncHash(s) && s.odDataId))) od++;
       if (odOn && s.finishPending) od++;
