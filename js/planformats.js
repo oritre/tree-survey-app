@@ -203,6 +203,70 @@
     return { entities, header, tables: { BLOCK_RECORD: { entries: blocks }, LAYER: { entries: layers }, LTYPE: { entries: ltypes }, STYLE: { entries: styles } } };
   }
 
+  // ---------- חיתוך לחלון (Viewport של גיליון, אזור חיתוך של PDF) ----------
+  // ori 1.258.2: בגיליון הגשה (DWF/DWFx/PDF) חלון התצוגה מראה רק חלק מהמודל; בלי חיתוך יצאו רשתות הקואורדינטות
+  // של כל המודל על כל הדף (גם רשת אלכסונית מחלון מסובב). נקודות [x,y]; מצולע לא קמור -> המעטפת הקמורה שלו
+  function hull(P) {
+    const p = P.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    if (p.length < 3) return p;
+    const cr = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+    const lo = [], up = [];
+    for (const q of p) { while (lo.length >= 2 && cr(lo[lo.length - 2], lo[lo.length - 1], q) <= 0) lo.pop(); lo.push(q); }
+    for (let k = p.length - 1; k >= 0; k--) { const q = p[k]; while (up.length >= 2 && cr(up[up.length - 2], up[up.length - 1], q) <= 0) up.pop(); up.push(q); }
+    return lo.slice(0, -1).concat(up.slice(0, -1)); // נגד כיוון השעון
+  }
+  // poly = נקודות החלון; within = חלון קודם (חיתוך בתוך חיתוך: החיתוך המשותף)
+  function makeClip(poly, within) {
+    let P = hull(poly);
+    if (within) P = within.fill(P) || [];
+    if (P.length < 3) return { line: () => [], fill: () => null, inside: () => false, P, none: true };
+    const m = P.length, N = P.map((a, k) => { const b = P[(k + 1) % m]; return [a[1] - b[1], b[0] - a[0], a]; }); // נורמל פנימה
+    const side = (e, q) => e[0] * (q[0] - e[2][0]) + e[1] * (q[1] - e[2][1]);
+    const inside = q => { for (const e of N) if (side(e, q) < -1e-9) return false; return true; };
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const q of P) { x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); y0 = Math.min(y0, q[1]); y1 = Math.max(y1, q[1]); }
+    const away = pts => { let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity; for (const q of pts) { if (q[0] < a) a = q[0]; if (q[0] > c) c = q[0]; if (q[1] < b) b = q[1]; if (q[1] > d) d = q[1]; } return c < x0 || a > x1 || d < y0 || b > y1; };
+    // קו שבור -> החלקים שבתוך החלון
+    function line(pts) {
+      if (pts.every(inside)) return [pts];
+      if (away(pts)) return [];
+      const out = []; let cur = null;
+      for (let k = 0; k + 1 < pts.length; k++) {
+        const p = pts[k], q = pts[k + 1], dx = q[0] - p[0], dy = q[1] - p[1];
+        let t0 = 0, t1 = 1;
+        for (const e of N) {
+          const num = side(e, p), den = e[0] * dx + e[1] * dy;
+          if (Math.abs(den) < 1e-12) { if (num < 0) { t0 = 2; break; } continue; }
+          const t = -num / den;
+          if (den > 0) { if (t > t0) t0 = t; } else if (t < t1) t1 = t;
+          if (t0 > t1) break;
+        }
+        if (t0 > t1) { cur = null; continue; }
+        const a = t0 > 0 ? [p[0] + dx * t0, p[1] + dy * t0] : p, b = t1 < 1 ? [p[0] + dx * t1, p[1] + dy * t1] : q;
+        if (cur && t0 === 0) cur.push(b); else { cur = [a, b]; out.push(cur); }
+        if (t1 < 1) cur = null;
+      }
+      return out;
+    }
+    // מצולע מלא -> החלק שבתוך החלון (Sutherland-Hodgman)
+    function fill(pts) {
+      if (pts.every(inside)) return pts;
+      if (away(pts)) return null;
+      let R = pts;
+      for (const e of N) {
+        const o = [];
+        for (let k = 0; k < R.length; k++) {
+          const p = R[k], q = R[(k + 1) % R.length], sp = side(e, p), sq = side(e, q);
+          if (sp >= 0) o.push(p);
+          if ((sp >= 0) !== (sq >= 0)) { const t = sp / (sp - sq); o.push([p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]); }
+        }
+        R = o; if (R.length < 3) return null;
+      }
+      return R;
+    }
+    return { line, fill, inside, P };
+  }
+
   // ---------- גאומטריה של דף (PDF, DWFx) ----------
   // paths: מערכים של [x0,y0,x1,y1,...] במילימטרים על הדף, ציר y למעלה
   // שרטוט כבד (ori 1.258.1: "פיתוח - חתוך - מתוקן.pdf", 237 אלף קווים, רובם שבבים של אותיות ומילויים בגודל פחות מ-0.3 מ"מ על דף של 2 מטר)
@@ -235,7 +299,7 @@
       if (total > 1200000) break; // שרטוט ענק: מספיק לסימון
       P.push(flat);
     }
-    return Object.assign({ v: 1, crs: 'paper', ox: 0, oy: 0, view: [0, 0, r2(w), r2(h)], paths: paperLite(P, w, h), inserts: {}, treeBlock: '', upm: 4, lite: 1 }, extra || {});
+    return Object.assign({ v: 1, crs: 'paper', ox: 0, oy: 0, view: [0, 0, r2(w), r2(h)], paths: paperLite(P, w, h), inserts: {}, treeBlock: '', upm: 4, lite: 1, clip: 1 }, extra || {});
   }
 
   // ---------- PDF ----------
@@ -278,21 +342,34 @@
     // מטריצת הדף: ממערכת ה-PDF לנקודות על הדף המוצג (כולל סיבוב), ואז y למעלה ובמילימטרים
     const V = vp.transform; // [a,b,c,d,e,f] ל-y למטה
     const mul = (m, n) => [m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1], m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3], m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5]];
-    let ctm = [1, 0, 0, 1, 0, 0];
+    let ctm = [1, 0, 0, 1, 0, 0], clip = null;
     const stack = [];
     const paths = [];
+    // 1.258.2: רק צורות שמצוירות (קו/מילוי), לא מסגרות חיתוך ("re W n" סביב כל אריח של תמונה יצרו רשת על כל הדף),
+    // וכל צורה נחתכת לאזור החיתוך הנוכחי (חלון התצוגה של הגיליון)
+    let pend = [];
+    const PAINT = new Set([O.stroke, O.closeStroke, O.fill, O.eoFill, O.fillStroke, O.eoFillStroke, O.closeFillStroke, O.closeEOFillStroke]);
+    const toPts = f => { const q = []; for (let j = 0; j + 1 < f.length; j += 2) q.push([f[j], f[j + 1]]); return q; };
+    const commit = () => {
+      for (const f of pend) {
+        if (!clip) { paths.push(f); continue; }
+        for (const piece of clip.line(toPts(f))) if (piece.length > 1) paths.push(piece.flat());
+      }
+    };
     const pt = (x, y) => { const a = ctm, X = a[0] * x + a[2] * y + a[4], Y = a[1] * x + a[3] * y + a[5]; const sx = V[0] * X + V[2] * Y + V[4], sy = V[1] * X + V[3] * Y + V[5]; return [sx * MM, (H - sy) * MM]; };
     for (let k = 0; k < ops.fnArray.length; k++) {
       const fn = ops.fnArray[k], args = ops.argsArray[k];
-      if (fn === O.save) stack.push(ctm);
-      else if (fn === O.restore) ctm = stack.pop() || [1, 0, 0, 1, 0, 0];
+      if (fn !== O.constructPath && fn !== O.clip && fn !== O.eoClip && pend.length) { if (PAINT.has(fn)) commit(); pend = []; }
+      if (fn === O.save) stack.push([ctm, clip]);
+      else if (fn === O.restore) [ctm, clip] = stack.pop() || [[1, 0, 0, 1, 0, 0], null];
+      else if (fn === O.clip || fn === O.eoClip) { const pts = pend.flatMap(toPts); if (pts.length >= 3) clip = makeClip(pts, clip); }
       else if (fn === O.transform) ctm = mul(ctm, args);
-      else if (fn === O.paintFormXObjectBegin) { stack.push(ctm); if (args[0]) ctm = mul(ctm, args[0]); }
-      else if (fn === O.paintFormXObjectEnd) ctm = stack.pop() || [1, 0, 0, 1, 0, 0];
+      else if (fn === O.paintFormXObjectBegin) { stack.push([ctm, clip]); if (args[0]) ctm = mul(ctm, args[0]); }
+      else if (fn === O.paintFormXObjectEnd) [ctm, clip] = stack.pop() || [[1, 0, 0, 1, 0, 0], null];
       else if (fn === O.constructPath) {
         const [pops, coords] = args;
         let c = 0, cur = null, start = null, last = null;
-        const flush = () => { if (cur && cur.length >= 4) paths.push(cur); cur = null; };
+        const flush = () => { if (cur && cur.length >= 4) pend.push(cur); cur = null; };
         for (const op of pops) {
           if (op === O.moveTo) { flush(); last = start = [coords[c++], coords[c++]]; cur = pt(...last); }
           else if (op === O.lineTo) { last = [coords[c++], coords[c++]]; (cur = cur || pt(...start || last)).push(...pt(...last)); }
@@ -310,7 +387,7 @@
           else if (op === O.rectangle) {
             flush();
             const x = coords[c++], y = coords[c++], w = coords[c++], h = coords[c++];
-            paths.push([...pt(x, y), ...pt(x + w, y), ...pt(x + w, y + h), ...pt(x, y + h), ...pt(x, y)]);
+            pend.push([...pt(x, y), ...pt(x + w, y), ...pt(x + w, y + h), ...pt(x, y + h), ...pt(x, y)]);
           }
         }
         flush();
@@ -374,5 +451,5 @@
     } finally { URL.revokeObjectURL(url); }
   }
 
-  root.PlanFormats = { parseDxf, parsePdf, pdfPages, parseImage, loadPdfJs, paperLite, blankImage };
+  root.PlanFormats = { parseDxf, parsePdf, pdfPages, parseImage, loadPdfJs, paperLite, blankImage, makeClip };
 })(typeof self !== 'undefined' ? self : globalThis);

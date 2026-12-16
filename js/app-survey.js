@@ -170,29 +170,32 @@
 
   // מדידה של המודד (DWG): טעינה, החלפה והסרה
   function planCard() {
-    const p = cur.plan, all = planList(cur);
+    const p = cur.plan, gs = planGroups(cur), mg = gs.find(g => g.main);
     const marked = cur.trees.filter(t => t.px != null).length;
     const sub = q => q.crs === 'itm' ? '' : q.crs === 'paper' ? `שרטוט על דף, ${q.cal ? 'מכויל' : '1:' + (q.scale || 250)}` : 'לא ברשת ישראל';
-    const del = q => h('button', { class: 'btn danger', onclick: async () => {
-      if (!confirm(all.length > 1 ? `להסיר את ${planLabel(q)} מהסקר? העצים והמיקומים שלהם נשארים.` : 'להסיר את המדידה מהסקר? העצים והמיקומים שלהם נשארים.')) return;
-      await removePlan(q); renderSurvey();
+    // קובץ עם כמה דפים = שורה אחת (1.258.2); "הסר" מסיר את הקובץ עם כל הדפים שנפתחו ממנו
+    const del = g => h('button', { class: 'btn danger', onclick: async () => {
+      const many = g.plans.length > 1 ? ' (כל הדפים)' : '';
+      if (!confirm(gs.length > 1 ? `להסיר את ${groupLabel(g)}${many} מהסקר? העצים והמיקומים שלהם נשארים.` : `להסיר את המדידה${many} מהסקר? העצים והמיקומים שלהם נשארים.`)) return;
+      await removeGroup(g); renderSurvey();
     } }, 'הסר');
+    const pages = g => g.names && g.names.length > 1 ? `דף פתוח: ${(g.rep.pageName || '').replace(/^דף \d+ · /, '') || 'דף ' + ((g.rep.page || 0) + 1)}` : '';
     return h('div', { class: 'card stack', style: 'background:var(--surface-2)' },
-      h('h3', { style: 'margin:0;font-size:18px' }, all.length > 1 ? `מדידה (${all.length} קבצים)` : 'מדידה (DWG)'),
-      p ? h('div', {}, h('b', {}, planLabel(p)), all.length > 1 ? h('span', { style: 'margin-inline-start:8px;padding:1px 8px;border-radius:999px;background:var(--accent-soft);color:var(--chip-ink);font-size:13px;font-weight:700' }, 'ראשי') : null,
-        h('div', { class: 'muted small' }, [`${marked} עצים מסומנים במדידה`, sub(p)].filter(Boolean).join(' · ')))
-        : h('div', { class: 'muted small' }, 'קובץ המדידה של המודד: DWG, DXF, DWF או DWFx (עם קואורדינטות), או PDF ותמונה (שרטוט על דף). בקובץ עם כמה דפים בוחרים דף, ועוברים בין הדפים מהכותרת במסך המדידה. בטאבלט מסמנים עליו את העצים, והמיקומים יוצאים באקסל לגיליון "מדידה". אפשר לטעון כמה קבצים ולבחור את הראשי. במחשב אפשר גם לגרור את הקבצים לכאן.'),
+      h('h3', { style: 'margin:0;font-size:18px' }, gs.length > 1 ? `מדידה (${gs.length} קבצים)` : 'מדידה (DWG)'),
+      p ? h('div', {}, h('b', {}, groupLabel(mg)), gs.length > 1 ? h('span', { style: 'margin-inline-start:8px;padding:1px 8px;border-radius:999px;background:var(--accent-soft);color:var(--chip-ink);font-size:13px;font-weight:700' }, 'ראשי') : null,
+        h('div', { class: 'muted small' }, [`${marked} עצים מסומנים במדידה`, pages(mg), sub(p)].filter(Boolean).join(' · ')))
+        : h('div', { class: 'muted small' }, 'קובץ המדידה של המודד: DWG, DXF, DWF או DWFx (עם קואורדינטות), או PDF ותמונה (שרטוט על דף). קובץ עם כמה דפים הוא שורה אחת, ועוברים בין הדפים מהכותרת במסך המדידה. בטאבלט מסמנים עליו את העצים, והמיקומים יוצאים באקסל לגיליון "מדידה". אפשר לטעון כמה קבצים ולבחור את הראשי. במחשב אפשר גם לגרור את הקבצים לכאן.'),
       h('div', { class: 'row' },
         p ? h('button', { class: 'btn primary', onclick: () => openPlan() }, 'פתח מדידה') : null,
         h('button', { class: 'btn', onclick: async () => { if (await loadPlanFile()) renderSurvey(); } }, p ? 'הוסף קובץ' : 'טען מדידה (DWG / PDF)'),
-        p ? del(p) : null),
-      all.length > 1 ? h('div', { class: 'stack', style: 'gap:6px' },
+        p ? del(mg) : null),
+      gs.length > 1 ? h('div', { class: 'stack', style: 'gap:6px' },
         h('div', { class: 'muted small' }, 'קבצים נוספים. "פתח" פותח את הקובץ בלי לשנות את הראשי. הראשי הוא זה שיוצא לאקסל ול-DXF. העצים שסימנת מופיעים בכל הקבצים, באותן קואורדינטות.'),
-        (cur.planAlt || []).map(q => h('div', { class: 'row', style: 'align-items:center;gap:8px;flex-wrap:wrap' },
-          h('div', { class: 'sp', style: 'min-width:0;overflow-wrap:anywhere' }, planLabel(q), sub(q) ? h('div', { class: 'muted small' }, sub(q)) : null),
-          h('button', { class: 'btn primary', onclick: () => openPlan(null, q.id) }, 'פתח'),
-          h('button', { class: 'btn', onclick: async () => { await setMainPlan(q.id); renderSurvey(); } }, 'קבע כראשי'),
-          del(q)))) : null);
+        gs.filter(g => !g.main).map(g => h('div', { class: 'row', style: 'align-items:center;gap:8px;flex-wrap:wrap' },
+          h('div', { class: 'sp', style: 'min-width:0;overflow-wrap:anywhere' }, groupLabel(g), sub(g.rep) ? h('div', { class: 'muted small' }, sub(g.rep)) : null),
+          h('button', { class: 'btn primary', onclick: () => openPlan(null, g.rep.id) }, 'פתח'),
+          h('button', { class: 'btn', onclick: async () => { await setMainPlan(g.rep.id); renderSurvey(); } }, 'קבע כראשי'),
+          del(g)))) : null);
   }
 
   async function deleteSurvey() {

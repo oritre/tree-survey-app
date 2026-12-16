@@ -55,6 +55,37 @@
     const st = { col: 0, fill: false, vis: true, layer: '0', fh: 0, frot: 0, pal: PAL };
     const layers = new Map();
     let units = null, unitName = '', rev = 600;
+    // חלון תצוגה (Viewport + Contour): מה שמחוץ לו לא מצויר בגיליון (1.258.2: רשתות קואורדינטות של כל המודל)
+    let clip = null;
+    const out = emit;
+    emit = it => {
+      if (!clip) return out(it);
+      if (it.k === 'text') { if (clip.inside(it.p)) out(it); return; }
+      if (it.k === 'circle') {
+        const { c, r } = it;
+        if (clip.inside([c[0] - r, c[1] - r]) && clip.inside([c[0] + r, c[1] + r]) && clip.inside([c[0] - r, c[1] + r]) && clip.inside([c[0] + r, c[1] - r])) return out(it);
+        const p = []; for (let j = 0; j <= 72; j++) { const a = j * Math.PI / 36; p.push([c[0] + Math.cos(a) * r, c[1] + Math.sin(a) * r]); }
+        it = { k: it.fill ? 'fill' : 'line', p, col: it.col, layer: it.layer, closed: true };
+      }
+      const L = it.loops || [it.p];
+      if (it.k === 'fill') {
+        const loops = L.map(q => clip.fill(q)).filter(q => q && q.length >= 3);
+        if (loops.length) out(Object.assign({}, it, it.loops ? { loops } : { p: loops[0] }));
+        return;
+      }
+      for (const q of L) {
+        const q2 = it.closed && q.length > 2 ? q.concat([q[0]]) : q;
+        for (const piece of clip.line(q2)) out({ k: 'line', p: piece, col: it.col, layer: it.layer, closed: false });
+      }
+    };
+    function viewport(e) {
+      const m = /\(Contour\s+([-\d\s,]+)/.exec(e);
+      if (!m) { clip = null; return; }
+      const v = m[1].match(/-?\d+/g).map(Number), k = v[0], cnt = v.slice(1, 1 + k), pts = [];
+      let o = 1 + k;
+      for (let j = 0; j < cnt.length; j++) for (let q = 0; q < cnt[j]; q++, o += 2) if (o + 1 < v.length) pts.push([v[o], v[o + 1]]);
+      clip = pts.length >= 3 && root.PlanFormats && PlanFormats.makeClip ? PlanFormats.makeClip(pts) : null;
+    }
     const need = k => { if (i + k > n) throw new RangeError('eof'); };
     const u8 = () => { need(1); return b[i++]; };
     const i16 = () => { need(2); const v = dv.getInt16(i, true); i += 2; return v; };
@@ -115,6 +146,7 @@
         case 'Color': { const v = nums(e.slice(6)); if (v.length >= 3) st.col = (v[0] << 16) | (v[1] << 8) | v[2]; else if (v.length) st.col = st.pal[v[0]] || 0; break; }
         case 'ColorMap': { const v = nums(e.slice(9)), k = v[0] | 0, pal = []; for (let j = 0; j < k && 1 + j * 3 + 2 < v.length; j++) pal.push((v[1 + j * 3] << 16) | (v[2 + j * 3] << 8) | v[3 + j * 3]); if (pal.length) st.pal = pal; break; }
         case 'Font': { const h = /\(Height\s+(-?\d+)/.exec(e), r = /\(Rotation\s+(-?\d+)/.exec(e); if (h) st.fh = Math.abs(+h[1]); if (r) st.frot = +r[1]; break; }
+        case 'Viewport': viewport(e); break;
         case 'EndOfDWF': i = n; break;
         default: break; // מטא-דאטה, Viewport, LineStyle, תמונות וכו': לא צריך לקווים
       }
@@ -353,24 +385,36 @@
     }
     if (D && Un) { A = mul(inv(Un), mul(inv(D), A)); kind = 'model'; }
     const ents = [], stack = [], raw = [];
-    let M = [1, 0, 0, 1, 0, 0], fig = null;
+    let M = [1, 0, 0, 1, 0, 0], fig = null, C = null; // C = אזור החיתוך הנוכחי (Clip של Canvas = חלון תצוגה), בקואורדינטות הסופיות
+    const PF = root.PlanFormats;
+    // Clip="M ..." -> חיתוך בתוך החיתוך הנוכחי (משאב {StaticResource} לא נתמך: בלי חיתוך)
+    const clipOf = (at, Mi, C0) => {
+      const d = attr(at, 'Clip');
+      if (!d || d.startsWith('{') || !PF || !PF.makeClip) return C0;
+      const segs = [], pts = [];
+      pathData(d, (x, y) => { const q = app(Mi, x, y); return app(A, q[0], q[1]); }, segs);
+      for (const sg of segs) pts.push(...sg.p);
+      return pts.length >= 3 ? PF.makeClip(pts, C0) : C0;
+    };
     const base = c => ({ layer: '0', colorIndex: c == null || c === 0xffffff ? 7 : 1, color: c == null || c === 0xffffff ? undefined : c });
     for (const m of xml.matchAll(/<(\/?)([A-Za-z.]+)\b([^>]*?)(\/?)>/g)) {
       const [, close, tag, at, self] = m;
       if (close) {
         if (tag === 'PathFigure' && fig && fig.pd) { pathData(fig.pd + (fig.closed ? ' Z' : ''), fig.T, fig.segs); fig.pd = null; }
-        if (tag === 'Canvas' || tag === 'Path') M = stack.pop() || [1, 0, 0, 1, 0, 0];
-        if (tag === 'Path' && fig) { raw.push(fig); fig = null; }
+        if (tag === 'Canvas' || tag === 'Path') [M, C] = stack.pop() || [[1, 0, 0, 1, 0, 0], null];
+        if (tag === 'Path' && fig) { if (!fig.skip) raw.push(fig); fig = null; }
         continue;
       }
       const rt = parseM(attr(at, 'RenderTransform')), Mi = rt ? mul(M, rt) : M;
-      if (tag === 'Canvas') { if (!self) { stack.push(M); M = Mi; } continue; }
+      if (tag === 'Canvas') { if (!self) { stack.push([M, C]); C = clipOf(at, Mi, C); M = Mi; } continue; }
       if (tag === 'Path') {
         const d = attr(at, 'Data'), st = colOf(attr(at, 'Stroke')), fl = colOf(attr(at, 'Fill'));
         const T = (x, y) => { const q = app(Mi, x, y); return app(A, q[0], q[1]); };
-        const it = { segs: [], st, fl, T };
+        // מילוי במשאב ({StaticResource Rn} = אריח של תמונה, ImageBrush) בלי קו: לא מציירים את המסגרת שלו (1.258.2: מאות אריחים יצרו רשת על כל הדף)
+        if (st == null && /^\s*\{/.test(attr(at, 'Fill') || '')) { if (!self) { stack.push([M, C]); M = Mi; fig = { skip: true, segs: [], T: (x, y) => [x, y] }; } continue; }
+        const it = { segs: [], st, fl, T, clip: clipOf(at, Mi, C) };
         if (d && !d.startsWith('{')) pathData(d, T, it.segs);
-        if (self) raw.push(it); else { stack.push(M); M = Mi; fig = it; }
+        if (self) raw.push(it); else { stack.push([M, C]); M = Mi; fig = it; }
         continue;
       }
       // צורה בתוך Path.Data: PathFigure עם קטעים (נקודות קצה; קשת = קו ישר)
@@ -382,11 +426,17 @@
         const ox = parseFloat(attr(at, 'OriginX')) || 0, oy = parseFloat(attr(at, 'OriginY')) || 0;
         const T = (x, y) => { const q = app(Mi, x, y); return app(A, q[0], q[1]); };
         const p0 = T(ox, oy), p1 = T(ox + em, oy), p2 = T(ox, oy - em);
+        if (C && !C.inside(p0)) continue;
         const h = Math.hypot(p2[0] - p0[0], p2[1] - p0[1]) * 0.72;
         ents.push(Object.assign({ type: 'TEXT', text: s, styleName: 'DWF', startPoint: { x: p0[0], y: p0[1] }, textHeight: h, rotation: Math.atan2(p1[1] - p0[1], p1[0] - p0[0]), xScale: 1, halign: 0, valign: 0 }, base(colOf(attr(at, 'Fill')))));
       }
     }
     for (const it of raw) {
+      if (it.clip) { // חיתוך לחלון התצוגה
+        const K = it.clip, fillOnly = it.fl != null && it.st == null;
+        it.segs = fillOnly ? it.segs.map(s => ({ p: K.fill(s.p) })).filter(s => s.p && s.p.length >= 3)
+          : it.segs.flatMap(s => K.line(s.p).map(p => ({ p })));
+      }
       if (!it.segs.length) continue;
       if (it.fl != null && it.st == null) {
         const loops = it.segs.filter(s => s.p.length >= 3);

@@ -73,10 +73,11 @@
     const had = !!cur.plan, added = [];
     const add = r => { added.push(r); if (!cur.plan) cur.plan = r.p; else cur.planAlt = [...(cur.planAlt || []), r.p]; };
     for (const f of files) {
-      // PDF / DWF / DWFx עם כמה דפים: שואלים איזה דף (או כולם). כל דף נשמר כקובץ מדידה משלו
+      // PDF / DWF / DWFx עם כמה דפים: שואלים באיזה דף להתחיל. כל דף שנפתח נשמר כמדידה משלו, אבל בפרטי הסקר הקובץ הוא שורה אחת
+      // והדפים מתחלפים בתוך מסך המדידה (ori 1.258.2: 22 שורות מקובץ אחד היו קשות לעבודה)
       const names = await Plan.filePages(f);
       if (names.length > 1) {
-        const pick = await askPage(f.name, names, true);
+        const pick = await askPage(f.name, names, false);
         if (!pick) continue;
         if (pick.length > 1) toast(`קורא ${pick.length} דפים…`, 2500);
         let first = null;
@@ -93,10 +94,11 @@
     }
     if (!added.length) return false;
     await saveNow(); Sync.kick(true);
-    const all = planList(cur);
-    if (all.length > 1) {
+    const gs = planGroups(cur);
+    if (gs.length > 1) {
+      const last = had ? added[added.length - 1].p : cur.plan;
       const pick = await askChoice('על איזה קובץ עובדים?', 'הקובץ הראשי הוא זה שנפתח במסך המדידה ועליו מסמנים את העצים. אפשר להחליף בכל רגע, והעצים שסימנת נשארים באותן קואורדינטות.',
-        all.map(p => ({ value: p.id, label: planLabel(p), primary: p.id === (had ? added[added.length - 1].p.id : cur.plan.id), hint: p === cur.plan ? 'הראשי עכשיו' : added.some(a => a.p === p) ? 'חדש' : null })));
+        gs.map(g => ({ value: g.rep.id, label: groupLabel(g), primary: g.plans.includes(last), hint: g.main ? 'הראשי עכשיו' : added.some(a => g.plans.includes(a.p)) ? 'חדש' : null })));
       if (pick) await setMainPlan(pick, true);
     }
     const r = added.find(a => a.p === cur.plan) || added[added.length - 1], g = r.g;
@@ -190,6 +192,24 @@
       g = JSON.parse(await blob.text());
       await DB.putPhoto({ id: planKey(p), geom: g });
     }
+    // DWF/DWFx/PDF שנקרא לפני 1.258.2: בלי חיתוך לחלונות התצוגה של הגיליון, ומסגרות של אריחי תמונה ציירו רשת על כל הדף.
+    // קוראים שוב פעם אחת מהקובץ ששמור במכשיר (הקואורדינטות של הדף לא משתנות, העצים נשארים במקום)
+    if (!g.clip && /\.(pdf|dwfx?)$/i.test(p.file || '')) {
+      const blob = await planBlob(p).catch(() => null);
+      if (blob) {
+        try {
+          toast('מעדכן את השרטוט (בלי הרשת שברקע)…', 3000);
+          const r = await Plan.parseFileBg(new File([blob], p.file), p.page);
+          if (r.geom.paths.length || r.geom.image) {
+            g = r.geom;
+            await DB.putPhoto({ id: planKey(p), geom: g });
+            if (r.image) { await DB.putPhoto({ id: 'planimg:' + p.id, blob: r.image }); p.odImgId = null; }
+            p.odGeoId = null; // עולה שוב לגוגל דרייב, כדי שגם המכשיר השני יקבל
+            await saveNow(); Sync.kick();
+          }
+        } catch (e) { console.warn('plan re-clip', e); }
+      }
+    }
     // דף PDF כבד שנשמר לפני 1.258.1: מורידים קווים זעירים/כפולים פעם אחת (הטאבלט קרס מזיכרון)
     let lighter = false;
     if (g.crs === 'paper' && !g.lite && g.paths && g.view && window.PlanFormats && PlanFormats.paperLite) {
@@ -211,16 +231,34 @@
     if (lighter) await DB.putPhoto({ id: planKey(p), geom: g });
     return { g, img };
   }
-  // הרשימה שבכותרת מסך המדידה: הקבצים שבסקר, ואחרי כל קובץ עם כמה דפים גם הדפים שלו שעוד לא נטענו
-  function planChoices() {
-    const all = planList(cur), out = [], seen = new Set();
-    for (const p of all) {
-      out.push({ id: p.id, label: planLabel(p), main: p === cur.plan });
-      const srcId = p.src || p.id;
-      if (!p.pageNames || seen.has(srcId)) continue;
-      seen.add(srcId);
-      p.pageNames.forEach((n, k) => { if (!all.some(q => (q.src || q.id) === srcId && q.page === k)) out.push({ id: `pg:${p.id}:${k}`, label: (p.file || 'מדידה') + ' · ' + n, page: true }); });
-    }
+  // קובץ עם כמה דפים = קבוצה אחת (ori 1.258.2): הדפים שנפתחו הם מדידות נפרדות בנתונים (p.src -> הדף שמחזיק את הקובץ),
+  // אבל בפרטי הסקר יש שורה אחת לקובץ, והמעבר בין הדפים בתוך מסך המדידה
+  const planGroupKey = p => p.src || p.id;
+  function planGroups(s) {
+    const m = new Map();
+    for (const p of planList(s)) { const k = planGroupKey(p); if (!m.has(k)) m.set(k, []); m.get(k).push(p); }
+    return [...m.entries()].map(([key, ps]) => {
+      ps.sort((a, b) => (a.page || 0) - (b.page || 0));
+      const main = ps.find(p => p === s.plan), withNames = ps.find(p => p.pageNames);
+      return { key, plans: ps, rep: main || ps[0], names: withNames ? withNames.pageNames : null, main: !!main };
+    });
+  }
+  const groupLabel = g => { const p = g.rep; return g.names && g.names.length > 1 ? `${p.file || p.name || 'מדידה'} · ${g.names.length} דפים` : planLabel(p); };
+  // מסירים קובץ על כל הדפים שלו: קודם הדפים שמצביעים על הקובץ, ואחרון הדף שמחזיק אותו
+  async function removeGroup(g) {
+    for (const p of g.plans.filter(p => p.src)) await removePlan(p);
+    for (const p of g.plans.filter(p => !p.src)) await removePlan(p);
+  }
+  // הרשימה שבכותרת מסך המדידה: קודם הדפים של הקובץ הפתוח (גם שעוד לא נפתחו), אחריהם שאר הקבצים, שורה לכל קובץ
+  function planChoices(plan) {
+    const gs = planGroups(cur), g = gs.find(x => x.key === planGroupKey(plan)), out = [];
+    if (g && g.names && g.names.length > 1) {
+      g.names.forEach((n, k) => {
+        const q = g.plans.find(p => p.page === k);
+        out.push(q ? { id: q.id, label: n, main: q === cur.plan } : { id: `pg:${g.rep.id}:${k}`, label: n, page: true });
+      });
+    } else if (g) out.push({ id: plan.id, label: planLabel(plan), main: g.main });
+    for (const x of gs) if (x !== g) out.push({ id: x.rep.id, label: groupLabel(x), main: x.main, file: true });
     return out;
   }
   // planId: לפתוח קובץ מדידה מסוים בלי להחליף את הראשי (ori 1.246.3). המסך מקבל את הסקר עם plan = הקובץ הזה,
@@ -238,7 +276,7 @@
     const imageUrl = pg.img ? URL.createObjectURL(pg.img) : null;
     const openId = await PlanView.open({
       survey: sv, geom: g, imageUrl, h, toast, uid, makeTree, focusId,
-      plans: planChoices(),
+      plans: planChoices(plan),
       askNumber, askChoice, save: saveSoon, fileBase: () => fileBase(cur),
       tileLayer: name => tileLayer(...(LAYERS[name] || LAYERS['גוגל – לוויין'])),
     });
