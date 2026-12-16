@@ -508,7 +508,7 @@
   async function planFiles(s) {
     if (!s || !s.plan || !Construction.isConstruction(s)) return [];
     const out = [];
-    const o = await DB.getPhoto('plandwg:' + s.plan.id).catch(() => null);
+    const o = await DB.getPhoto('plandwg:' + s.plan.id).catch(() => null) || (s.plan.src && await DB.getPhoto('plandwg:' + s.plan.src).catch(() => null)); // דף נוסף: הקובץ של הדף הראשון
     if (o && o.blob) out.push({ name: s.plan.file || o.name || 'מדידה.dwg', blob: o.blob });
     // סימונים נקיים בלבד (בלי "לא להתייחסות")
     const dxf = (v, suffix) => { if (v.trees.some(t => t.px != null) || (v.planPolys || []).length || v.planBound)

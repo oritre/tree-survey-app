@@ -108,7 +108,7 @@
       // ori (1.246.3): פותחים כל קובץ בלי להחליף את הראשי (הראשי = לאקסל ול-DXF בלבד)
       return h('button', { class: 'txt sp', style: st + ';text-align:right', title: 'פתיחת קובץ מדידה אחר', onclick: async () => {
         const id = await ctx.askChoice('איזו מדידה לפתוח?', 'העצים שסימנת נשארים באותן קואורדינטות ומופיעים בכל הקבצים',
-          plans.map(p => ({ value: p.id, label: p.label, primary: p.id === s.plan.id, hint: [p.id === s.plan.id ? 'פתוח עכשיו' : null, p.main ? 'ראשי' : null].filter(Boolean).join(' · ') || null })));
+          plans.map(p => ({ value: p.id, label: p.label, primary: p.id === s.plan.id, hint: [p.id === s.plan.id ? 'פתוח עכשיו' : null, p.main ? 'ראשי' : null, p.page ? 'דף נוסף בקובץ, עוד לא נפתח' : null].filter(Boolean).join(' · ') || null })));
         if (id && id !== s.plan.id) close({ viewPlan: id });
       } }, (s.plan.name || 'מדידה') + ` ▾ (${plans.length})`);
     }

@@ -181,7 +181,7 @@
       h('h3', { style: 'margin:0;font-size:18px' }, all.length > 1 ? `מדידה (${all.length} קבצים)` : 'מדידה (DWG)'),
       p ? h('div', {}, h('b', {}, planLabel(p)), all.length > 1 ? h('span', { style: 'margin-inline-start:8px;padding:1px 8px;border-radius:999px;background:var(--accent-soft);color:var(--chip-ink);font-size:13px;font-weight:700' }, 'ראשי') : null,
         h('div', { class: 'muted small' }, [`${marked} עצים מסומנים במדידה`, sub(p)].filter(Boolean).join(' · ')))
-        : h('div', { class: 'muted small' }, 'קובץ המדידה של המודד: DWG או DXF (עם קואורדינטות), או PDF, DWFx ותמונה (שרטוט על דף). בטאבלט מסמנים עליו את העצים, והמיקומים יוצאים באקסל לגיליון "מדידה". אפשר לטעון כמה קבצים ולבחור את הראשי. במחשב אפשר גם לגרור את הקבצים לכאן.'),
+        : h('div', { class: 'muted small' }, 'קובץ המדידה של המודד: DWG, DXF, DWF או DWFx (עם קואורדינטות), או PDF ותמונה (שרטוט על דף). בקובץ עם כמה דפים בוחרים דף, ועוברים בין הדפים מהכותרת במסך המדידה. בטאבלט מסמנים עליו את העצים, והמיקומים יוצאים באקסל לגיליון "מדידה". אפשר לטעון כמה קבצים ולבחור את הראשי. במחשב אפשר גם לגרור את הקבצים לכאן.'),
       h('div', { class: 'row' },
         p ? h('button', { class: 'btn primary', onclick: () => openPlan() }, 'פתח מדידה') : null,
         h('button', { class: 'btn', onclick: async () => { if (await loadPlanFile()) renderSurvey(); } }, p ? 'הוסף קובץ' : 'טען מדידה (DWG / PDF)'),

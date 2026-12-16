@@ -142,7 +142,7 @@
   function askChoice(title, sub, options) {
     return new Promise(resolve => {
       const ov = h('div', { class: 'modal', onclick: e => { if (e.target === ov) { ov.remove(); resolve(null); } } },
-        h('div', { class: 'card stack', style: 'max-width:440px;width:92%' },
+        h('div', { class: 'card stack', style: 'max-width:440px;width:92%;max-height:90vh;overflow:auto' },
           h('h2', { style: 'margin:0;font-size:21px' }, title),
           sub ? h('div', { class: 'muted small' }, sub) : null,
           ...options.map(o => h('button', { class: 'btn big block' + (o.primary ? ' primary' : ''), style: 'text-align:right', onclick: () => { ov.remove(); resolve(o.value); } },
@@ -230,6 +230,9 @@
         }
         s.planAlt.push(np);
       }
+      // דפים נוספים מאותו קובץ מפנים לקובץ המקורי לפי המזהה (src): המזהים החדשים
+      const ids = new Map([[old.plan.id, s.plan.id], ...(old.planAlt || []).map((op, k) => [op.id, s.planAlt[k].id])]);
+      for (const np of [s.plan, ...s.planAlt]) if (np.src) np.src = ids.get(np.src) || np.src;
       if (!s.planAlt.length) delete s.planAlt;
       s.planPolys = JSON.parse(JSON.stringify(old.planPolys || []));
       if (old.planBound) s.planBound = JSON.parse(JSON.stringify(old.planBound));
