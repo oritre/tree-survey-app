@@ -110,7 +110,9 @@
     for (const t of tw) if (t.r.sid && !sv.has(t.r.sid)) {
       const s = await DB.getSurvey(t.r.sid);
       if (s && !s.deleted) { sv.set(t.r.sid, s); continue; }
-      if (idx == null) idx = navigator.onLine !== false && await OD.connected().catch(() => false) ? await Sync.cloudIndex().catch(() => null) : null;
+      // (1.257, ori: פתיחה באופליין) קליטה חלשה לא מעכבת את הפתיחה: עד 3 שניות לאינדקס בענן, אחרת "לא ידוע" (לא "נמחק")
+      if (idx === null) idx = (navigator.onLine !== false && await OD.connected().catch(() => false)
+        ? await Promise.race([Sync.cloudIndex().catch(() => null), new Promise(res => setTimeout(() => res(null), 3000))]) : null) || false;
       const e = idx && idx.find(x => x.id === t.r.sid);
       sv.set(t.r.sid, e && !e.deleted ? { id: e.id, site: e.siteName || e.site, date: e.date, cloud: e } : idx ? 'gone' : null);
     }

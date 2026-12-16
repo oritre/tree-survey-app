@@ -116,7 +116,7 @@ Vendor (don't edit): `vendor/` jszip, pdf-lib, fontkit, leaflet, proj4; lazy-loa
 | wl-base.js | long-press marker drag, storage + Drive sync of lists, reading Excel/CSV |
 | wl-open.js | previous survey lookup, open survey from a row |
 | wl-same.js | same institution in several lists (mirror; a hand-edited table cell asks before copying to the other lists, 1.253), שכונה, folder/colors per קב"ט, institution status, split rows with several codes |
-| wl-assign.js | add institution by hand, assign survey to lists/project/שכונה, link rows to previous-year surveys |
+| wl-assign.js | add institution by hand, assign survey to lists/project/שכונה, link rows to previous-year surveys; `openRow` ("פתח סקר" from table/map) → `openFromPrev` straight from the downloaded previous survey, also a same-institution row's in another list (`peerPrev`, 1.257); search dialog only without one |
 | wl-screens.js | `render`, `renderLists`, `renderSetup`, `renderList`, `importFile` |
 | wl-prev.js | previous-surveys manager of a list (auto link, approve+download), background pre-download (`prevAuto`, pill; failures kept in `pre.fail`/`pre.why` → red pill with reason + retry/connect, row badge "⚠ לא ירד" via `prevState` in wl-assign.js; Excel without photos via Drive byte ranges `zipLite`/`prevLite`, photos from the same-name PDF; per-row "📷 תמונות מהאקסל" = full Excel), cleanup of downloads no row needs (`prevCleanup`/`prevStorage`), managers report |
 | wl-pdf.js | one PDF for several surveys, send several by mail |

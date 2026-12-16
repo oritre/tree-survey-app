@@ -106,7 +106,9 @@
     const rowsOf = S => S.other ? l.route.filter(id => !inFocus(id)).map(id => l.rows.find(r => r.id === id)).filter(r => r && !r.deleted && !done(r) && !gone(r))
       : S.L.rows.filter(r => !r.deleted && !sideDone(r) && !gone(r));
     const PLAIN = () => OTH ? [OTH, ...SIDES] : SIDES;
-    const openIn = (S, r) => S.other || S.home ? openRow(S.L, r) : openRow(S.L, r, true);
+    // (1.257, ori: "אם כבר הכל ירד, למה הוא לא פותח ישירות") גם שורה מרשימה משנית נפתחת ישר מהסקר הקודם שקושר אליה
+    // (שהורד למכשיר); חלון החיפוש בדרייב רק כשאין לה סקר קודם (openRow מגיע אליו לבד)
+    const openIn = (S, r) => openRow(S.L, r);
     // מוסדות מכל רשימה משנית שקרובים לתחנה (אותה כתובת או עד המרחק של אותה רשימה): [{ S, rs }]
     // (1.197) מוסדות באותה נקודה (עד SAME_M מטר) כבר מופיעים בחלון של הסיכה עצמה, אז לא נספרים כאן כ"קרובים"
     const SAME_M = 15, CLOSE_M = 40;
