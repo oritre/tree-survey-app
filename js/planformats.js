@@ -1,5 +1,5 @@
-// קבצי מדידה נוספים מלבד DWG: DXF (קורא משלנו), PDF (קווים מהשרטוט, או תמונה כשזו סריקה), DWFx (XPS) ותמונות.
-// DXF שומר את הקואורדינטות של המדידה. PDF, DWFx ותמונה הם שרטוט על דף, בלי קואורדינטות: מכיילים אותם בשתי נקודות (planview).
+// קבצי מדידה נוספים מלבד DWG: DXF (קורא משלנו), PDF (קווים מהשרטוט, או תמונה כשזו סריקה) ותמונות. DWF ו-DWFx: plandwf.js.
+// DXF שומר את הקואורדינטות של המדידה. PDF ותמונה הם שרטוט על דף, בלי קואורדינטות: מכיילים אותם בשתי נקודות (planview).
 (function (root) {
   'use strict';
   const D2R = Math.PI / 180;
@@ -230,10 +230,29 @@
     return pdfP;
   }
   const MM = 25.4 / 72;
-  async function parsePdf(bytes) {
+  // שמות הדפים של PDF (רק כשיש יותר מדף אחד)
+  async function pdfPages(bytes) {
     const pdfjs = await loadPdfJs();
     const doc = await pdfjs.getDocument({ data: new Uint8Array(bytes), isEvalSupported: false }).promise;
-    const page = await doc.getPage(1);
+    try {
+      const n = doc.numPages;
+      if (n < 2) return [];
+      // שמות מהסימניות כשיש (תוכנית הגשה: "קומת קרקע", "חזיתות"), אחרת "דף N"
+      const names = Array.from({ length: n }, (_, i) => 'דף ' + (i + 1));
+      try {
+        const ol = await doc.getOutline();
+        for (const it of ol || []) {
+          let d = it.dest; if (typeof d === 'string') d = await doc.getDestination(d);
+          if (d && d[0]) { const k = await doc.getPageIndex(d[0]); if (k >= 0 && k < n && it.title) names[k] = 'דף ' + (k + 1) + ' · ' + it.title.trim(); }
+        }
+      } catch (_) {}
+      return names;
+    } finally { doc.destroy(); }
+  }
+  async function parsePdf(bytes, pageNo) {
+    const pdfjs = await loadPdfJs();
+    const doc = await pdfjs.getDocument({ data: new Uint8Array(bytes), isEvalSupported: false }).promise;
+    const page = await doc.getPage(Math.max(1, Math.min(doc.numPages, (pageNo | 0) + 1)));
     const vp = page.getViewport({ scale: 1 });
     const W = vp.width, H = vp.height;
     const ops = await page.getOperatorList();
@@ -292,65 +311,6 @@
     return { geom: paperGeom(paths.length < 20 ? [] : paths, Wmm, Hmm, { image: { w: Wmm, h: Hmm } }), image: blob };
   }
 
-  // ---------- DWFx (XPS) ----------
-  // דף ראשון (FixedPage): Path עם Data / PathGeometry, Canvas עם RenderTransform. יחידות XPS = 1/96 אינץ'
-  async function parseDwfx(bytes) {
-    const zip = await root.JSZip.loadAsync(bytes);
-    const names = Object.keys(zip.files).filter(n => /\.fpage$/i.test(n)).sort();
-    if (!names.length) throw new Error('לא נמצא דף בקובץ ה-DWFx');
-    const xml = new DOMParser().parseFromString(await zip.file(names[0]).async('string'), 'application/xml');
-    const pageEl = xml.documentElement;
-    const W = parseFloat(pageEl.getAttribute('Width')) || 1000, H = parseFloat(pageEl.getAttribute('Height')) || 1000;
-    const U = 25.4 / 96;
-    const paths = [];
-    const parseM = s => { const a = String(s || '').split(/[\s,]+/).filter(Boolean).map(Number); return a.length === 6 ? a : null; };
-    const mul = (m, n) => [m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1], m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3], m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5]];
-    function data(d, M) {
-      const tk = String(d).match(/[A-Za-z]|-?\d*\.?\d+(?:[eE][-+]?\d+)?/g) || [];
-      let i = 0, cmd = 'M', x = 0, y = 0, sx = 0, sy = 0, cur = null;
-      const T = (px, py) => [(M[0] * px + M[2] * py + M[4]) * U, (H - (M[1] * px + M[3] * py + M[5])) * U];
-      const n = () => parseFloat(tk[i++]);
-      const flush = () => { if (cur && cur.length >= 4) paths.push(cur); cur = null; };
-      while (i < tk.length) {
-        if (/[A-Za-z]/.test(tk[i])) { cmd = tk[i++]; if (cmd === 'F') { i++; continue; } }
-        const rel = cmd === cmd.toLowerCase(), C = cmd.toUpperCase();
-        if (C === 'M') { flush(); x = n() + (rel ? x : 0); y = n() + (rel ? y : 0); sx = x; sy = y; cur = T(x, y); cmd = rel ? 'l' : 'L'; }
-        else if (C === 'L') { x = n() + (rel ? x : 0); y = n() + (rel ? y : 0); (cur = cur || T(sx, sy)).push(...T(x, y)); }
-        else if (C === 'H') { x = n() + (rel ? x : 0); (cur = cur || T(sx, sy)).push(...T(x, y)); }
-        else if (C === 'V') { y = n() + (rel ? y : 0); (cur = cur || T(sx, sy)).push(...T(x, y)); }
-        else if (C === 'C' || C === 'S' || C === 'Q') { const k = C === 'C' ? 6 : 4; const a = []; for (let j = 0; j < k; j++) a.push(n()); x = a[k - 2] + (rel ? x : 0); y = a[k - 1] + (rel ? y : 0); (cur = cur || T(sx, sy)).push(...T(x, y)); }
-        else if (C === 'A') { for (let j = 0; j < 5; j++) n(); x = n() + (rel ? x : 0); y = n() + (rel ? y : 0); (cur = cur || T(sx, sy)).push(...T(x, y)); }
-        else if (C === 'Z') { if (cur) cur.push(...T(sx, sy)); x = sx; y = sy; flush(); }
-        else i++;
-      }
-      flush();
-    }
-    function walk(el, M) {
-      for (const c of el.children) {
-        const local = c.localName;
-        let m = M;
-        const rt = parseM(c.getAttribute('RenderTransform'));
-        if (rt) m = mul(M, rt);
-        if (local === 'Path') {
-          const d = c.getAttribute('Data');
-          if (d && !d.startsWith('{')) data(d, m);
-          for (const fig of c.getElementsByTagNameNS('*', 'PathFigure')) {
-            let s = 'M ' + (fig.getAttribute('StartPoint') || '0,0');
-            for (const seg of fig.children) {
-              const pts = seg.getAttribute('Points') || seg.getAttribute('Point');
-              if (pts) s += ' L ' + pts.trim().split(/\s+/).join(' L ');
-            }
-            if (fig.getAttribute('IsClosed') === 'true') s += ' Z';
-            data(s, m);
-          }
-        } else if (local === 'Canvas' || local === 'FixedPage') walk(c, m);
-      }
-    }
-    walk(pageEl, [1, 0, 0, 1, 0, 0]);
-    if (!paths.length) throw new Error('לא נמצאו קווים בקובץ ה-DWFx');
-    return { geom: paperGeom(paths, W * U, H * U) };
-  }
-
   // ---------- תמונה ----------
   async function parseImage(file) {
     const url = URL.createObjectURL(file);
@@ -370,5 +330,5 @@
     } finally { URL.revokeObjectURL(url); }
   }
 
-  root.PlanFormats = { parseDxf, parsePdf, parseDwfx, parseImage, loadPdfJs };
+  root.PlanFormats = { parseDxf, parsePdf, pdfPages, parseImage, loadPdfJs };
 })(typeof self !== 'undefined' ? self : globalThis);

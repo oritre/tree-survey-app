@@ -41,13 +41,13 @@
     return libP;
   }
 
-  // קובץ מדידה -> { geom, image? }. DWG דרך libredwg, ושאר הפורמטים ב-js/planformats.js
-  const FORMATS = /\.(dwg|dxf|pdf|dwfx|jpe?g|png|webp)$/i;
-  async function parseFile(file) {
+  // קובץ מדידה -> { geom, image? }. DWG דרך libredwg, DWF/DWFx ב-js/plandwf.js, ושאר הפורמטים ב-js/planformats.js.
+  // page: איזה דף לקרוא מקובץ עם כמה דפים (PDF, DWF, DWFx), 0 = הראשון
+  const FORMATS = /\.(dwg|dxf|pdf|dwfx?|jpe?g|png|webp)$/i;
+  async function parseFile(file, page) {
     const name = file.name || 'מדידה', ext = (/\.([a-z0-9]+)$/i.exec(name) || [])[1] || '';
     const F = root.PlanFormats;
     let out;
-    if (/^dwf$/i.test(ext)) throw new Error('קובץ DWF (הישן) לא נקרא בדפדפן. ב-BricsCAD אפשר לשמור אותו כ-DWG, DXF או PDF');
     if (/^dwg$/i.test(ext)) {
       const lib = await loadLib();
       const data = lib.dwg_read_data(new Uint8Array(await file.arrayBuffer()), 0);
@@ -56,15 +56,30 @@
       try { db = lib.convert(data); } finally { try { lib.dwg_free(data); } catch (_) {} }
       out = { geom: extract(db) };
     } else if (/^dxf$/i.test(ext)) out = { geom: extract(F.parseDxf(await file.arrayBuffer())) };
-    else if (/^pdf$/i.test(ext)) out = await F.parsePdf(await file.arrayBuffer());
-    else if (/^dwfx$/i.test(ext)) out = await F.parseDwfx(await file.arrayBuffer());
+    else if (/^dwfx?$/i.test(ext)) {
+      // DWF / DWFx: גיליון מודל חוזר לקואורדינטות של השרטוט (רשת ישראל). גיליון במ"מ = שרטוט על דף (קנה מידה / כיול)
+      const r = await root.PlanDwf.parse(await file.arrayBuffer(), page);
+      const g = extract(r.db);
+      if (r.kind === 'paper' && g.crs !== 'itm') { g.crs = 'paper'; g.upm = 4; }
+      out = { geom: g };
+    }
+    else if (/^pdf$/i.test(ext)) out = await F.parsePdf(await file.arrayBuffer(), page);
     else if (/^(jpe?g|png|webp)$/i.test(ext) || /^image\//.test(file.type)) out = await F.parseImage(file);
     else throw new Error('סוג קובץ לא נתמך: ' + (ext || file.type));
     out.geom.name = name.replace(/\.[a-z0-9]+$/i, '');
     return out;
   }
+  // שמות הדפים בקובץ עם כמה דפים (PDF, DWF, DWFx). קובץ אחר / דף אחד: []
+  async function filePages(file) {
+    const ext = (/\.([a-z0-9]+)$/i.exec(file.name || '') || [])[1] || '';
+    try {
+      if (/^dwfx?$/i.test(ext)) return await root.PlanDwf.pages(await file.arrayBuffer());
+      if (/^pdf$/i.test(ext)) return await root.PlanFormats.pdfPages(await file.arrayBuffer());
+    } catch (e) { console.warn('plan pages', e); }
+    return [];
+  }
 
-  // אותו דבר ברקע (js/planworker.js), כדי שהמסך לא ייתקע: רק DWG ו-DXF (השאר צריכים קנבס של הדף).
+  // אותו דבר ברקע (js/planworker.js), כדי שהמסך לא ייתקע: DWG, DXF ו-DWF (השאר צריכים את הדף: קנבס, DOMParser).
   // אין Worker או שהוא נכשל: קוראים כרגיל בדף. ה-Worker נסגר אחרי דקה בלי עבודה (קורא ה-DWG תופס זיכרון)
   let wk = null, wkSeq = 0, wkIdle = null;
   const wkJobs = new Map();
@@ -75,18 +90,18 @@
     wk.onerror = e => { const err = new Error((e && e.message) || 'worker'); for (const j of wkJobs.values()) j.no(err); wkJobs.clear(); try { wk.terminate(); } catch (_) {} wk = null; };
     return wk;
   }
-  async function parseFileBg(file) {
+  async function parseFileBg(file, page) {
     const name = file.name || 'מדידה';
-    if (!root.Worker || !root.document || !/\.(dwg|dxf)$/i.test(name)) return parseFile(file);
+    if (!root.Worker || !root.document || !/\.(dwg|dxf|dwf)$/i.test(name)) return parseFile(file, page);
     let out;
     try {
       const buf = await file.arrayBuffer(), id = ++wkSeq;
       clearTimeout(wkIdle);
-      out = await new Promise((ok, no) => { wkJobs.set(id, { ok, no }); worker().postMessage({ id, name, type: file.type, buf }, [buf]); });
+      out = await new Promise((ok, no) => { wkJobs.set(id, { ok, no }); worker().postMessage({ id, name, type: file.type, buf, page }, [buf]); });
     } catch (e) {
       // Worker לא נטען, או שהקריאה בו נכשלה: קוראים בדף (קובץ פגום ייתן שם את אותה הודעה)
       console.warn('plan worker', e);
-      return parseFile(file);
+      return parseFile(file, page);
     } finally {
       wkIdle = setTimeout(() => { if (wk && !wkJobs.size) { wk.terminate(); wk = null; } }, 60000);
     }
@@ -915,5 +930,5 @@
     return out.join('\r\n') + '\r\n';
   }
 
-  root.Plan = { markupDxf, workArea, workView, ITM, STATUSES, NO_STATUS, statusOf, parseFile, parseFileBg, extract, FORMATS, world, fromWorld, upm, calibrate, itmOf, isPaper, surveyorTrees, decodeHeb, ACI, toLL, fromLL, parseCoord, layoutLabels, placed, sheetXml, addSheet, centroid, inside, loadLib };
+  root.Plan = { markupDxf, workArea, workView, ITM, STATUSES, NO_STATUS, statusOf, parseFile, parseFileBg, filePages, extract, FORMATS, world, fromWorld, upm, calibrate, itmOf, isPaper, surveyorTrees, decodeHeb, ACI, toLL, fromLL, parseCoord, layoutLabels, placed, sheetXml, addSheet, centroid, inside, loadLib };
 })(typeof self !== 'undefined' ? self : globalThis);

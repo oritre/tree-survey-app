@@ -10,38 +10,86 @@
       document.body.append(inp); inp.click();
     });
   }
-  const PLAN_ACCEPT = '.dwg,.dxf,.pdf,.dwfx,.dwf,.jpg,.jpeg,.png,.webp,image/*,application/pdf';
+  // באנדרואיד הבוחר מסנן לפי סוג קובץ (MIME), וסיומות שהוא לא מכיר (DWF, DWFx, DWG) יוצאות אפורות: שם בלי סינון,
+  // וקובץ מסוג אחר נדחה אחרי הבחירה בהודעה
+  const PLAN_ACCEPT = /Android/i.test(navigator.userAgent) ? '' : '.dwg,.dxf,.pdf,.dwfx,.dwf,.jpg,.jpeg,.png,.webp,image/*,application/pdf';
   const PLAN_EXT = /\.(dwg|dxf|pdf|dwfx|dwf|jpe?g|png|webp)$/i;
   // כמה קובצי מדידה בסקר: cur.plan = הראשי (עליו מסמנים ומשמש לאקסל ול-DXF), cur.planAlt = הנוספים
   const planList = s => [s.plan, ...(s.planAlt || [])].filter(Boolean);
-  const planLabel = p => p.file || p.name || 'מדידה';
-  async function readPlanFile(f, scale) {
+  const planLabel = p => (p.file || p.name || 'מדידה') + (p.pageName ? ' · ' + p.pageName : '');
+  // הקובץ המקורי של מדידה. דף נוסף מאותו קובץ (PDF / DWF / DWFx עם כמה דפים) לא שומר עותק משלו אלא מפנה לדף שנטען ראשון (p.src)
+  async function planBlob(p) {
+    for (const id of [p.id, p.src].filter(Boolean)) {
+      const o = await DB.getPhoto('plandwg:' + id).catch(() => null);
+      if (o && o.blob) return o.blob;
+    }
+    const src = planList(cur).find(q => q.id === p.src) || p, od = [p.odDwgId, src.odDwgId].find(x => x && x !== 'none');
+    return od ? OD.download(od) : null;
+  }
+  // src: דף נוסף מקובץ שכבר שמור (בלי לשמור את הקובץ שוב)
+  async function readPlanFile(f, scale, page, src) {
     let r;
-    try { r = await Plan.parseFileBg(f); }
+    try { r = await Plan.parseFileBg(f, page); }
     catch (e) { console.error(e); alert(`לא הצלחתי לקרוא את ${f.name}: ` + e.message); return null; }
     const g = r.geom;
     if (!g.paths.length && !g.image) { alert(`לא נמצאו קווים בקובץ ${f.name}`); return null; }
     const id = uid();
     await DB.putPhoto({ id: planKey({ id }), geom: g });
-    await DB.putPhoto({ id: 'plandwg:' + id, blob: new Blob([f], { type: f.type || 'application/octet-stream' }), name: f.name });
+    if (!src || !src.id) await DB.putPhoto({ id: 'plandwg:' + id, blob: new Blob([f], { type: f.type || 'application/octet-stream' }), name: f.name });
     if (r.image) await DB.putPhoto({ id: 'planimg:' + id, blob: r.image });
     const p = { id, name: g.name, file: f.name, crs: g.crs, treeBlock: g.treeBlock, added: Date.now(), gv: g.v || 1 };
+    if (page != null && src !== undefined) {
+      // קובץ עם כמה דפים: איזה דף, ושמות כל הדפים (למעבר בין דפים במסך המדידה)
+      p.page = page; p.pageName = src.names[page] || 'דף ' + (page + 1); p.pageNames = src.names;
+      p.name = g.name + ' · ' + p.pageName;
+      if (src.id) { p.src = src.id; p.odDwgId = 'none'; }
+    }
     if (g.crs === 'paper') p.scale = scale || 250;
     return { p, g };
+  }
+  // בחירת דף מקובץ עם כמה דפים. all: גם "כל הדפים"
+  function askPage(file, names, all) {
+    return new Promise(resolve => {
+      const done = v => { ov.remove(); resolve(v); };
+      const ov = h('div', { class: 'modal', onclick: e => { if (e.target === ov) done(null); } },
+        h('div', { class: 'card stack', style: 'max-width:460px;width:92%;max-height:86vh' },
+          h('h2', { style: 'margin:0;font-size:21px' }, 'איזה דף לפתוח?'),
+          h('div', { class: 'muted small' }, `ב-${file} יש ${names.length} דפים. אפשר לעבור לדף אחר בכל רגע מהכותרת במסך המדידה.`),
+          h('div', { class: 'stack', style: 'gap:6px;overflow:auto;min-height:0' },
+            names.map((n, k) => h('button', { class: 'btn big block' + (k === 0 ? ' primary' : ''), style: 'text-align:right', onclick: () => done([k]) }, n))),
+          all ? h('button', { class: 'btn block', onclick: () => done(names.map((_, k) => k)) }, `כל הדפים (${names.length})`) : null));
+      document.body.append(ov);
+    });
   }
   // טעינת קובץ אחד או כמה. כשכבר יש מדידה, הקבצים החדשים נוספים לסקר ושואלים איזה מהם הראשי
   async function loadPlanFile(file) {
     let files = file ? (Array.isArray(file) ? file : [file]) : await pickFile(PLAN_ACCEPT, true);
     files = (files || []).filter(Boolean);
     if (!files.length) return false;
+    const bad = files.filter(f => !PLAN_EXT.test(f.name));
+    if (bad.length) { toast(`${bad.map(f => f.name).join(', ')}: סוג קובץ לא נתמך. אפשר DWG, DXF, DWF, DWFx, PDF או תמונה`, 4500); files = files.filter(f => PLAN_EXT.test(f.name)); }
+    if (!files.length) return false;
     toast(files.length > 1 ? `קורא ${files.length} קובצי מדידה…` : 'קורא את המדידה…', 2500);
     const had = !!cur.plan, added = [];
+    const add = r => { added.push(r); if (!cur.plan) cur.plan = r.p; else cur.planAlt = [...(cur.planAlt || []), r.p]; };
     for (const f of files) {
+      // PDF / DWF / DWFx עם כמה דפים: שואלים איזה דף (או כולם). כל דף נשמר כקובץ מדידה משלו
+      const names = await Plan.filePages(f);
+      if (names.length > 1) {
+        const pick = await askPage(f.name, names, true);
+        if (!pick) continue;
+        if (pick.length > 1) toast(`קורא ${pick.length} דפים…`, 2500);
+        let first = null;
+        for (const k of pick) {
+          const r = await readPlanFile(f, cur.plan && cur.plan.scale, k, { id: first && first.id, names });
+          if (!r) continue;
+          if (!first) first = r.p;
+          add(r);
+        }
+        continue;
+      }
       const r = await readPlanFile(f, cur.plan && cur.plan.scale);
-      if (!r) continue;
-      added.push(r);
-      if (!cur.plan) cur.plan = r.p;
-      else cur.planAlt = [...(cur.planAlt || []), r.p];
+      if (r) add(r);
     }
     if (!added.length) return false;
     await saveNow(); Sync.kick(true);
@@ -57,6 +105,20 @@
       : g.crs === 'paper' ? 'השרטוט נטען. קנה מידה וכיול: בכפתור ⋯ במסך המדידה' : `המדידה נטענה${nsv ? `: ${nsv} עצים של המודד` : ''}${g.crs === 'itm' ? '' : ' (לא ברשת ישראל, בלי תצלום אוויר ו-GPS)'}`, 4500);
     return true;
   }
+  // דף אחר מקובץ שכבר בסקר: אם כבר נטען פותחים אותו, אחרת קוראים אותו מהקובץ השמור ומוסיפים (הראשי לא משתנה). מחזיר את המזהה
+  async function planPage(p, k) {
+    const srcId = p.src || p.id;
+    const have = planList(cur).find(q => (q.src || q.id) === srcId && q.page === k);
+    if (have) return have.id;
+    toast('קורא את הדף…', 2500);
+    const blob = await planBlob(p);
+    if (!blob) { toast('הקובץ המקורי לא נמצא במכשיר. צריך קליטה (גוגל דרייב)', 4000); return null; }
+    const r = await readPlanFile(new File([blob], p.file || 'מדידה'), p.scale, k, { id: srcId, names: p.pageNames || [] });
+    if (!r) return null;
+    cur.planAlt = [...(cur.planAlt || []), r.p];
+    await saveNow(); Sync.kick();
+    return r.p.id;
+  }
   async function setMainPlan(id, quiet) {
     const alt = cur.planAlt || [], np = alt.find(p => p.id === id);
     if (!np) return false;
@@ -67,7 +129,9 @@
     return true;
   }
   async function removePlan(p) {
-    for (const k of [planKey(p), 'plandwg:' + p.id, 'planimg:' + p.id, 'planprep:' + p.id]) DB.deletePhoto(k).catch(() => {});
+    // הקובץ המקורי נשאר כשדף אחר מאותו קובץ עדיין בסקר
+    const used = planList(cur).some(q => q !== p && q.src === p.id);
+    for (const k of [planKey(p), used ? null : 'plandwg:' + p.id, 'planimg:' + p.id, 'planprep:' + p.id].filter(Boolean)) DB.deletePhoto(k).catch(() => {});
     const alt = (cur.planAlt || []).filter(x => x !== p);
     if (cur.plan === p) { cur.plan = alt[0] || null; cur.planAlt = alt.slice(1); }
     else cur.planAlt = alt;
@@ -94,7 +158,7 @@
       e.preventDefault(); hide();
       if (!planDropOk()) return;
       const fs = [...e.dataTransfer.files].filter(x => PLAN_EXT.test(x.name));
-      if (!fs.length) { toast('הקובץ הזה לא נתמך. אפשר DWG, DXF, PDF, DWFx או תמונה', 3500); return; }
+      if (!fs.length) { toast('הקובץ הזה לא נתמך. אפשר DWG, DXF, DWF, DWFx, PDF או תמונה', 3500); return; }
       if (await loadPlanFile(fs)) renderSurvey();
     });
   }
@@ -105,10 +169,10 @@
     // גם מדידת DWG/DXF שנקראה לפני שנשמרו בה קווי הגבול (גבול חלקה) והשכבות
     const old = g && ((g.v || 1) < GEOM_V || ((!g.bounds || !g.layers) && /\.(dwg|dxf)$/i.test(p.file || '')));
     if (old && !Plan.isPaper(p)) {
-      const o = await DB.getPhoto('plandwg:' + p.id);
-      if (o && o.blob) {
+      const blob = await planBlob(p).catch(() => null);
+      if (blob) {
         try {
-          const r = await Plan.parseFileBg(new File([o.blob], p.file || o.name || 'plan.dwg'));
+          const r = await Plan.parseFileBg(new File([blob], p.file || 'plan.dwg'), p.page);
           if (r.geom.paths.length) {
             g = r.geom;
             await DB.putPhoto({ id: planKey(p), geom: g });
@@ -135,6 +199,18 @@
     }
     return { g, img };
   }
+  // הרשימה שבכותרת מסך המדידה: הקבצים שבסקר, ואחרי כל קובץ עם כמה דפים גם הדפים שלו שעוד לא נטענו
+  function planChoices() {
+    const all = planList(cur), out = [], seen = new Set();
+    for (const p of all) {
+      out.push({ id: p.id, label: planLabel(p), main: p === cur.plan });
+      const srcId = p.src || p.id;
+      if (!p.pageNames || seen.has(srcId)) continue;
+      seen.add(srcId);
+      p.pageNames.forEach((n, k) => { if (!all.some(q => (q.src || q.id) === srcId && q.page === k)) out.push({ id: `pg:${p.id}:${k}`, label: (p.file || 'מדידה') + ' · ' + n, page: true }); });
+    }
+    return out;
+  }
   // planId: לפתוח קובץ מדידה מסוים בלי להחליף את הראשי (ori 1.246.3). המסך מקבל את הסקר עם plan = הקובץ הזה,
   // וכל השאר (עצים, תחומים, שמירה) הולך לסקר עצמו
   async function openPlan(focusId, planId) {
@@ -150,14 +226,19 @@
     const imageUrl = pg.img ? URL.createObjectURL(pg.img) : null;
     const openId = await PlanView.open({
       survey: sv, geom: g, imageUrl, h, toast, uid, makeTree, focusId,
-      plans: planList(cur).map(p => ({ id: p.id, label: planLabel(p), main: p === cur.plan })),
+      plans: planChoices(),
       askNumber, askChoice, save: saveSoon, fileBase: () => fileBase(cur),
       tileLayer: name => tileLayer(...(LAYERS[name] || LAYERS['גוגל – לוויין'])),
     });
     if (imageUrl) URL.revokeObjectURL(imageUrl);
     await saveNow();
     // קובץ אחר מתוך מסך המדידה: נפתח מיד עליו (הראשי לא משתנה)
-    if (openId && openId.viewPlan) return openPlan(focusId, openId.viewPlan);
+    if (openId && openId.viewPlan) {
+      // דף שעוד לא נטען מקובץ עם כמה דפים
+      const pg = /^pg:(.+):(\d+)$/.exec(openId.viewPlan);
+      const id = pg ? await planPage(planList(cur).find(q => q.id === pg[1]), +pg[2]) : openId.viewPlan;
+      return openPlan(focusId, id || plan.id);
+    }
     if (openId && openId.switchTo) { await setMainPlan(openId.switchTo); return openPlan(focusId); }
     if (openId && treeById(openId)) { curTreeId = openId; go(`#/s/${cur.id}/trees/t/${encodeURIComponent(openId)}`); return; }
     if (!treeById(curTreeId)) autoPickTree();
