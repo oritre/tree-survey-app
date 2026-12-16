@@ -187,7 +187,7 @@
     const p = cur.plan, gs = planGroups(cur), mg = gs.find(g => g.main);
     const marked = cur.trees.filter(t => t.px != null).length;
     const sub = q => q.crs === 'itm' ? '' : q.crs === 'paper' ? `שרטוט על דף, ${q.cal ? 'מכויל' : '1:' + (q.scale || 250)}` : 'לא ברשת ישראל';
-    // קובץ עם כמה דפים = שורה אחת (1.258.2); "הסר" מסיר את הקובץ עם כל הדפים שנפתחו ממנו
+    // קובץ עם כמה דפים = שורה אחת (1.259); "הסר" מסיר את הקובץ עם כל הדפים שנפתחו ממנו
     const del = g => h('button', { class: 'btn danger', onclick: async () => {
       const many = g.plans.length > 1 ? ' (כל הדפים)' : '';
       if (!confirm(gs.length > 1 ? `להסיר את ${groupLabel(g)}${many} מהסקר? העצים והמיקומים שלהם נשארים.` : `להסיר את המדידה${many} מהסקר? העצים והמיקומים שלהם נשארים.`)) return;

@@ -204,7 +204,7 @@
   }
 
   // ---------- חיתוך לחלון (Viewport של גיליון, אזור חיתוך של PDF) ----------
-  // ori 1.258.2: בגיליון הגשה (DWF/DWFx/PDF) חלון התצוגה מראה רק חלק מהמודל; בלי חיתוך יצאו רשתות הקואורדינטות
+  // ori 1.259: בגיליון הגשה (DWF/DWFx/PDF) חלון התצוגה מראה רק חלק מהמודל; בלי חיתוך יצאו רשתות הקואורדינטות
   // של כל המודל על כל הדף (גם רשת אלכסונית מחלון מסובב). נקודות [x,y]; מצולע לא קמור -> המעטפת הקמורה שלו
   function hull(P) {
     const p = P.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]);
@@ -345,7 +345,7 @@
     let ctm = [1, 0, 0, 1, 0, 0], clip = null;
     const stack = [];
     const paths = [];
-    // 1.258.2: רק צורות שמצוירות (קו/מילוי), לא מסגרות חיתוך ("re W n" סביב כל אריח של תמונה יצרו רשת על כל הדף),
+    // 1.259: רק צורות שמצוירות (קו/מילוי), לא מסגרות חיתוך ("re W n" סביב כל אריח של תמונה יצרו רשת על כל הדף),
     // וכל צורה נחתכת לאזור החיתוך הנוכחי (חלון התצוגה של הגיליון)
     let pend = [];
     const PAINT = new Set([O.stroke, O.closeStroke, O.fill, O.eoFill, O.fillStroke, O.eoFillStroke, O.closeFillStroke, O.closeEOFillStroke]);
@@ -412,6 +412,35 @@
     return { geom: paperGeom(paths.length < 20 ? [] : paths, Wmm, Hmm, { image: { w: Wmm, h: Hmm } }), image: blob };
   }
 
+  // ori 1.261: "ה-PDF באיכות נמוכה, ב-MuPDF עולה נהדר". תמונת הדף היא 4096 פיקסלים לכל הדף (בדף של 2 מטר, 2 פיקסלים למ"מ),
+  // אז בזום מציירים ב-pdf.js רק את המלבן שעל המסך ברזולוציה של המסך (ctx.raster ב-planview.js). המסמך נשאר פתוח כל עוד המסך פתוח
+  async function pdfRaster(bytes, pageNo) {
+    const pdfjs = await loadPdfJs();
+    const doc = await pdfjs.getDocument({ data: new Uint8Array(bytes), isEvalSupported: false }).promise;
+    const page = await doc.getPage(Math.max(1, Math.min(doc.numPages, (pageNo | 0) + 1)));
+    const vp = page.getViewport({ scale: 1 }), W = vp.width, H = vp.height, Hmm = H * MM;
+    let task = null;
+    async function render(b, ppu, stale) {
+      const w = Math.max(1, Math.round((b[2] - b[0]) * ppu)), h = Math.max(1, Math.round((b[3] - b[1]) * ppu));
+      const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+      const cx = cv.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, w, h);
+      const v = page.getViewport({ scale: ppu * MM, offsetX: -b[0] * ppu, offsetY: -(Hmm - b[3]) * ppu });
+      if (task) try { task.cancel(); } catch (_) {}
+      const my = task = page.render({ canvasContext: cx, viewport: v });
+      try { await my.promise; }
+      catch (e) { cv.width = cv.height = 0; if (e && /Cancel/i.test(e.name || '')) return null; throw e; }
+      finally { if (task === my) task = null; }
+      if ((stale && stale()) || blankCanvas(cv)) { cv.width = cv.height = 0; return null; }
+      return cv;
+    }
+    return {
+      box: [0, 0, W * MM, Hmm],
+      basePpu: Math.min(6, 4096 / Math.max(W, H)) / MM, // תמונת הדף השמורה (parsePdf)
+      render,
+      close() { try { task && task.cancel(); } catch (_) {} doc.destroy(); },
+    };
+  }
+
   // קנבס ריק / שחור (הציור נכשל): דוגמים אותו בקטן ובודקים אם כל הנקודות כמעט באותו צבע
   function blankCanvas(cv) {
     try {
@@ -451,5 +480,5 @@
     } finally { URL.revokeObjectURL(url); }
   }
 
-  root.PlanFormats = { parseDxf, parsePdf, pdfPages, parseImage, loadPdfJs, paperLite, blankImage, makeClip };
+  root.PlanFormats = { parseDxf, parsePdf, pdfPages, parseImage, loadPdfJs, paperLite, blankImage, makeClip, pdfRaster };
 })(typeof self !== 'undefined' ? self : globalThis);
