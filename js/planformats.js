@@ -205,6 +205,24 @@
 
   // ---------- גאומטריה של דף (PDF, DWFx) ----------
   // paths: מערכים של [x0,y0,x1,y1,...] במילימטרים על הדף, ציר y למעלה
+  // שרטוט כבד (ori 1.258.1: "פיתוח - חתוך - מתוקן.pdf", 237 אלף קווים, רובם שבבים של אותיות ומילויים בגודל פחות מ-0.3 מ"מ על דף של 2 מטר)
+  // הפיל את הטאבלט: מעל LITE נקודות לא שומרים קווים כפולים ושבבים זעירים (לא רואים אותם בשום הגדלה סבירה)
+  const LITE = 300000;
+  function paperLite(paths, w, h) {
+    let n = 0;
+    for (const p of paths) n += p.length;
+    if (n <= LITE * 2) return paths;
+    const tiny = Math.max(w, h) * 1.5e-4, seen = new Set(), out = [];
+    for (const p of paths) {
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (let k = 0; k < p.length; k += 2) { if (p[k] < x0) x0 = p[k]; if (p[k] > x1) x1 = p[k]; if (p[k + 1] < y0) y0 = p[k + 1]; if (p[k + 1] > y1) y1 = p[k + 1]; }
+      if (x1 - x0 < tiny && y1 - y0 < tiny) continue;
+      const key = p.join(',');
+      if (seen.has(key)) continue;
+      seen.add(key); out.push(p);
+    }
+    return out;
+  }
   function paperGeom(paths, w, h, extra) {
     const r2 = v => Math.round(v * 100) / 100;
     const P = [];
@@ -217,7 +235,7 @@
       if (total > 1200000) break; // שרטוט ענק: מספיק לסימון
       P.push(flat);
     }
-    return Object.assign({ v: 1, crs: 'paper', ox: 0, oy: 0, view: [0, 0, r2(w), r2(h)], paths: P, inserts: {}, treeBlock: '', upm: 4 }, extra || {});
+    return Object.assign({ v: 1, crs: 'paper', ox: 0, oy: 0, view: [0, 0, r2(w), r2(h)], paths: paperLite(P, w, h), inserts: {}, treeBlock: '', upm: 4, lite: 1 }, extra || {});
   }
 
   // ---------- PDF ----------
@@ -301,14 +319,40 @@
     const Wmm = W * MM, Hmm = H * MM;
     // תמונה של הדף, עם הצבעים והטקסט (שמות רחובות, מספרים) שלא נכנסים לקווים. הקווים מצוירים מעליה, חדים גם בזום עמוק.
     // סריקה (כמעט בלי קווים): רק התמונה
-    const scale = Math.min(6, 4096 / Math.max(W, H));
-    const v2 = page.getViewport({ scale });
-    const cv = document.createElement('canvas'); cv.width = Math.round(v2.width); cv.height = Math.round(v2.height);
-    const cx = cv.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, cv.width, cv.height);
-    await page.render({ canvasContext: cx, viewport: v2 }).promise;
-    const blob = await new Promise(r => cv.toBlob(r, 'image/jpeg', 0.85));
-    cv.width = cv.height = 0;
+    // בטאבלט, דף כבד על קנבס גדול יוצא שחור כשאין זיכרון (ה-JPG של "פיתוח - חתוך - מתוקן" היה שחור כולו): מנסים שוב בחצי גודל,
+    // ואם גם זה ריק, בלי תמונה (רק הקווים)
+    let blob = null;
+    for (let px = 4096; px >= 2048 && !blob; px /= 2) {
+      const scale = Math.min(6, px / Math.max(W, H));
+      const v2 = page.getViewport({ scale });
+      const cv = document.createElement('canvas'); cv.width = Math.round(v2.width); cv.height = Math.round(v2.height);
+      const cx = cv.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, cv.width, cv.height);
+      try { await page.render({ canvasContext: cx, viewport: v2 }).promise; } catch (e) { console.warn('pdf page render', e); }
+      if (!blankCanvas(cv)) blob = await new Promise(r => cv.toBlob(r, 'image/jpeg', 0.85));
+      cv.width = cv.height = 0;
+    }
+    if (!blob) return { geom: paperGeom(paths, Wmm, Hmm) };
     return { geom: paperGeom(paths.length < 20 ? [] : paths, Wmm, Hmm, { image: { w: Wmm, h: Hmm } }), image: blob };
+  }
+
+  // קנבס ריק / שחור (הציור נכשל): דוגמים אותו בקטן ובודקים אם כל הנקודות כמעט באותו צבע
+  function blankCanvas(cv) {
+    try {
+      const sm = document.createElement('canvas'); sm.width = 64; sm.height = 64;
+      const c = sm.getContext('2d'); c.drawImage(cv, 0, 0, 64, 64);
+      const d = c.getImageData(0, 0, 64, 64).data;
+      let lo = 765, hi = 0;
+      for (let k = 0; k < d.length; k += 4) { const v = d[k] + d[k + 1] + d[k + 2]; if (v < lo) lo = v; if (v > hi) hi = v; }
+      return hi - lo < 12 || hi < 30; // אחיד, או שחור כולו
+    } catch (_) { return false; }
+  }
+  // תמונה של דף שכבר נשמרה: ריקה / שחורה?
+  async function blankImage(blob) {
+    try {
+      const bm = await createImageBitmap(blob, { resizeWidth: 64, resizeHeight: 64 });
+      const cv = document.createElement('canvas'); cv.width = 64; cv.height = 64; cv.getContext('2d').drawImage(bm, 0, 0); bm.close && bm.close();
+      return blankCanvas(cv);
+    } catch (_) { return false; }
   }
 
   // ---------- תמונה ----------
@@ -330,5 +374,5 @@
     } finally { URL.revokeObjectURL(url); }
   }
 
-  root.PlanFormats = { parseDxf, parsePdf, pdfPages, parseImage, loadPdfJs };
+  root.PlanFormats = { parseDxf, parsePdf, pdfPages, parseImage, loadPdfJs, paperLite, blankImage };
 })(typeof self !== 'undefined' ? self : globalThis);

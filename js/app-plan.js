@@ -190,13 +190,25 @@
       g = JSON.parse(await blob.text());
       await DB.putPhoto({ id: planKey(p), geom: g });
     }
+    // דף PDF כבד שנשמר לפני 1.258.1: מורידים קווים זעירים/כפולים פעם אחת (הטאבלט קרס מזיכרון)
+    let lighter = false;
+    if (g.crs === 'paper' && !g.lite && g.paths && g.view && window.PlanFormats && PlanFormats.paperLite) {
+      const n = g.paths.length;
+      g.paths = PlanFormats.paperLite(g.paths, g.view[2], g.view[3]);
+      g.lite = 1; lighter = g.paths.length < n;
+    }
     // שרטוט שהוא תמונה: התמונה נשמרת לחוד
     let img = null;
     if (g.image) {
       const di = await DB.getPhoto('planimg:' + p.id);
       img = di && di.blob;
       if (!img && p.odImgId) { img = await OD.download(p.odImgId); if (img) await DB.putPhoto({ id: 'planimg:' + p.id, blob: img }); }
+      // תמונת דף שיצאה שחורה כולה (נגמר הזיכרון בציור): בלי תמונה, רק הקווים
+      if (img && g.crs === 'paper' && PlanFormats.blankImage && await PlanFormats.blankImage(img).catch(() => false)) {
+        delete g.image; img = null; lighter = true;
+      }
     }
+    if (lighter) await DB.putPhoto({ id: planKey(p), geom: g });
     return { g, img };
   }
   // הרשימה שבכותרת מסך המדידה: הקבצים שבסקר, ואחרי כל קובץ עם כמה דפים גם הדפים שלו שעוד לא נטענו
