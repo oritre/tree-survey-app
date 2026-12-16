@@ -25,7 +25,7 @@
     const svGrid = gridIndex(surveyor);
 
     // ---------- מצב ----------
-    let mode = 'mark';          // mark | area
+    let mode = 'mark';          // mark | area | xy | dist | pan (הזזה בלבד, 1.258.2: נגיעה לא מוסיפה עץ)
     let selId = null;           // עץ נבחר
     let selPoly = null;         // תחום נבחר
     let moving = false;         // ממתין לנגיעה במיקום החדש
@@ -71,6 +71,8 @@
     const xyBtn = btn('נ.צ', 'נגיעה בנקודה מראה את הנ"צ שלה (רשת ישראל וגוגל), ואפשר להקליד נ"צ ולראות איפה הוא במדידה', () => setMode(mode === 'xy' ? 'mark' : 'xy'));
     let xyPt = null; // הנקודה האחרונה במצב נ.צ
     const distBtn = btn('מרחק', 'מדידת מרחק בין שתי נקודות', () => setMode(mode === 'dist' ? 'mark' : 'dist'));
+    // ori 1.258.2: "יד" להסתכלות בשרטוט בלי שכל נגיעה תוסיף עץ. ברירת המחדל נשארת סימון עצים
+    const panBtn = btn('✋ הזזה', 'רק הזזה והגדלה של השרטוט: נגיעה לא מוסיפה ולא מסמנת עץ', () => setMode(mode === 'pan' ? 'mark' : 'pan'));
     let measA = null, measB = null; // נקודות מדידת המרחק
     // שכבות שכובו (לפי שם), לכל מדידה
     const LAYERS = g.layers || [];
@@ -102,20 +104,21 @@
     if (mono) { monoBtn.textContent = 'צבעים'; monoBtn.classList.add('on'); }
     // כמה קובצי מדידה בסקר: לחיצה על השם מחליפה את הקובץ הראשי
     function planTitle() {
-      const st = 'font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap';
+      const st = 'font-weight:600;min-width:min(160px,30vw);overflow:hidden;text-overflow:ellipsis;white-space:nowrap'; // 1.258.2: הכותרת היא גם מעבר הדפים, שלא תימחץ
       const plans = ctx.plans || [];
       if (plans.length < 2 || !ctx.askChoice) return h('span', { class: 'sp', style: st }, s.plan.name || 'מדידה');
       // ori (1.246.3): פותחים כל קובץ בלי להחליף את הראשי (הראשי = לאקסל ול-DXF בלבד)
       return h('button', { class: 'txt sp', style: st + ';text-align:right', title: 'פתיחת קובץ מדידה אחר', onclick: async () => {
-        const id = await ctx.askChoice('איזו מדידה לפתוח?', 'העצים שסימנת נשארים באותן קואורדינטות ומופיעים בכל הקבצים',
-          plans.map(p => ({ value: p.id, label: p.label, primary: p.id === s.plan.id, hint: [p.id === s.plan.id ? 'פתוח עכשיו' : null, p.main ? 'ראשי' : null, p.page ? 'דף נוסף בקובץ, עוד לא נפתח' : null].filter(Boolean).join(' · ') || null })));
+        // 1.258.2: קודם הדפים של הקובץ הפתוח, אחריהם שאר הקבצים (שורה לקובץ)
+        const id = await ctx.askChoice(plans.some(p => p.page != null && !p.file) && plans.length > 1 ? 'איזה דף או קובץ לפתוח?' : 'איזו מדידה לפתוח?', 'העצים שסימנת נשארים באותן קואורדינטות ומופיעים בכל הדפים והקבצים',
+          plans.map(p => ({ value: p.id, label: p.label, primary: p.id === s.plan.id, hint: [p.id === s.plan.id ? 'פתוח עכשיו' : null, p.main ? 'ראשי' : null, p.page ? 'עוד לא נפתח' : null, p.file ? 'קובץ אחר' : null].filter(Boolean).join(' · ') || null })));
         if (id && id !== s.plan.id) close({ viewPlan: id });
       } }, (s.plan.name || 'מדידה') + ` ▾ (${plans.length})`);
     }
     const ov = h('div', { class: 'annot map-ov plan-ov' },
       h('div', { class: 'annot-bar' },
         planTitle(),
-        h('div', { class: 'grp' }, markBtn, areaBtn, xyBtn, distBtn),
+        h('div', { class: 'grp' }, markBtn, panBtn, areaBtn, xyBtn, distBtn),
         undoBtn, gpsBtn, monoBtn, layBtn, pdfBtn, layersBtn,
         btn('סגור', null, () => close(), 'save')),
       h('div', { class: 'annot-stage', style: 'position:relative;padding:0' }, mapEl, hint, legend, missChip, sheet));
@@ -781,6 +784,7 @@
       endTyping();
       const pt = e.containerPoint, xy = fromMap(e.latlng);
       if (calStep) return calTap(xy);
+      if (mode === 'pan') return;
       if (mode === 'area') return areaTap(pt, xy);
       if (mode === 'xy') { xyPt = xy; renderSheet(); redraw(); return; }
       if (mode === 'dist') return distTap(pt, xy);
@@ -1200,6 +1204,7 @@
       if (mode === 'area') return renderAreaSheet();
       if (mode === 'xy') return renderXySheet();
       if (mode === 'dist') return renderDistSheet();
+      if (mode === 'pan') { sheet.classList.add('hidden'); hint.textContent = 'מצב הזזה: נגיעה לא מוסיפה עץ. לסימון עצים לוחצים על "סימון עצים"'; hint.classList.remove('hidden'); return; }
       if (typing && (selId !== typing.id || moving)) endTyping();
       const t = selId && s.trees.find(x => x.id === selId);
       if (!t) { sheet.classList.add('hidden'); hint.textContent = moving ? '' : 'נגיעה בעץ של המודד מסמנת אותו. נגיעה במקום ריק מוסיפה עץ. עץ שהוספת אפשר לגרור.'; hint.classList.toggle('hidden', false); return; }
@@ -1255,7 +1260,7 @@
     // ---------- תחומים ----------
     function setMode(m) {
       mode = m; moving = false; drawing = null; selPoly = null; xyPt = null; pickBound = false; boundCand = null; drawKind = 'poly'; measA = measB = null;
-      if (m === 'area' || m === 'xy' || m === 'dist') selId = null;
+      if (m === 'area' || m === 'xy' || m === 'dist' || m === 'pan') selId = null;
       renderSheet(); redraw();
     }
     function areaTap(pt, xy) {
@@ -1997,7 +2002,7 @@
     }
     function updateBar() {
       updateMiss();
-      markBtn.classList.toggle('on', mode === 'mark'); areaBtn.classList.toggle('on', mode === 'area'); xyBtn.classList.toggle('on', mode === 'xy'); distBtn.classList.toggle('on', mode === 'dist');
+      markBtn.classList.toggle('on', mode === 'mark'); areaBtn.classList.toggle('on', mode === 'area'); xyBtn.classList.toggle('on', mode === 'xy'); distBtn.classList.toggle('on', mode === 'dist'); panBtn.classList.toggle('on', mode === 'pan');
       undoBtn.disabled = !undo.length;
       legendHtml();
     }
