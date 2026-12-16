@@ -61,7 +61,8 @@
       const r = await root.PlanDwf.parse(await file.arrayBuffer(), page);
       const g = extract(r.db);
       if (r.kind === 'paper' && g.crs !== 'itm') { g.crs = 'paper'; g.upm = 4; }
-      g.clip = 1; // נחתך לחלונות התצוגה, בלי מסגרות של אריחי תמונה (1.258.2)
+      g.clip = 1; // נחתך לחלונות התצוגה, בלי מסגרות של אריחי תמונה (1.259)
+      g.tilesV = 1; if (r.tiles && r.tiles.length) g.tiles = r.tiles; // אריחי תמונה שבגיליון (1.261), מצוירים לפי הזום
       out = { geom: g };
     }
     else if (/^pdf$/i.test(ext)) out = await F.parsePdf(await file.arrayBuffer(), page);

@@ -25,7 +25,7 @@
     const svGrid = gridIndex(surveyor);
 
     // ---------- מצב ----------
-    let mode = 'mark';          // mark | area | xy | dist | pan (הזזה בלבד, 1.258.2: נגיעה לא מוסיפה עץ)
+    let mode = 'mark';          // mark | area | xy | dist | pan (הזזה בלבד, 1.259: נגיעה לא מוסיפה עץ)
     let selId = null;           // עץ נבחר
     let selPoly = null;         // תחום נבחר
     let moving = false;         // ממתין לנגיעה במיקום החדש
@@ -71,7 +71,7 @@
     const xyBtn = btn('נ.צ', 'נגיעה בנקודה מראה את הנ"צ שלה (רשת ישראל וגוגל), ואפשר להקליד נ"צ ולראות איפה הוא במדידה', () => setMode(mode === 'xy' ? 'mark' : 'xy'));
     let xyPt = null; // הנקודה האחרונה במצב נ.צ
     const distBtn = btn('מרחק', 'מדידת מרחק בין שתי נקודות', () => setMode(mode === 'dist' ? 'mark' : 'dist'));
-    // ori 1.258.2: "יד" להסתכלות בשרטוט בלי שכל נגיעה תוסיף עץ. ברירת המחדל נשארת סימון עצים
+    // ori 1.259: "יד" להסתכלות בשרטוט בלי שכל נגיעה תוסיף עץ. ברירת המחדל נשארת סימון עצים
     const panBtn = btn('✋ הזזה', 'רק הזזה והגדלה של השרטוט: נגיעה לא מוסיפה ולא מסמנת עץ', () => setMode(mode === 'pan' ? 'mark' : 'pan'));
     let measA = null, measB = null; // נקודות מדידת המרחק
     // שכבות שכובו (לפי שם), לכל מדידה
@@ -104,12 +104,12 @@
     if (mono) { monoBtn.textContent = 'צבעים'; monoBtn.classList.add('on'); }
     // כמה קובצי מדידה בסקר: לחיצה על השם מחליפה את הקובץ הראשי
     function planTitle() {
-      const st = 'font-weight:600;min-width:min(160px,30vw);overflow:hidden;text-overflow:ellipsis;white-space:nowrap'; // 1.258.2: הכותרת היא גם מעבר הדפים, שלא תימחץ
+      const st = 'font-weight:600;min-width:min(160px,30vw);overflow:hidden;text-overflow:ellipsis;white-space:nowrap'; // 1.259: הכותרת היא גם מעבר הדפים, שלא תימחץ
       const plans = ctx.plans || [];
       if (plans.length < 2 || !ctx.askChoice) return h('span', { class: 'sp', style: st }, s.plan.name || 'מדידה');
       // ori (1.246.3): פותחים כל קובץ בלי להחליף את הראשי (הראשי = לאקסל ול-DXF בלבד)
       return h('button', { class: 'txt sp', style: st + ';text-align:right', title: 'פתיחת קובץ מדידה אחר', onclick: async () => {
-        // 1.258.2: קודם הדפים של הקובץ הפתוח, אחריהם שאר הקבצים (שורה לקובץ)
+        // 1.259: קודם הדפים של הקובץ הפתוח, אחריהם שאר הקבצים (שורה לקובץ)
         const id = await ctx.askChoice(plans.some(p => p.page != null && !p.file) && plans.length > 1 ? 'איזה דף או קובץ לפתוח?' : 'איזו מדידה לפתוח?', 'העצים שסימנת נשארים באותן קואורדינטות ומופיעים בכל הדפים והקבצים',
           plans.map(p => ({ value: p.id, label: p.label, primary: p.id === s.plan.id, hint: [p.id === s.plan.id ? 'פתוח עכשיו' : null, p.main ? 'ראשי' : null, p.page ? 'עוד לא נפתח' : null, p.file ? 'קובץ אחר' : null].filter(Boolean).join(' · ') || null })));
         if (id && id !== s.plan.id) close({ viewPlan: id });
@@ -190,6 +190,40 @@
     const cad = prepCad(g);
     // שרטוט שהוא תמונה (סריקה, צילום)
     if (g.image && ctx.imageUrl) L.imageOverlay(ctx.imageUrl, [toMap(0, 0), toMap(g.image.w, g.image.h)], { interactive: false, pane: 'tilePane' }).addTo(map).bringToBack();
+    // ori 1.261: תמונה חדה של מה שעל המסך לפי הזום (PDF: הדף מצויר ב-pdf.js, DWFx: אריחי התמונה שבגיליון), כמו MuPDF.
+    // ctx.raster = { box: [x0,y0,x1,y1], basePpu, overview?() -> url, render(box, ppu, stale) -> canvas (פיקסל 0,0 = x0,y1), close() }
+    const R = ctx.raster;
+    let sharpL = null, sharpSeq = 0, sharpT = 0, ovrL = null;
+    const rasterBox = b => [toMap(b[0], b[1]), toMap(b[2], b[3])];
+    if (R && R.overview) R.overview().then(u => {
+      if (!u || !map) return;
+      ovrL = L.imageOverlay(u, rasterBox(R.box), { interactive: false, pane: 'tilePane' }).addTo(map); ovrL.bringToBack();
+    }).catch(e => console.warn('raster overview', e));
+    const dropSharp = () => { if (sharpL) { const u = sharpL._url; map.removeLayer(sharpL); URL.revokeObjectURL(u); sharpL = null; } };
+    function sharpSoon() { clearTimeout(sharpT); sharpSeq++; if (R) sharpT = setTimeout(sharpNow, 350); }
+    async function sharpNow() {
+      const my = ++sharpSeq, z = map.getSize();
+      // המלבן שעל המסך (גם כשהמפה מסובבת: קופסת המפה גדולה מהמסך), בקואורדינטות של השרטוט
+      const cs = [[0, 0], [z.x, 0], [0, z.y], [z.x, z.y]].map(([x, y]) => fromMap(map.containerPointToLatLng(L.point(x, y))));
+      const x0 = Math.max(R.box[0], Math.min(...cs.map(q => q[0]))), x1 = Math.min(R.box[2], Math.max(...cs.map(q => q[0])));
+      const y0 = Math.max(R.box[1], Math.min(...cs.map(q => q[1]))), y1 = Math.min(R.box[3], Math.max(...cs.map(q => q[1])));
+      if (!(x1 > x0 && y1 > y0)) return;
+      const q = fromMap(map.getCenter()), a = map.project(toMap(q[0], q[1])), b = map.project(toMap(q[0] + 1, q[1]));
+      let ppu = Math.hypot(b.x - a.x, b.y - a.y) * Math.min(2, root.devicePixelRatio || 1);
+      if (!(ppu > (R.basePpu || 0) * 1.25)) { dropSharp(); return; } // התמונה השמורה חדה מספיק בזום הזה
+      ppu = Math.min(ppu, 4096 / (x1 - x0), 4096 / (y1 - y0), Math.sqrt(10e6 / ((x1 - x0) * (y1 - y0)))); // גבול זיכרון בטאבלט
+      try {
+        const cv = await R.render([x0, y0, x1, y1], ppu, () => my !== sharpSeq);
+        if (!cv || my !== sharpSeq) return;
+        const blob = await new Promise(r => cv.toBlob(r, 'image/jpeg', 0.9));
+        cv.width = cv.height = 0;
+        if (!blob || my !== sharpSeq) return;
+        const nl = L.imageOverlay(URL.createObjectURL(blob), rasterBox([x0, y0, x1, y1]), { interactive: false, pane: 'tilePane' });
+        nl.once('load', () => { if (my !== sharpSeq) { map.removeLayer(nl); URL.revokeObjectURL(nl._url); return; } dropSharp(); sharpL = nl; });
+        nl.addTo(map);
+      } catch (e) { if (my === sharpSeq) console.warn('raster', e); }
+    }
+    if (R) { map.on('moveend zoomend', sharpSoon); setTimeout(sharpSoon, 500); }
     const v = root.Plan.workView(g) || g.view; // לא g.view: במדידות ישנות הוא כלל גיליונות רחוקים
     const fit = L.latLngBounds([toMap(v[0] + g.ox, v[1] + g.oy), toMap(v[2] + g.ox, v[3] + g.oy)]);
     // חוזרים למקום האחרון שבו עבדו על הסקר הזה
@@ -2030,6 +2064,7 @@
       { const c0 = map.getCenter(), z0 = map.getZoom(); if (Number.isFinite(c0.lat) && Number.isFinite(c0.lng) && Number.isFinite(z0)) DB.setKV(viewKey, { c: c0, z: z0, r: rot }); }
       root.removeEventListener('resize', onResize);
       cancelAnimationFrame(glRaf); glStop();
+      clearTimeout(sharpT); sharpSeq++; dropSharp(); if (ovrL) URL.revokeObjectURL(ovrL._url); if (R && R.close) try { R.close(); } catch (_) {}
       map.remove(); ov.remove();
       $$('.plan-flash').forEach(x => x.remove());
       done(openId || null);

@@ -55,7 +55,7 @@
     const st = { col: 0, fill: false, vis: true, layer: '0', fh: 0, frot: 0, pal: PAL };
     const layers = new Map();
     let units = null, unitName = '', rev = 600;
-    // חלון תצוגה (Viewport + Contour): מה שמחוץ לו לא מצויר בגיליון (1.258.2: רשתות קואורדינטות של כל המודל)
+    // חלון תצוגה (Viewport + Contour): מה שמחוץ לו לא מצויר בגיליון (1.259: רשתות קואורדינטות של כל המודל)
     let clip = null;
     const out = emit;
     emit = it => {
@@ -384,7 +384,20 @@
       if (f) { const w = await f.async('string'), um = /<Units\b[^>]*>/.exec(w.slice(0, 20000)); Un = um && m44(attr(um[0], 'Transform')); }
     }
     if (D && Un) { A = mul(inv(Un), mul(inv(D), A)); kind = 'model'; }
-    const ents = [], stack = [], raw = [];
+    const ents = [], stack = [], raw = [], tiles = [];
+    // מברשות תמונה (ImageBrush) מהמילונים: אריחי תמונה שמוטמעת בגיליון (1.261: מוצגים לפי הזום, ב-raster)
+    const brushes = new Map();
+    const addBrushes = (txt, dir) => {
+      for (const m of txt.matchAll(/<ImageBrush\b[^>]*>/g)) {
+        const a = m[0], key = attr(a, 'x:Key'), src = attr(a, 'ImageSource');
+        if (key && src && !src.startsWith('{')) brushes.set(key, { src: sh.norm(dir, src), bt: parseM(attr(a, 'Transform')) || [1, 0, 0, 1, 0, 0], vp: (attr(a, 'Viewport') || '').split(/[\s,]+/).map(Number) });
+      }
+    };
+    addBrushes(xml.slice(0, 200000), sh.dir);
+    for (const m of xml.slice(0, 200000).matchAll(/<ResourceDictionary\b[^>]*\sSource="([^"]+)"/g)) {
+      const fn = sh.norm(sh.dir, xmlText(m[1])), f = sh.zip.file(fn);
+      if (f) addBrushes(await f.async('string'), fn.replace(/[^/]*$/, ''));
+    }
     let M = [1, 0, 0, 1, 0, 0], fig = null, C = null; // C = אזור החיתוך הנוכחי (Clip של Canvas = חלון תצוגה), בקואורדינטות הסופיות
     const PF = root.PlanFormats;
     // Clip="M ..." -> חיתוך בתוך החיתוך הנוכחי (משאב {StaticResource} לא נתמך: בלי חיתוך)
@@ -410,8 +423,29 @@
       if (tag === 'Path') {
         const d = attr(at, 'Data'), st = colOf(attr(at, 'Stroke')), fl = colOf(attr(at, 'Fill'));
         const T = (x, y) => { const q = app(Mi, x, y); return app(A, q[0], q[1]); };
-        // מילוי במשאב ({StaticResource Rn} = אריח של תמונה, ImageBrush) בלי קו: לא מציירים את המסגרת שלו (1.258.2: מאות אריחים יצרו רשת על כל הדף)
-        if (st == null && /^\s*\{/.test(attr(at, 'Fill') || '')) { if (!self) { stack.push([M, C]); M = Mi; fig = { skip: true, segs: [], T: (x, y) => [x, y] }; } continue; }
+        // מילוי במשאב ({StaticResource Rn} = אריח של תמונה, ImageBrush) בלי קו: לא מציירים את המסגרת שלו (1.259: מאות אריחים יצרו רשת על כל הדף)
+        if (st == null && /^\s*\{/.test(attr(at, 'Fill') || '')) {
+          const k = /StaticResource\s+([^}\s]+)/.exec(attr(at, 'Fill')), b = k && brushes.get(k[1]);
+          if (b && b.vp.length === 4 && b.vp[2] > 0 && b.vp[3] > 0) {
+            // פינות האריח (שמאל-למעלה, ימין-למעלה, שמאל-למטה של התמונה) בקואורדינטות של השרטוט
+            // TileMode=Tile: המברשת חוזרת במחזור של אריח, ולפעמים ההזזה שלה היא אריח אחד מחוץ לצורה (באקספו: אריח למטה).
+            // מזיזים את ראשית המברשת במספר שלם של מחזורים כך שתכסה את הצורה עצמה
+            const bt = b.bt.slice(), [vx, vy, vw, vh] = b.vp, sg = [];
+            pathData(attr(at, 'Data') || '', (x, y) => [x, y], sg);
+            const pts = sg.flatMap(q => q.p);
+            if (pts.length && !bt[1] && !bt[2]) {
+              const px0 = Math.min(...pts.map(q => q[0])), py0 = Math.min(...pts.map(q => q[1]));
+              const pw = bt[0] * vw, ph = bt[3] * vh, ox = bt[0] * vx + bt[4], oy = bt[3] * vy + bt[5];
+              const lx = Math.min(ox, ox + pw), ly = Math.min(oy, oy + ph);
+              if (pw) bt[4] += Math.round((px0 - lx) / Math.abs(pw)) * Math.abs(pw);
+              if (ph) bt[5] += Math.round((py0 - ly) / Math.abs(ph)) * Math.abs(ph);
+            }
+            const Tt = (x, y) => { const q = app(bt, x, y), r = app(Mi, q[0], q[1]); return app(A, r[0], r[1]); };
+            tiles.push({ src: b.src, p: [Tt(vx, vy), Tt(vx + vw, vy), Tt(vx, vy + vh)] });
+          }
+          if (!self) { stack.push([M, C]); M = Mi; fig = { skip: true, segs: [], T: (x, y) => [x, y] }; }
+          continue;
+        }
         const it = { segs: [], st, fl, T, clip: clipOf(at, Mi, C) };
         if (d && !d.startsWith('{')) pathData(d, T, it.segs);
         if (self) raw.push(it); else { stack.push([M, C]); M = Mi; fig = it; }
@@ -445,7 +479,7 @@
       }
       for (const s of it.segs) ents.push(Object.assign({ type: 'LWPOLYLINE', vertices: s.p.map(q => ({ x: q[0], y: q[1] })), flag: 0 }, base(it.st != null ? it.st : it.fl)));
     }
-    return { kind, db: { entities: ents, tables: { STYLE: { entries: [{ name: 'DWF', font: 'arial.ttf' }] }, LAYER: { entries: [] }, BLOCK_RECORD: { entries: [] } }, header: {} } };
+    return { kind, tiles, db: { entities: ents, tables: { STYLE: { entries: [{ name: 'DWF', font: 'arial.ttf' }] }, LAYER: { entries: [] }, BLOCK_RECORD: { entries: [] } }, header: {} } };
   }
 
   // DWF / DWFx -> { db, kind, title, count } של הדף page (0 = הראשון). db במבנה של libredwg, ל-Plan.extract
@@ -463,5 +497,37 @@
     return (isX(u) ? await xsheets(u) : await sheets(u)).map((s, i) => s.title || 'דף ' + (i + 1));
   }
 
-  root.PlanDwf = { parse, pages, readW2d };
+  // אריחי התמונה של גיליון DWFx (g.tiles), מצוירים לפי הזום במסך המדידה (ctx.raster ב-planview.js).
+  // התמונות נקראות מהקובץ המקורי ששמור במכשיר, רק האריחים שבמלבן המבוקש
+  async function raster(bytes, tiles) {
+    if (!root.JSZip) throw new Error('חסר JSZip');
+    const zip = await root.JSZip.loadAsync(bytes);
+    const T = tiles.map(t => { const xs = [t.p[0][0], t.p[1][0], t.p[2][0], t.p[1][0] + t.p[2][0] - t.p[0][0]], ys = [t.p[0][1], t.p[1][1], t.p[2][1], t.p[1][1] + t.p[2][1] - t.p[0][1]]; return Object.assign({ b: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] }, t); });
+    const box = [Math.min(...T.map(t => t.b[0])), Math.min(...T.map(t => t.b[1])), Math.max(...T.map(t => t.b[2])), Math.max(...T.map(t => t.b[3]))];
+    // b = [x0,y0,x1,y1] בשרטוט, ppu = פיקסלים ליחידה. הפיקסל (0,0) של הקנבס = (x0, y1)
+    async function render(b, ppu, stale) {
+      const w = Math.max(1, Math.round((b[2] - b[0]) * ppu)), h = Math.max(1, Math.round((b[3] - b[1]) * ppu));
+      const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+      const cx = cv.getContext('2d');
+      let n = 0;
+      for (const t of T) {
+        if (t.b[2] < b[0] || t.b[0] > b[2] || t.b[3] < b[1] || t.b[1] > b[3]) continue;
+        if (stale && stale()) return null;
+        const f = zip.file(t.src); if (!f) continue;
+        const P = t.p.map(q => [(q[0] - b[0]) * ppu, (b[3] - q[1]) * ppu]);
+        // אריח שיוצא קטן על המסך: מפענחים אותו כבר בגודל הקטן (פחות זיכרון)
+        const sw = Math.hypot(P[1][0] - P[0][0], P[1][1] - P[0][1]), shh = Math.hypot(P[2][0] - P[0][0], P[2][1] - P[0][1]);
+        let bm;
+        try { bm = await createImageBitmap(await f.async('blob'), sw < 600 && shh < 600 ? { resizeWidth: Math.max(1, Math.ceil(sw)), resizeHeight: Math.max(1, Math.ceil(shh)), resizeQuality: 'medium' } : undefined); }
+        catch (e) { continue; }
+        const iw = bm.width, ih = bm.height;
+        cx.setTransform((P[1][0] - P[0][0]) / iw, (P[1][1] - P[0][1]) / iw, (P[2][0] - P[0][0]) / ih, (P[2][1] - P[0][1]) / ih, P[0][0], P[0][1]);
+        cx.drawImage(bm, 0, 0); bm.close && bm.close(); n++;
+      }
+      return n ? cv : null;
+    }
+    return { box, basePpu: 0, render, close() {} };
+  }
+
+  root.PlanDwf = { parse, pages, readW2d, raster };
 })(typeof self !== 'undefined' ? self : globalThis);

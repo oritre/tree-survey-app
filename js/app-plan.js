@@ -74,7 +74,7 @@
     const add = r => { added.push(r); if (!cur.plan) cur.plan = r.p; else cur.planAlt = [...(cur.planAlt || []), r.p]; };
     for (const f of files) {
       // PDF / DWF / DWFx עם כמה דפים: שואלים באיזה דף להתחיל. כל דף שנפתח נשמר כמדידה משלו, אבל בפרטי הסקר הקובץ הוא שורה אחת
-      // והדפים מתחלפים בתוך מסך המדידה (ori 1.258.2: 22 שורות מקובץ אחד היו קשות לעבודה)
+      // והדפים מתחלפים בתוך מסך המדידה (ori 1.259: 22 שורות מקובץ אחד היו קשות לעבודה)
       const names = await Plan.filePages(f);
       if (names.length > 1) {
         const pick = await askPage(f.name, names, false);
@@ -133,7 +133,7 @@
   async function removePlan(p) {
     // הקובץ המקורי נשאר כשדף אחר מאותו קובץ עדיין בסקר
     const used = planList(cur).some(q => q !== p && q.src === p.id);
-    for (const k of [planKey(p), used ? null : 'plandwg:' + p.id, 'planimg:' + p.id, 'planprep:' + p.id].filter(Boolean)) DB.deletePhoto(k).catch(() => {});
+    for (const k of [planKey(p), used ? null : 'plandwg:' + p.id, 'planimg:' + p.id, 'planprep:' + p.id, 'planovr:' + p.id].filter(Boolean)) DB.deletePhoto(k).catch(() => {});
     const alt = (cur.planAlt || []).filter(x => x !== p);
     if (cur.plan === p) { cur.plan = alt[0] || null; cur.planAlt = alt.slice(1); }
     else cur.planAlt = alt;
@@ -192,9 +192,9 @@
       g = JSON.parse(await blob.text());
       await DB.putPhoto({ id: planKey(p), geom: g });
     }
-    // DWF/DWFx/PDF שנקרא לפני 1.258.2: בלי חיתוך לחלונות התצוגה של הגיליון, ומסגרות של אריחי תמונה ציירו רשת על כל הדף.
+    // DWF/DWFx/PDF שנקרא לפני 1.259: בלי חיתוך לחלונות התצוגה של הגיליון, ומסגרות של אריחי תמונה ציירו רשת על כל הדף.
     // קוראים שוב פעם אחת מהקובץ ששמור במכשיר (הקואורדינטות של הדף לא משתנות, העצים נשארים במקום)
-    if (!g.clip && /\.(pdf|dwfx?)$/i.test(p.file || '')) {
+    if ((!g.clip && /\.(pdf|dwfx?)$/i.test(p.file || '')) || (!g.tilesV && /\.dwfx$/i.test(p.file || ''))) { // tilesV: אריחי התמונה (1.261)
       const blob = await planBlob(p).catch(() => null);
       if (blob) {
         try {
@@ -230,6 +230,32 @@
     }
     if (lighter) await DB.putPhoto({ id: planKey(p), geom: g });
     return { g, img };
+  }
+  // ori 1.261 ("ה-PDF באיכות נמוכה", "לא כל השרטוט של ה-DWF עלה"): מקור לתמונה החדה שבמסך המדידה, לפי הזום.
+  // PDF: הדף מצויר ב-pdf.js מהקובץ השמור. DWFx: אריחי התמונה שבגיליון (g.tiles), ותמונה מוקטנת של כולם לזום רחוק (planovr:<id>)
+  async function planRaster(p, g) {
+    const pdf = /\.pdf$/i.test(p.file || '') && g.crs === 'paper', dwfx = /\.dwfx$/i.test(p.file || '') && g.tiles && g.tiles.length;
+    if (!pdf && !dwfx) return null;
+    const blob = await planBlob(p).catch(() => null);
+    if (!blob) return null;
+    const bytes = await blob.arrayBuffer();
+    if (pdf) { const r = await PlanFormats.pdfRaster(bytes, p.page); if (!g.image) r.basePpu = 0; return r; }
+    const r = await PlanDwf.raster(bytes, g.tiles);
+    const w = r.box[2] - r.box[0], hh = r.box[3] - r.box[1], ppu = Math.min(4096 / w, 4096 / hh, Math.sqrt(8e6 / (w * hh)));
+    r.basePpu = ppu;
+    r.overview = async () => {
+      const key = 'planovr:' + p.id, d = await DB.getPhoto(key);
+      let b = d && d.blob;
+      if (!b) {
+        const cv = await r.render(r.box, ppu);
+        if (!cv) return null;
+        b = await new Promise(res => cv.toBlob(res, 'image/jpeg', 0.85)); cv.width = cv.height = 0;
+        if (!b) return null;
+        await DB.putPhoto({ id: key, blob: b });
+      }
+      return URL.createObjectURL(b);
+    };
+    return r;
   }
   // קובץ עם כמה דפים = קבוצה אחת (ori 1.258.2): הדפים שנפתחו הם מדידות נפרדות בנתונים (p.src -> הדף שמחזיק את הקובץ),
   // אבל בפרטי הסקר יש שורה אחת לקובץ, והמעבר בין הדפים בתוך מסך המדידה
@@ -274,8 +300,9 @@
     try { await loadLeaflet(); } catch (e) { toast(e.message, 3000); return; }
     const before = cur.trees.length;
     const imageUrl = pg.img ? URL.createObjectURL(pg.img) : null;
+    const raster = await planRaster(plan, g).catch(e => { console.warn('plan raster', e); return null; });
     const openId = await PlanView.open({
-      survey: sv, geom: g, imageUrl, h, toast, uid, makeTree, focusId,
+      survey: sv, geom: g, imageUrl, raster, h, toast, uid, makeTree, focusId,
       plans: planChoices(plan),
       askNumber, askChoice, save: saveSoon, fileBase: () => fileBase(cur),
       tileLayer: name => tileLayer(...(LAYERS[name] || LAYERS['גוגל – לוויין'])),
