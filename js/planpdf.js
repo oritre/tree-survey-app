@@ -215,7 +215,51 @@
     let z = Math.max(10, Math.min(src.max, Math.floor(Math.log2(156543.03 * cos / mpp))));
     const count = z => { const tm = 256 * 156543.03 * cos / 2 ** z; return (Math.ceil((q.x1 - q.x0) / tm) + 1) * (Math.ceil((q.y1 - q.y0) / tm) + 1); };
     while (z > 12 && count(z) > 900) z--;
-    return { z, tiles: count(z) };
+    const d = o.sharp ? detailOf(o, q, src, z) : null;
+    return { z, tiles: count(z) + (d ? d.list.length : 0), d };
+  }
+  // ori (1.264): אזור גדול (קו ארוך של כמה ק"מ) יוצא בקנה מידה 1:4000 ומעלה, והתצלום ברקע ברזולוציה של 2 מ' לפיקסל.
+  // לכן סביב השרטוט עצמו (קווים, עצים, תחומים) מורידים אריחים חדים (עד 25 ס"מ לפיקסל) מעל התצלום הכללי,
+  // ובשאר הדף נשאר התצלום הכללי. עד 800 אריחים חדים (בערך 20 MB); אם השרטוט רחב מזה, רמה אחת פחות כל פעם
+  const DETAIL_MAX = 800;
+  function detailOf(o, q, src, zb) {
+    const upm = o.upm || 1, g = o.g || {}, hid = o.hidIdx || new Uint8Array(0);
+    // מטרים ברשת ישראל -> פיקסל במפה בזום 0 (קירוב לינארי לפי שלוש פינות הדף: מספיק, כי מוסיפים שוליים של אריח)
+    const ll = (x, y) => root.Plan.toLL(x * upm, y * upm);
+    const A = ll(q.x0, q.y0), B = ll(q.x1, q.y0), C = ll(q.x0, q.y1);
+    const px = c => [lon2x(c[1], 0), lat2y(c[0], 0)];
+    const a = px(A), b = px(B), c = px(C), w = q.x1 - q.x0 || 1, hh = q.y1 - q.y0 || 1;
+    const ux = (b[0] - a[0]) / w, uy = (b[1] - a[1]) / w, vx = (c[0] - a[0]) / hh, vy = (c[1] - a[1]) / hh;
+    const in0 = (x, y) => x >= q.x0 && x <= q.x1 && y >= q.y0 && y <= q.y1;
+    const cos = Math.cos(A[0] * Math.PI / 180);
+    for (let z = Math.min(src.max, 19); z > zb; z--) {
+      const k = 2 ** z / 256, tm = 256 * 156543.03 * cos / 2 ** z, step = tm / 3;
+      const set = new Set();
+      let over = false;
+      const mark = (x, y) => {
+        if (!in0(x, y)) return;
+        const dx = x - q.x0, dy = y - q.y0;
+        const tx = Math.floor((a[0] + dx * ux + dy * vx) * k), ty = Math.floor((a[1] + dx * uy + dy * vy) * k);
+        for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) set.add((tx + i) + ',' + (ty + j));
+        if (set.size > DETAIL_MAX) over = true;
+      };
+      const seg = (x0, y0, x1, y1) => {
+        const n = Math.ceil(Math.hypot(x1 - x0, y1 - y0) / step);
+        for (let i = 0; i <= n && !over; i++) mark(x0 + (x1 - x0) * i / (n || 1), y0 + (y1 - y0) * i / (n || 1));
+      };
+      (g.paths || []).forEach((p, i) => {
+        if (over || (g.pl && hid[g.pl[i]])) return;
+        for (let kk = 0; kk + 1 < p.length && !over; kk += 2) {
+          const x = (p[kk] + g.ox) / upm, y = (p[kk + 1] + g.oy) / upm;
+          if (kk + 3 < p.length) seg(x, y, (p[kk + 2] + g.ox) / upm, (p[kk + 3] + g.oy) / upm); else mark(x, y);
+        }
+      });
+      for (const t of (o.s && o.s.trees) || []) if (!over && t.px != null && t.py != null && !t.ref) mark(t.px / upm, t.py / upm);
+      for (const t of o.surveyor || []) if (!over) mark(t.x / upm, t.y / upm);
+      for (const pl of (o.s && o.s.planPolys) || []) if (!over && !pl.ref && pl.pts) pl.pts.forEach((v, i) => { const u = pl.pts[(i + 1) % pl.pts.length]; seg(v[0] / upm, v[1] / upm, u[0] / upm, u[1] / upm); });
+      if (!over && set.size) return { z, list: [...set].map(s => s.split(',').map(Number)) };
+    }
+    return null;
   }
   // לפני ההפקה: כמה עמודים, גודל הדף והערכה של גודל הקובץ
   function estimate(o) {
@@ -328,20 +372,25 @@
       ops.push(rgbOp({ r: 1, g: 1, b: 1 }, true), P.rectangle(F.x, F.y, F.w, F.h), P.fill(), P.popGraphicsState());
       flush();
       if (o.aerial && o.itm) {
-        const { z } = zoomOf(o, q, src);
+        const { z, d } = zoomOf(o, q, src);
         const corners = [[q.x0, q.y0], [q.x1, q.y0], [q.x0, q.y1], [q.x1, q.y1]].map(([x, y]) => root.Plan.toLL(x * upm, y * upm));
         const tx0 = Math.floor(Math.min(...corners.map(c => lon2x(c[1], z))) / 256), tx1 = Math.floor(Math.max(...corners.map(c => lon2x(c[1], z))) / 256);
         const ty0 = Math.floor(Math.min(...corners.map(c => lat2y(c[0], z))) / 256), ty1 = Math.floor(Math.max(...corners.map(c => lat2y(c[0], z))) / 256);
         const list = [];
         for (let tx = tx0; tx <= tx1; tx++) for (let ty = ty0; ty <= ty1; ty++) list.push([tx, ty]);
-        // הורדה במקביל (6 בכל פעם)
+        // התצלום הכללי, ומעליו האריחים החדים סביב השרטוט (detailOf)
+        await drawTiles(z, list);
+        if (d) await drawTiles(d.z, d.list);
+      }
+      async function drawTiles(z, list) {
+        // הורדה במקביל (8 בכל פעם)
         const embed = (tx, ty) => {
           const kk = z + '/' + tx + '/' + ty;
           if (!tiles.has(kk)) tiles.set(kk, tileBytes(src.url(tx, ty, z)).then(b => b.png ? doc.embedPng(b.png) : doc.embedJpg(b.jpg)).then(im => { tileOk++; return im; }, () => { tileFail++; return null; }));
           return tiles.get(kk);
         };
         const imgs = [];
-        for (let i = 0; i < list.length; i += 6) imgs.push(...await Promise.all(list.slice(i, i + 6).map(([tx, ty]) => embed(tx, ty))));
+        for (let i = 0; i < list.length; i += 8) imgs.push(...await Promise.all(list.slice(i, i + 8).map(([tx, ty]) => embed(tx, ty))));
         clipF();
         const pt = (px, py) => { const w = root.Plan.fromLL(y2lat(py, z), x2lon(px, z)); return [X(w[0]), Y(w[1])]; };
         list.forEach(([tx, ty], i) => {
@@ -542,7 +591,7 @@
       const mb = e.mb < 1 ? 'פחות מ-1 MB' : `בערך ${Math.round(e.mb)} MB`;
       est.textContent = prefs.mode === 'sheets'
         ? `${e.sheets} דפי ${prefs.paper}${e.pages > e.sheets ? ' + דף מפתח' : ''}, ${mb}`
-        : `דף אחד בגודל ${Math.round(e.W / 10)}×${Math.round(e.H / 10)} ס"מ, ${mb}${e.scale > 500 ? ' (אזור ארוך: פחות פרטים. אפשר להתקרב במסך ולהפיק חלקים)' : ''}`;
+        : `דף אחד בגודל ${Math.round(e.W / 10)}×${Math.round(e.H / 10)} ס"מ, ${mb}${e.scale > 500 ? (prefs.aerial && prefs.sharp && o.itm ? ' (אזור ארוך: התצלום חד סביב השרטוט, ובשאר הדף כללי)' : ' (אזור ארוך: פחות פרטים. אפשר להתקרב במסך ולהפיק חלקים)') : ''}`;
     };
     const seg = (name, opts) => h('div', { class: 'row', style: 'gap:6px;flex-wrap:wrap' }, opts.map(([v, label]) => {
       const b = h('button', { class: 'btn' + (prefs[name] === v ? ' primary' : ''), onclick: () => { prefs[name] = v; [...b.parentNode.children].forEach(x => x.classList.toggle('primary', x === b)); upd(); } }, label);
@@ -601,5 +650,5 @@
     document.body.append(box);
   }
 
-  root.PlanPdf = { dialog, build, estimate, _t: { tile, placeLabels, srcOf, layout } };
+  root.PlanPdf = { dialog, build, estimate, _t: { tile, placeLabels, srcOf, layout, zoomOf } };
 })(self);
