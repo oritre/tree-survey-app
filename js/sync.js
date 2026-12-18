@@ -613,6 +613,8 @@
   }
 
   async function pushData(s) {
+    // (1.266) עותק בלי מזהה הקובץ, כשבתיקייה כבר יש "נתוני סקר.json" של אותו סקר: קודם ממזגים, ורק אז מעלים
+    if (!s.odDataId && s.odFolderId && await adoptData(s) && (await pull(s)) === 'busy') return;
     const hash = hashSurvey(s), full = syncHash(s);
     if (s.odDataHash === hash && s.odSyncHash === full) return;
     const text = JSON.stringify(s, null, 1);
@@ -691,8 +693,29 @@
 
   // מוריד את הגרסה מהענן אם מכשיר אחר שינה אותה, וממזג לתוך s (באותו אובייקט, כדי שהמסך הפתוח יראה אותו).
   // מחזיר 'deleted' אם הסקר נמחק במכשיר אחר, 'busy' אם עורכים אותו עכשיו (ננסה בסבב הבא), true אם השתנה
+  // (1.266, ori: "גן בית הכרם המכללה" חזר לדף הבית) עותק של סקר שיש לו תיקייה בענן אבל אין לו את מזהה "נתוני סקר.json"
+  // (למשל נוסף ממכשיר אחר מהגרסה הראשונה של הקובץ, שנכתבה לפני שהיה לה מזהה) לא משך אף פעם עדכונים, לא ראה שהסקר הסתיים,
+  // ובעריכה הבאה דרס את הקובץ בענן בגרסה הישנה (הסקר חזר ל"לא הסתיים" בכל המכשירים). כאן מוצאים את הקובץ בתיקייה,
+  // ובודקים שהוא של אותו סקר, כדי שהמשיכה והמיזוג ירוצו לפני כל העלאה
+  const adoptTried = new Set();
+  async function adoptData(s) {
+    if (s.odDataId) return true;
+    if (!s.odFolderId || adoptTried.has(s.id)) return false;
+    adoptTried.add(s.id);
+    const f = await OD.findFile(s.odFolderId, 'נתוני סקר.json');
+    if (!f) return false;
+    const b = await OD.download(f.id);
+    let r = null;
+    try { r = b && JSON.parse(await b.text()); } catch (_) {}
+    if (!r || r.id !== s.id) return false;
+    s.odDataId = f.id; s.odDataVer = null; // הגרסה בענן לא ידועה: המשיכה הבאה מורידה וממזגת
+    await DB.putSurvey(s, false);
+    log('info', 'לסקר חסר הקישור לנתונים בענן: נמצא ומוזג לפני ההעלאה', s);
+    return true;
+  }
+
   async function pull(s) {
-    if (!s.odDataId || s.deleted) return false;
+    if (s.deleted || !(await adoptData(s))) return false;
     const meta = await OD.api('GET', `/files/${s.odDataId}?fields=version,trashed&supportsAllDrives=true`);
     if (!meta || meta.trashed || meta.version == null) return false;
     const ver = String(meta.version);
@@ -777,6 +800,8 @@
       for (const t of s.trees || []) for (const p of t.photos || []) {
         if (!(await DB.getPhoto(p.id))) await DB.putPhoto({ id: p.id, thumb: null, w: p.w, h: p.h, cloud: true });
       }
+      // (1.266) הגרסה הראשונה של הקובץ נכתבת לפני שיש לה מזהה: בלי זה העותק כאן לא היה מושך עדכונים אף פעם
+      s.odDataId = s.odDataId || e.dataId; s.odFolderId = s.odFolderId || e.folderId;
       s.odDataVer = String(meta.version); s.odDataHash = hashSurvey(s); s.odSyncHash = syncHash(s); s.finishPending = false;
       await DB.putSurvey(s, false);
       added++;
@@ -1478,7 +1503,7 @@
     async refresh(id) {
       if (!navigator.onLine || running || !(await OD.connected())) return null;
       const s = await DB.getSurvey(id);
-      if (!s || !s.odDataId) return s || null;
+      if (!s || (!s.odDataId && !s.odFolderId)) return s || null;
       holding.set(id, s);
       const p = pull(s).catch(() => false).finally(() => { if (holding.get(id) === s && !running) holding.delete(id); });
       await Promise.race([p, new Promise(r => setTimeout(r, 4000))]);
