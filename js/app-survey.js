@@ -17,7 +17,7 @@
   }
 
   // שם המוסד, רחוב ועיר נשמרים בנפרד, ובכותרת הדוח (F9) מופיעים יחד: "שם, רחוב, עיר"
-  const composeSite = s => [Construction.isConstruction(s) ? '' : s.siteName, s.street, s.city].map(x => (x || '').trim()).filter(Boolean).join(', ');
+  const composeSite = s => [Construction.isConstruction(s) ? '' : s.siteName, s.street, s.city].map(Core.oneLine).filter(Boolean).join(', ');
   function migrateSite(s) {
     if (s.siteName == null && s.street == null && s.city == null) { s.siteName = s.site || ''; s.street = ''; s.city = ''; }
   }
@@ -39,7 +39,7 @@
       el.value = nv;
       try { if (document.activeElement === el) el.setSelectionRange(np, np); } catch (_) {}
     };
-    const inp = (key, attrs) => h('input', Object.assign({
+    const inp = (key, attrs, tag) => h(tag || 'input', Object.assign({
       class: 'in', value: RTL_SLASH.has(key) ? Construction.rtlSlash(cur[key] || '') : cur[key] || '',
       oninput: e => {
         if (RTL_SLASH.has(key)) { slashView(e.target); cur[key] = Construction.plainSlash(e.target.value); } else
@@ -71,6 +71,23 @@
     DB.allSurveys().then(all => { all = all.filter(x => x.id !== cur.id); for (const k in used) used[k] = usedValues(all, k); });
     projectsRecent(cur.id).then(v => { used.projectRecent = v; });
     const sugg = (key, attrs) => key === 'project' ? suggestCombo(inp(key, attrs), () => used.projectRecent || used.project, { arrow: true }) : suggestCombo(inp(key, attrs), () => used[key]);
+    // (1.265, ori) רחוב ומספר: Enter = שורה חדשה (למשל שם תכנית ארוך). השדה גדל עם השורות. בכותרת האקסל (B7) וב-PDF של
+    // סקר לבנייה השורות נשמרות; בכל השאר (שם הקובץ, כותרת המסך, חיפוש, דוח בטיחות) הן מתחברות לשורה אחת
+    const streetArea = () => {
+      const ta = inp('street', { rows: 1, class: 'in oneline', 'data-clear': '', placeholder: 'למשל: הנרקיס 5 (Enter = שורה נוספת)' }, 'textarea');
+      const fit = () => { ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 2 + 'px'; };
+      // עד שתי שורות (יותר לא נכנס בכותרת האקסל): Enter שלישי לא עושה כלום, והדבקה עם עוד שורות מתחברת לשורה השנייה
+      ta.addEventListener('keydown', e => { if (e.key === 'Enter' && ta.value.includes('\n')) e.preventDefault(); }, true);
+      ta.addEventListener('input', () => {
+        const v = ta.value, i = v.indexOf('\n');
+        if (i >= 0 && v.indexOf('\n', i + 1) >= 0) { const p = ta.selectionStart; ta.value = v.slice(0, i + 1) + v.slice(i + 1).replace(/\n/g, ' '); try { ta.setSelectionRange(p, p); } catch (_) {} }
+        fit();
+      }, true);
+      // ה-X שבפוקוס מצר את השדה (שורה ארוכה נשברת): מחשבים גובה שוב בכניסה וביציאה
+      for (const ev of ['focus', 'blur']) ta.addEventListener(ev, () => setTimeout(fit, 0));
+      setTimeout(fit, 0);
+      return suggestCombo(ta, () => used.street);
+    };
     // (1.196.0, ori) מסמכי הרשימות שהסקר שייך אליהן (אישורי כניסה וכו'): נפתחים כאן, וסגירה חוזרת לפרטי הסקר
     const docsBtn = h('span', { class: 'survey-docs', style: 'display:contents' });
     if (window.WorkLists && WorkLists.docLists) WorkLists.docLists(cur).then(ls => {
@@ -100,9 +117,9 @@
         docsBtn),
       build ? null : field('שם המוסד / האתר', inp('siteName', { placeholder: 'למשל: גן חצב' })),
       h('div', { class: 'row', style: 'align-items:stretch' },
-        h('div', { style: 'flex:2;min-width:200px' }, field('רחוב ומספר', sugg('street', { placeholder: 'למשל: הנרקיס 5' }))),
+        h('div', { style: 'flex:2;min-width:200px' }, field('רחוב ומספר', streetArea())),
         h('div', { style: 'flex:1;min-width:160px' }, field('עיר', sugg('city', { placeholder: 'למשל: ירושלים' })))),
-      h('div', { class: 'muted small' }, build ? 'בכותרת האקסל (B7): רחוב ועיר.' : 'בכותרת הדוח: שם המוסד בשורה הראשונה, ומתחתיו רחוב ועיר.'),
+      h('div', { class: 'muted small' }, build ? 'בכותרת האקסל (B7): רחוב ועיר. כתובת או שם תכנית ארוכים: Enter = שורה שנייה.' : 'בכותרת הדוח: שם המוסד בשורה הראשונה, ומתחתיו רחוב ועיר.'),
       h('div', { class: 'row', style: 'align-items:stretch' },
         build ? null : h('div', { style: 'flex:1;min-width:200px' }, field('סמל מוסד (אם יש)', inp('code', { inputmode: 'numeric' }))),
         h('div', { style: 'flex:1;min-width:200px' }, field('תאריך הסקר', inp('date', { type: 'date' })))),

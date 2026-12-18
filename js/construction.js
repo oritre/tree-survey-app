@@ -9,6 +9,15 @@
   const rtlSlash = v => plainSlash(v).replace(/[^\s,]+/g, w => w.includes('/') && /[\u05d0-\u05ea]/.test(w) ? w.replace(/\//g, '\u200f/\u200f') : w);
   const isTaba = s => !!s && s.purpose === 'taba';
   const titleOf = s => isTaba(s) ? 'סקר עצים לתב"ע' : 'סקר  עצים להיתר בניה';
+  // (1.265, ori) שורת הכתובת בכותרת (B7, PDF): רחוב ומספר בכמה שורות (Enter בשדה) נשאר בשורות, והעיר אחרי השורה האחרונה
+  // (עד שתי שורות: יותר לא נכנס בעמוד 1 של האקסל. השדה עצמו לא מקבל שורה שלישית)
+  const siteText = s => {
+    const st = String(s.street || '');
+    if (!st.includes('\n')) return s.site || '';
+    const ls = st.split('\n').map(x => x.replace(/\s+/g, ' ').trim()).filter(Boolean);
+    const lines = ls.length > 2 ? ls[0] + '\n' + ls.slice(1).join(' ') : ls.join('\n');
+    return [lines, String(s.city || '').trim()].filter(Boolean).join(', ');
+  };
   // שורה 2 בכותרת: גוש וחלקה, או מספר תכנית. כשלא מולא כלום: ריקה
   function idLine(s) {
     // מספר תכנית כמו "הר/מק/1400/2א": סימן כיוון מימין לשמאל (RLM) סביב כל "/", כדי שהחלקים יוצגו לפי הסדר מימין לשמאל
@@ -536,7 +545,15 @@
     // ori (1.105.0): בלי גוש וחלקה השורה ריקה. בסקר לתב"ע: "תכנית מס'" במקום גוש וחלקה, והכותרת "סקר עצים לתב"ע"
     sheet.set('B2', titleOf(survey));
     sheet.set('B3', idLine(survey) || null);
-    sheet.set('B7', survey.site ? rtlSlash(survey.site) : null);
+    const site = siteText(survey);
+    sheet.set('B7', site ? rtlSlash(site) : null);
+    // כתובת בשתי שורות: גלישת טקסט בתא הממוזג B7:R9. שורה 7 מוסתרת (צהובה), אז שורות 8-9 גדלות (גופן 18 מודגש ≈ 22pt לשורה).
+    // בעמוד 1 אין מקום פנוי (החתימה בשורה 40 עוברת לעמוד 2), אז 25 שורות העצים בעמוד 1 יורדות מ-12.75 ל-11.75 (הגופן 10)
+    if (site.includes('\n')) {
+      await alignCells(zip, sheet, ['B7'], 'horizontal="center" vertical="center" wrapText="1" readingOrder="2"');
+      for (const r of [8, 9]) sheet.height(r, 24);
+      for (const r of TREE_ROWS.slice(0, PAGE1)) sheet.height(r, 11.75);
+    }
     if (survey.date) sheet.set('Q1', dateSerial(survey.date));
 
     // סימון הסקר (מחוץ לאזור ההדפסה): גוגל דרייב מאנדקס את הטקסט שבקובץ, וכך האפליקציה מוצאת את האקסל
@@ -826,7 +843,7 @@
   }
 
   root.Construction = {
-    TYPES, typeOf, isTaba, rtlSlash, plainSlash, titleOf, idLine, TRANSPLANT, transplantOf, STATUSES, statusOf, autoStatus, AUTO_STATUS, manualStatus, validStatus, readStatuses, patchStatuses, dateSerial, markOf, isConstruction, SETTINGS, settingsOf, MEASURES, SCORES, FIELDS, SPECIES, canonSpecies,
+    TYPES, typeOf, isTaba, rtlSlash, plainSlash, titleOf, idLine, siteText, TRANSPLANT, transplantOf, STATUSES, statusOf, autoStatus, AUTO_STATUS, manualStatus, validStatus, readStatuses, patchStatuses, dateSerial, markOf, isConstruction, SETTINGS, settingsOf, MEASURES, SCORES, FIELDS, SPECIES, canonSpecies,
     compute, category, warnings, buildWorkbook, buildYaala, yaalaRow, PHOTO_ASPECT, TREE_ROWS: TREE_ROWS.slice(0, MAX_TREES), MAX_TREES, pagesFor, photoSlots, SLOT_CELLS, pictureName, coveredNums, photoName, manualName,
   };
 })(this);
