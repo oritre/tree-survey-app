@@ -152,6 +152,7 @@ input.in, textarea.in, select.in {
 select.in { appearance: none; -webkit-appearance: none; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%235d6a5a' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E"); background-position: 12px 50%; background-size: 20px 20px; background-repeat: no-repeat; padding-inline-start: 40px; }
 :root[dir="ltr"] select.in { background-position: calc(100% - 12px) 50%; }
 textarea.in { min-height: 96px; resize: vertical; line-height: 1.5; }
+textarea.in.oneline { min-height: 50px; resize: none; overflow: hidden; } /* (1.265) רחוב ומספר: נראה כמו שדה רגיל וגדל עם השורות */
 input.in::placeholder, textarea.in::placeholder { color: var(--muted); opacity: .7; }
 input.in.ghost, textarea.in.ghost { color: var(--muted); } /* (1.254) ערך משוכפל באפור: לחיצה מרוקנת, יציאה בלי כתיבה מחזירה */
 input.in:focus, textarea.in:focus, select.in:focus { outline: none; border-color: var(--accent); box-shadow: var(--ring); }

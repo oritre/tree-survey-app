@@ -242,7 +242,7 @@
         for (const t of care) {
           trees++;
           const num = String(t.num || '').trim();
-          rows.push([s.code || v.code || '', name, s.street || geoStreet(v.street), s.city || v.city || '', /^\d+$/.test(num) ? +num : num, t.species || '', (t.notes || '').trim(), String(t.urgency || '').trim()]);
+          rows.push([s.code || v.code || '', name, Core.oneLine(s.street) || geoStreet(v.street), s.city || v.city || '', /^\d+$/.test(num) ? +num : num, t.species || '', (t.notes || '').trim(), String(t.urgency || '').trim()]);
         }
       }
       if (!inst) return null;
