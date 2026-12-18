@@ -10,6 +10,7 @@
   const extOf = n => ((/\.([a-z0-9]{1,5})$/i.exec(n || '') || [])[1] || '').toLowerCase();
   const kindOf = d => {
     const e = extOf(d.name), t = d.type || '';
+    if (/^(dwg|dxf|dwf|dwfx)$/.test(e)) return 'plan'; // מדידה (1.266, לפני הסוג: DXF מגיע לפעמים כ-image/vnd.dxf). נפתחת במסך המדידה כשיש opts.openPlan
     if (e === 'pdf' || t === 'application/pdf') return 'pdf';
     if (/^image\//.test(t) || /^(jpe?g|png|gif|webp|bmp|heic|heif)$/.test(e)) return 'image';
     if (/^(xlsx|xlsm|xltx|xltm)$/.test(e)) return 'excel';
@@ -18,7 +19,7 @@
     if (/^(txt|md|json|log)$/.test(e) || /^text\//.test(t)) return 'text';
     return 'other';
   };
-  const ICON = { pdf: '📕', image: '🖼', excel: '📗', csv: '📗', word: '📘', text: '📄', other: '📎' };
+  const ICON = { pdf: '📕', image: '🖼', excel: '📗', csv: '📗', word: '📘', text: '📄', plan: '📐', other: '📎' };
   const sizeText = b => b > 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB';
   const live = l => (l.docs || []).filter(d => !d.deleted);
 
@@ -236,6 +237,7 @@
       else if (k === 'excel' || k === 'csv') await showSheets(body, blob, k, h);
       else if (k === 'word') await showWord(body, blob, h, cleanup);
       else if (k === 'text') body.append(h('pre', { class: 'docv-sheet docv-text', dir: 'auto' }, await blob.text()));
+      else if (k === 'plan') body.append(msg('קובץ מדידה. בהצעות מחיר הוא נפתח במסך המדידה; כאן אפשר להוריד או לשתף אותו.'), h('button', { class: 'btn primary', onclick: share }, 'פתח באפליקציה אחרת'));
       else body.append(msg('אי אפשר להציג את סוג הקובץ הזה בתוך האפליקציה.'), h('button', { class: 'btn primary', onclick: share }, 'פתח באפליקציה אחרת'));
     } catch (e) {
       console.error(e);
@@ -504,6 +506,8 @@
   // ---------- חלק במסך הרשימה ----------
   // others(): רשימות פעילות אחרות (לא הסתיימו), לחיפוש מסמכים שכבר הוספו שם
   // opts (1.252, מסמכים של סקר): dir = תיקייה בדרייב, of = 'מהסקר', hint = שורת ההסבר, empty = טקסט כשאין מסמכים
+  // (1.266, הצעות מחיר) openPlan(d, blob) = פתיחה במסך המדידה: DWG/DXF/DWF/DWFx נפתחים שם, ול-PDF ותמונה יש כפתור 📐. onDelete(d) = ניקוי אחרי מחיקה
+  const PLANABLE = /\.(dwg|dxf|dwf|dwfx|pdf|jpe?g|png|webp)$/i;
   function section(l, save, others, opts) {
     opts = opts || {};
     const ui = U(), { h } = ui;
@@ -526,14 +530,22 @@
         h('button', { class: 'btn', title: 'קובץ מהזיכרון של המכשיר', onclick: () => input.click() }, opts.addLabel || '➕ הוסף מהמכשיר'),
         others ? h('button', { class: 'btn', title: 'מסמך שכבר נמצא ברשימה פעילה אחרת', onclick: () => pickOther(l, others, fromOthers) }, '🔎 מרשימות אחרות') : '');
       if (!open_) { box.replaceChildren(head, input); return; }
+      // פתיחה במסך המדידה (רק כשמי שמחזיק את המסמכים יודע לפתוח מדידה)
+      const asPlan = async (b, d) => {
+        b.disabled = true;
+        try { await opts.openPlan(d, await getBlob(d)); draw(); } catch (e) { ui.toast(e.message || String(e), 5000); } finally { b.disabled = false; }
+      };
       const item = d => {
         const k = kindOf(d);
         const pending = !d.gid;
+        const plan = opts.openPlan && k === 'plan';
+        const marked = (d.trees || []).length;
         return h('div', { class: 'wl-doc' },
-          h('button', { class: 'wl-doc-open', title: 'פתח', onclick: ev => { ev.currentTarget.disabled = true; open(d).finally(() => { ev.currentTarget && (ev.currentTarget.disabled = false); }); } },
+          h('button', { class: 'wl-doc-open', title: plan ? 'פתח במסך המדידה' : 'פתח', onclick: ev => { const b = ev.currentTarget; if (plan) return asPlan(b, d); b.disabled = true; open(d).finally(() => { b.disabled = false; }); } },
             h('span', { class: 'wl-doc-ic', 'aria-hidden': 'true' }, ICON[k]),
             h('span', { class: 'wl-doc-name', dir: 'auto' }, d.name),
-            h('span', { class: 'muted small' }, sizeText(d.size || 0) + (d.source ? (d.built ? ' · אקסל הרשימה (נבנה מהשורות ברשימה)' : ' · האקסל שממנו נוצרה הרשימה') : '') + (d.from ? ' · מהרשימה ' + d.from : '') + (pending ? ' · ממתין לגיבוי בדרייב' : ''))),
+            h('span', { class: 'muted small' }, sizeText(d.size || 0) + (marked ? ` · ${marked} עצים סומנו במדידה` : '') + (d.source ? (d.built ? ' · אקסל הרשימה (נבנה מהשורות ברשימה)' : ' · האקסל שממנו נוצרה הרשימה') : '') + (d.from ? ' · מהרשימה ' + d.from : '') + (pending ? ' · ממתין לגיבוי בדרייב' : ''))),
+          opts.openPlan && !plan && PLANABLE.test(d.name || '') ? h('button', { class: 'icon-btn', title: 'פתח כמדידה (סימון וספירת עצים, מרחקים, תצלום אוויר)', 'aria-label': 'פתח כמדידה: ' + d.name, onclick: ev => asPlan(ev.currentTarget, d) }, '📐') : '',
           h('button', { class: 'icon-btn', title: 'הורדה למכשיר', 'aria-label': 'הורדה: ' + d.name, onclick: async ev => {
             const b = ev.currentTarget; b.disabled = true;
             try { ui.downloadFile(await getBlob(d), d.name); } catch (e) { ui.toast(e.message || String(e), 5000); } finally { b.disabled = false; }
@@ -548,6 +560,7 @@
           h('button', { class: 'icon-btn', title: 'מחק', 'aria-label': 'מחק: ' + d.name, onclick: async () => {
             if (!confirm(`למחוק את "${d.name}" ${opts.of || 'מהרשימה'}? (בכל המכשירים. העותק בגוגל דרייב נשאר)`)) return;
             d.deleted = Date.now(); d.u = Date.now(); blobs.delete(d.id); DB.delKV(KEY(d.id)).catch(() => {});
+            if (opts.onDelete) opts.onDelete(d);
             await save(l); draw();
           } }, '✕'));
       };
