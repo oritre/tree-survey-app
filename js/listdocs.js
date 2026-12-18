@@ -10,7 +10,7 @@
   const extOf = n => ((/\.([a-z0-9]{1,5})$/i.exec(n || '') || [])[1] || '').toLowerCase();
   const kindOf = d => {
     const e = extOf(d.name), t = d.type || '';
-    if (/^(dwg|dxf|dwf|dwfx)$/.test(e)) return 'plan'; // מדידה (1.266, לפני הסוג: DXF מגיע לפעמים כ-image/vnd.dxf). נפתחת במסך המדידה כשיש opts.openPlan
+    if (/^(dwg|dxf|dwf|dwfx)$/.test(e)) return 'plan'; // מדידה (1.267, לפני הסוג: DXF מגיע לפעמים כ-image/vnd.dxf). נפתחת במסך המדידה כשיש opts.openPlan
     if (e === 'pdf' || t === 'application/pdf') return 'pdf';
     if (/^image\//.test(t) || /^(jpe?g|png|gif|webp|bmp|heic|heif)$/.test(e)) return 'image';
     if (/^(xlsx|xlsm|xltx|xltm)$/.test(e)) return 'excel';
@@ -506,7 +506,7 @@
   // ---------- חלק במסך הרשימה ----------
   // others(): רשימות פעילות אחרות (לא הסתיימו), לחיפוש מסמכים שכבר הוספו שם
   // opts (1.252, מסמכים של סקר): dir = תיקייה בדרייב, of = 'מהסקר', hint = שורת ההסבר, empty = טקסט כשאין מסמכים
-  // (1.266, הצעות מחיר) openPlan(d, blob) = פתיחה במסך המדידה: DWG/DXF/DWF/DWFx נפתחים שם, ול-PDF ותמונה יש כפתור 📐. onDelete(d) = ניקוי אחרי מחיקה
+  // (1.267, הצעות מחיר) openPlan(d, blob) = פתיחה במסך המדידה: DWG/DXF/DWF/DWFx נפתחים שם, ול-PDF ותמונה יש כפתור 📐. onDelete(d) = ניקוי אחרי מחיקה
   const PLANABLE = /\.(dwg|dxf|dwf|dwfx|pdf|jpe?g|png|webp)$/i;
   function section(l, save, others, opts) {
     opts = opts || {};
