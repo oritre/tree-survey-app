@@ -246,11 +246,40 @@
           h('div', { class: 'muted small' }, 'תבנית: ' + q.tplName),
           h('div', {}, h('label', { class: 'f' }, 'תאריך'), dateIn)),
         seg, content,
+        docsCard(q),
         h('div', { class: 'card stack' },
           h('div', {}, h('label', { class: 'f', for: 'qName' }, 'שם הקובץ בדרייב'), nameIn,
             h('div', { class: 'muted small' }, 'ריק = ' + (q.blocks.some(b => b.inst) ? 'שם המוסד' : 'הכתובת') + '. אפשר לכתוב כאן שם אחר.'))),
         actions(q)));
     saveWordOn().then(v => { const c = $('#qSaveWord'); if (c) c.checked = v; });
+  }
+
+  // ---------- מסמכים ומדידות של ההצעה (1.267, ori) ----------
+  // מדידה, תוכניות וכל קובץ שקיבלתי לקראת ההצעה. נשארים בהצעה בלבד (לא עוברים לסקר), נשמרים במכשיר ומגובים בדרייב:
+  // <תיקיית ההצעות של השנה והסוג> / מסמכים / <שם ההצעה>. DWG/DXF/DWF/DWFx (ו-PDF/תמונה בכפתור 📐) נפתחים במסך המדידה
+  const DOCS_DIR = 'מסמכים';
+  function docsCard(q) {
+    const sec = ListDocs.section(q, () => saveQuote(q), null, {
+      of: 'מההצעה', drop: true, askName: true, addLabel: '➕ הוסף מסמך או מדידה',
+      hint: 'מדידה (DWG, DXF, DWF, DWFx, PDF), תוכניות וכל קובץ. נשארים רק בהצעה, נפתחים בתוך האפליקציה',
+      empty: 'אין עדיין מסמכים להצעה הזו. אפשר להוסיף מדידה (DWG, DXF, DWF, DWFx, PDF), וורד, אקסל, תמונות וכל קובץ אחר, או לגרור קבצים לכאן.',
+      dir: async x => OD.path([...(await drivePath(x)), DOCS_DIR, U().safeName(nameOf(x)) || 'הצעה']),
+      openPlan: (d, blob) => openDocPlan(d, blob, () => saveQuote(q)),
+      onDelete: d => dropDocPlan(d) });
+    sec.el.classList.add('quote-docs');
+    return sec.el;
+  }
+  // שכפול הצעה: המסמכים מועתקים עם מזהה חדש (מחיקה בעותק לא מוחקת מהמקור). השרטוט שנקרא לא מועתק (נקרא שוב בפתיחה)
+  async function copyDocs(c) {
+    const out = [];
+    for (const d of (c.docs || []).filter(x => !x.deleted)) {
+      const n = Object.assign({}, d, { id: Quotes.uid(), src: d.src || d.id, added: Date.now(), u: Date.now() });
+      delete n.pages;
+      const b = await DB.getKV('wlDoc:' + d.id, null).catch(() => null);
+      if (b) { await DB.setKV('wlDoc:' + n.id, b); delete n.gid; } // יגובה לתיקיית העותק
+      out.push(n);
+    }
+    c.docs = out.length ? out : undefined;
   }
 
   function field(label, input, hint) {
@@ -511,9 +540,10 @@
         btn('⧉ שכפול ההצעה', async () => {
           const c = JSON.parse(JSON.stringify(q));
           Object.assign(c, { id: Quotes.uid(), created: Date.now(), date: today(), name: q.name ? q.name + ' (עותק)' : '', savedAt: null });
+          await copyDocs(c);
           await saveQuote(c); go('#/quotes/' + encodeURIComponent(c.id));
         }),
-        btn('🗑 מחיקה', async () => { if (!confirm('למחוק את ההצעה מהאפליקציה? (מה שנשמר בדרייב נשאר)')) return; await deleteQuote(q.id); go('#/quotes'); }, 'danger')));
+        btn('🗑 מחיקה', async () => { if (!confirm('למחוק את ההצעה מהאפליקציה? (מה שנשמר בדרייב נשאר)')) return; await deleteQuote(q.id); for (const d of q.docs || []) dropDocPlan(d); ListDocs.dropLocal(q).catch(() => {}); go('#/quotes'); }, 'danger')));
   }
 
   // ---------- חיפוש הצעות בדרייב ----------
