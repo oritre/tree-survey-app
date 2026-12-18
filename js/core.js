@@ -310,8 +310,10 @@
   }
 
   // שם המוסד (F9) וכתובת (D10) בדוח. סקר ישן עם שדה אתר אחד: הכול נכנס לשם
+  // (1.265, ori) "רחוב ומספר" יכול להיות בכמה שורות (שם תכנית ארוך). בכל מקום של שורה אחת (שם קובץ, D10, חיפוש) השורות מתחברות ברווח
+  const oneLine = x => String(x || '').replace(/\s*\n\s*/g, ' ').trim();
   function placeOf(s) {
-    const t = x => (x || '').trim();
+    const t = oneLine;
     if (s.siteName == null && s.street == null && s.city == null) return { name: t(s.site), address: '' };
     return { name: t(s.siteName), address: [t(s.street), t(s.city)].filter(Boolean).join(', ') };
   }
@@ -333,7 +335,7 @@
     return [s.project, s.city, s.street, s.siteName, s.site].some(x => /ירושלי?ים|jerusalem/i.test(x || ''));
   }
 
-  const api = { placeOf, codesOf, pinesOn, pineRef, isJerusalem, TREE_ROWS, MAX_TREES, MAX_SLOTS, MAX_PRINTED, BASE_PRINTED, PER_EXTRA_PAGE, normNum, expandNum, firstNum, isPine, pinePlural, pineCount, pineMissing, jValue, hasContent,
+  const api = { placeOf, oneLine, codesOf, pinesOn, pineRef, isJerusalem, TREE_ROWS, MAX_TREES, MAX_SLOTS, MAX_PRINTED, BASE_PRINTED, PER_EXTRA_PAGE, normNum, expandNum, firstNum, isPine, pinePlural, pineCount, pineMissing, jValue, hasContent,
     sortTrees, sortByNum, manualOrder, splitActive, slotsOf, photoForSlot, groupKey, photoSub, normalizePhotos, ensureReportPhoto, reportSlots, photoLabel,
     nextNum, freeNum, usedNums, renumber, warnings, OK, DEFAULT_URGENCY, isOk, urgencyCell, notesCell, setUrgency };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Core = api;

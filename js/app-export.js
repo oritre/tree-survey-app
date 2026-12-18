@@ -476,7 +476,7 @@
       return safeName(`${s.code}_${d.getFullYear()}_${String(d.getMonth() + 1).padStart(2, '0')}_${String(d.getDate()).padStart(2, '0')}_26`) + k;
     }
     // ירושלים: סמל מוסד, שם מוסד וכתובת בלי עיר. אחרים: שם מוסד, כתובת ועיר
-    const parts = nr === 'jlm' || (!nr && /ירושלים/.test(proj)) ? [s.code, s.siteName, s.street] : [s.siteName, s.street, s.city];
+    const parts = (nr === 'jlm' || (!nr && /ירושלים/.test(proj)) ? [s.code, s.siteName, s.street] : [s.siteName, s.street, s.city]).map(Core.oneLine);
     return safeName(nameRepl(s, parts.filter(Boolean).join(' ')) || s.site || 'סקר בטיחות עצים') + k;
   }
 
@@ -606,7 +606,7 @@
   // כמה סקרים: "סקרי עצים <שנה> <מקום>, <מקום>…", ובגוף רשימת המקומות
   function whereOf(s) {
     const place = Core.placeOf(s);
-    return [s.siteName, s.street, s.city].filter(Boolean).join(' ') || [place.name, place.address].filter(Boolean).join(' ') || s.site || '';
+    return [s.siteName, s.street, s.city].map(Core.oneLine).filter(Boolean).join(' ') || [place.name, place.address].filter(Boolean).join(' ') || s.site || '';
   }
   function mailText(surveys) {
     const y = new Date().getFullYear();
