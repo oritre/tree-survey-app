@@ -263,10 +263,11 @@
   }
   // ori 1.261 ("ה-PDF באיכות נמוכה", "לא כל השרטוט של ה-DWF עלה"): מקור לתמונה החדה שבמסך המדידה, לפי הזום.
   // PDF: הדף מצויר ב-pdf.js מהקובץ השמור. DWFx: אריחי התמונה שבגיליון (g.tiles), ותמונה מוקטנת של כולם לזום רחוק (planovr:<id>)
-  async function planRaster(p, g) {
+  // blobOf: מאיפה הקובץ המקורי (ברירת מחדל: מדידה של הסקר. מדידה של הצעת מחיר: המסמך עצמו)
+  async function planRaster(p, g, blobOf) {
     const pdf = /\.pdf$/i.test(p.file || '') && g.crs === 'paper', dwfx = /\.dwfx$/i.test(p.file || '') && g.tiles && g.tiles.length;
     if (!pdf && !dwfx) return null;
-    const blob = await planBlob(p).catch(() => null);
+    const blob = await (blobOf || planBlob)(p).catch(() => null);
     if (!blob) return null;
     const bytes = await blob.arrayBuffer();
     if (pdf) { const r = await PlanFormats.pdfRaster(bytes, p.page); if (!g.image) r.basePpu = 0; return r; }
@@ -352,4 +353,62 @@
     if (!treeById(curTreeId)) autoPickTree();
     if (before !== cur.trees.length || tab !== 'trees') { renderSurvey(); return; }
     renderTreeList(); renderEditor();
+  }
+
+  // ---------- מדידה שהיא מסמך (הצעת מחיר, 1.266) ----------
+  // ori: בהצעת מחיר מעלים מדידה (DWG / DXF / DWF / DWFx / PDF / תמונה) בלי שתגיע לסקר. הקובץ עצמו שמור כמסמך (ListDocs),
+  // השרטוט שנקרא נשמר במכשיר (plan:qd-<doc>-<page>), והעצים שסומנו עליו (ספירה להצעה) נשמרים במסמך: d.trees, d.planPolys, d.planBound.
+  // d.pages[k] = פרטי המדידה של כל דף שנפתח, d.pageNames = שמות הדפים. save() שומר את מי שמחזיק את המסמך
+  const docPlanKeys = d => Object.values(d.pages || {}).flatMap(p => [planKey(p), 'planimg:' + p.id, 'planprep:' + p.id, 'planovr:' + p.id]);
+  async function dropDocPlan(d) { for (const k of docPlanKeys(d)) await DB.deletePhoto(k).catch(() => {}); }
+  async function openDocPlan(d, blob, save, k) {
+    if (!PLAN_EXT.test(d.name || '')) { toast('אפשר לפתוח כמדידה רק DWG, DXF, DWF, DWFx, PDF או תמונה', 3500); return; }
+    const file = new File([blob], d.name, { type: blob.type || d.type || 'application/octet-stream' });
+    d.pages = d.pages || {};
+    if (!d.pageNames) { d.pageNames = await Plan.filePages(file); }
+    const names = d.pageNames, multi = names.length > 1;
+    if (k == null) k = d.page != null ? d.page : 0;
+    // דף שכבר נקרא במכשיר הזה: מהמטמון. אחרת קוראים (בקובץ עם כמה דפים: מדלגים על דף שער בלי קווים)
+    let p = d.pages[k], got = p && await DB.getPhoto(planKey(p)).catch(() => null), g = got && got.geom;
+    if (!g) {
+      toast('קורא את המדידה…', 2500);
+      for (let i = k; i < (multi ? names.length : k + 1); i++) {
+        let r;
+        try { r = await Plan.parseFileBg(file, multi ? i : undefined); } catch (e) { console.error(e); if (!multi || i === names.length - 1) { alert(`לא הצלחתי לקרוא את ${d.name}: ` + e.message); return; } continue; }
+        if (!r.geom.paths.length && !r.geom.image) { if (multi && i < names.length - 1) continue; toast(`לא נמצאו קווים בקובץ ${d.name}`, 3500); return; }
+        k = i; g = r.geom;
+        const old = d.pages[k];
+        p = { id: 'qd-' + d.id + '-' + k, name: g.name, file: d.name, crs: g.crs, treeBlock: g.treeBlock, gv: g.v || 1 };
+        if (multi) { p.page = k; p.pageName = names[k] || 'דף ' + (k + 1); p.name = g.name + ' · ' + p.pageName; }
+        if (g.crs === 'paper') { p.scale = (old && old.scale) || 250; if (old && old.cal) p.cal = old.cal; }
+        await DB.putPhoto({ id: planKey(p), geom: g });
+        if (r.image) await DB.putPhoto({ id: 'planimg:' + p.id, blob: r.image });
+        d.pages[k] = p;
+        break;
+      }
+      if (!g) return;
+    }
+    d.page = k;
+    await save();
+    try { await loadLeaflet(); } catch (e) { toast(e.message, 3000); return; }
+    const im = g.image ? await DB.getPhoto('planimg:' + p.id).catch(() => null) : null;
+    const imageUrl = im && im.blob ? URL.createObjectURL(im.blob) : null;
+    const raster = await planRaster(p, g, async () => blob).catch(e => { console.warn('plan raster', e); return null; });
+    // "סקר" קטן בשביל מסך המדידה: רק העצים והתחומים של המסמך
+    const sv = { id: 'qdoc:' + d.id, plan: p, trees: d.trees || [], planPolys: d.planPolys || [], planBound: d.planBound };
+    const keep = () => { d.trees = sv.trees; d.planPolys = sv.planPolys; d.planBound = sv.planBound; d.u = Date.now(); };
+    const stem = (d.name || 'מדידה').replace(/\.[a-z0-9]{1,5}$/i, '');
+    const res = await PlanView.open({
+      survey: sv, geom: g, imageUrl, raster, h, toast, uid,
+      makeTree: () => ({ id: uid(), num: '', species: '', notes: '', urgency: '', pines: null, split: false, photos: [], created: Date.now() }),
+      plans: multi ? names.map((n, i) => ({ id: i === k ? p.id : 'pg:' + i, label: n })) : [],
+      askNumber, askChoice, save: () => { keep(); save(); }, fileBase: () => stem,
+      tileLayer: name => tileLayer(...(LAYERS[name] || LAYERS['גוגל – לוויין'])),
+    });
+    if (imageUrl) URL.revokeObjectURL(imageUrl);
+    keep(); await save();
+    const pg = res && res.viewPlan && /^pg:(\d+)$/.exec(res.viewPlan);
+    if (pg) return openDocPlan(d, blob, save, +pg[1]);
+    const n = sv.trees.length;
+    if (n) toast(`סומנו במדידה ${n} עצים`, 2500);
   }
