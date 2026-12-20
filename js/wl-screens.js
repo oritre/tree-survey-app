@@ -295,7 +295,7 @@
             Object.assign(l, draft); delete l.raw; delete l.headerRow;
             if (l.project) DB.setKV('lastProject', l.project.trim());
             // סקרים שכבר נפתחו מהרשימה מקבלים את ההחלפות המעודכנות
-            for (const sv of await DB.allSurveys()) if (sv.listRef && sv.listRef.list === l.id && JSON.stringify(sv.nameRepl || []) !== JSON.stringify(l.repl)) { if (l.repl.length) sv.nameRepl = l.repl; else delete sv.nameRepl; await DB.putSurvey(sv); }
+            for (const sv of await DB.allSurveys()) if (sv.listRef && sv.listRef.list === l.id && JSON.stringify(sv.nameRepl || []) !== JSON.stringify(l.repl)) { if (l.repl.length) sv.nameRepl = l.repl; else delete sv.nameRepl; await DB.putSurvey(sv, false); }
             await save(l); ui.go(back);
           } }, 'שמור'),
           h('button', { class: 'btn', onclick: () => ui.go(back) }, 'ביטול'),
