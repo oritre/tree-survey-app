@@ -21,6 +21,9 @@
   };
   const PINES_BTN = { auto: 'כשיש ברשימה אורנים', on: 'תמיד', off: 'אף פעם' };
 
+  // (1.269, ori) שורת ההסבר של רשימות המשנה. נוספת גם לכישור "ירושלים כללי" שכבר שמור במכשיר (ABOUT_ADD, בטעינה)
+  const ABOUT_SUBS = '• רשימות משנה לפי קב"ט: לכל קב"ט רשימה משלו (צ\'יפים מתחת לרשימה ובמסך הרשימות). בה רק המוסדות שלו: הטבלה, הספירות, המפה וסדר הנסיעה עם מספרים משלו, הורדת אקסל ודוח מנהלים. מוסד שנוסף בה מקבל את הקב"ט שלה. הכל נשמר ברשימה הכללית.';
+  const ABOUT_ADD = { 'jlm-general': [ABOUT_SUBS] };
   const col = (key, label, words, o = {}) => Object.assign({ id: key || uid(), key, label, words, req: false, uniq: false, num: false, why: '' }, o);
   // הכישורים המוכנים: בדיוק ההתנהגות שהייתה בקוד עד 1.169
   const SEEDS = [
@@ -35,7 +38,8 @@
         '• שם הקובץ: סמל מוסד, שם מוסד ורחוב, בלי העיר.\n' +
         '• שורה שכתוב בה "אורנים": הסקר נפתח עם ריכוז אורנים.\n' +
         '• במפת המסלול: הסיכות צבועות לפי קב"ט (צבע קבוע לכל קב"ט בכל הרשימות).\n' +
-        '• במפת המסלול: "מספרים לפי קב"ט": בוחרים קב"ט אחד, רק התחנות שלו ממוספרות ומסודרות, והשאר בנקודות + בלי מספר.',
+        '• במפת המסלול: "מספרים לפי קב"ט": בוחרים קב"ט אחד, רק התחנות שלו ממוספרות ומסודרות, והשאר בנקודות + בלי מספר.\n' +
+        ABOUT_SUBS,
       cols: [
         col('code', 'סמל מוסד', 'סמל', { req: true, uniq: true, num: true, why: 'לפיו מוצאים סקרים קודמים, שכונה וקב"ט, והוא בשם הקובץ' }),
         col('siteName', 'שם המוסד', 'שם מוסד / שם הגן / שם בית ספר / שם', { req: true, why: 'נכנס לדוח ולשם הקובץ' }),
@@ -43,7 +47,7 @@
         col('hood', 'שכונה', 'שכונ', { why: 'תיקייה בדרייב. בלי עמודה: לפי סמל המוסד ברשימות האחרות' }),
         col('kabat', 'קב"ט', 'קב"ט', { req: true, why: 'תיקייה לכל קב"ט בדרייב, מעל השכונה. אין בקובץ? ברשימה "➕ עמודה מקובץ" עם האקסל של הקב"טים' }),
       ],
-      rules: { hood: true, kabat: true, kabatPins: true, kabatNum: true, pines: true, pinesBtn: 'auto', fileName: 'jlm' },
+      rules: { hood: true, kabat: true, kabatPins: true, kabatNum: true, kabatSubs: true, pines: true, pinesBtn: 'auto', fileName: 'jlm' },
     },
     {
       id: 'jlm-pines', name: 'ירושלים אורנים וחדשים', type: 'safety', builtin: true,
@@ -78,11 +82,13 @@
 
   // ---------- אחסון ----------
   let cache = null;
+  // הסבר חדש של כישור מובנה: נוסף לעותק השמור (רק בזיכרון; נשמר כשעורכים את הכישור), בלי לגעת בהסברים שכתבת
+  const aboutAdd = list => { for (const sk of list || []) for (const t of ABOUT_ADD[sk.id] || []) if (!String(sk.about || '').includes(t.slice(0, 30))) sk.about = (sk.about ? sk.about.replace(/\s+$/, '') + '\n' : '') + t; return list; };
   const ready = (async () => {
     try {
       let list = await DB.getKV('jobSkills', null);
       if (!list) { list = JSON.parse(JSON.stringify(SEEDS)); await DB.setKV('jobSkills', list); }
-      cache = list;
+      cache = aboutAdd(list);
     } catch (e) { console.warn('skills', e); cache = JSON.parse(JSON.stringify(SEEDS)); }
     return cache;
   })();
@@ -103,7 +109,7 @@
     for (const s of [...(a || []), ...(b || [])]) { const o = m.get(s.id); if (!o || (s.updated || 0) > (o.updated || 0)) m.set(s.id, s); }
     return [...m.values()];
   }
-  async function setAll(list) { await ready; cache = list; await DB.setKV('jobSkills', cache); }
+  async function setAll(list) { await ready; cache = aboutAdd(list); await DB.setKV('jobSkills', cache); }
 
   // ---------- התאמה לרשימה ----------
   // "ירושל, אורנ / חדש": כל חלק שמופרד בפסיק חייב להופיע, ו-/ בתוך חלק = אחת מהמילים
@@ -311,6 +317,7 @@
         sk.type === 'construction' ? null : chk('hood', '📁 תיקייה לפי שכונה בתוך תיקיית הפרויקט'),
         sk.type === 'construction' ? null : chk('kabat', '📁 תיקייה לפי קב"ט (הראשון) מעל השכונה', 'רק כשיש ברשימה עמודת קב"ט'),
         sk.type === 'construction' ? null : chk('kabatPins', '🎨 במפת המסלול: צבע סיכה לפי קב"ט', 'רק כשיש ברשימה עמודת קב"ט. סימון ברשימה גובר'),
+        sk.type === 'construction' ? null : chk('kabatSubs', '📋 רשימות משנה לפי קב"ט', 'לכל קב"ט רשימה משלו: טבלה, מפה וסדר נסיעה רק עם המוסדות שלו. רק כשיש ברשימה עמודת קב"ט'),
         sk.type === 'construction' ? null : chk('kabatNum', '🔢 במפת המסלול: מספרים לפי קב"ט', 'בוחרים קב"ט אחד שמקבל את מספרי הסדר, והשאר בנקודות + בלי מספר. רק כשיש ברשימה קב"ט'),
         sk.type === 'construction' ? null : chk('pines', '🌲 שורה שכתוב בה "אורנים" פותחת סקר עם ריכוז אורנים'),
         sk.type === 'construction' ? null : field('כפתור "🌲 אורנים ומפות" ברשימה', sel(PINES_BTN, sk.rules.pinesBtn || 'auto', v => { sk.rules.pinesBtn = v; dirty(); })),

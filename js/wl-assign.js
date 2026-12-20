@@ -4,7 +4,8 @@
   // טופס עם כל העמודות של הרשימה (קודם העמודות המשויכות: שם, כתובת, עיר, סמל...). שורה חדשה = כמו שורה מיובאת:
   // נכנסת לסוף המסלול, מקבלת מיקום במפה (חיפוש כתובת במסך המסלול), סטטוס, פתיחת סקר, וסנכרון לשאר המכשירים.
   // סמל שכבר קיים ברשימה אחרת: כפתור שממלא את השדות הריקים משם (וגם המיקום שתוקן ביד עובר אחרי השמירה)
-  function addRowDialog(l, onAdded) {
+  // pre (1.269): ערכים מוכנים לעמודות { colId: ערך } (רשימת משנה: הקב"ט שלה)
+  function addRowDialog(l, onAdded, pre) {
     const ui = U(), { h } = ui;
     const fieldOfCol = new Map();
     for (const f of fieldsOf(l)) colsOf((l.map || {})[f.key]).forEach((c, i, cs) => fieldOfCol.set(c, f.label + (cs.length > 1 ? ` (${i + 1})` : '')));
@@ -20,7 +21,7 @@
       const one = vals.length === 1 && rs.length > 1 && (c.id === cityCol || (l.hide || []).includes(c.id)) ? vals[0] : '';
       const dl = vals.length > 1 && vals.length <= 80 ? h('datalist', { id: 'wl-add-' + c.id }, ...vals.sort((a, b) => a.localeCompare(b, 'he', { numeric: true })).map(v => h('option', { value: v }))) : null;
       if (dl) lists.push(dl);
-      const inp = h('input', { class: 'in', value: one, list: dl ? dl.id : null, 'aria-label': c.name });
+      const inp = h('input', { class: 'in', value: (pre && pre[c.id]) || one, list: dl ? dl.id : null, 'aria-label': c.name });
       inputs.set(c.id, inp);
       fieldsBox.append(h('label', { class: 'stack', style: 'gap:2px' },
         h('span', { class: 'small' }, h('b', {}, c.name), fieldOfCol.has(c.id) ? h('span', { class: 'muted' }, ' ← ' + fieldOfCol.get(c.id)) : null, (l.hide || []).includes(c.id) ? h('span', { class: 'muted' }, ' (מוסתרת בטבלה)') : null),
