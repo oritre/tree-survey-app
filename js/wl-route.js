@@ -4,8 +4,7 @@
   const ROUTE_VIEW = new Map();
   async function renderRoute(host) {
     const ui = U(), { h } = ui;
-    // (1.269) כשעובדים על רשימת משנה של קב"ט (l.numKabat), החזרה היא לטבלה שלה
-    let back = subUrl(host);
+    const back = '#/lists/' + encodeURIComponent(host.id);
     const local = new Map((await DB.allSurveys()).map(s => [s.id, s]));
     // רשימות משניות (l.sides, 1.145 ori): רשימות נפרדות לגמרי שהמוסדות שלהן מוצגים במפה, כדי לראות מי מהם קרוב לתחנה במסלול.
     // לכל רשימה מרחק "קרוב" וצבע סמנים משלה: [{ id, m, color }]. l.side / l.sideM נשארים = הראשונה, בשביל גרסאות ישנות במכשיר אחר
@@ -84,7 +83,6 @@
     const kabFocusOk = (kabatRule(l, 'kabatNum') || kabatSubsOn(l)) && kabatCapable(l, kix);
     if (l.numKabat != null && !kabFocusOk) delete l.numKabat;
     const fk = kabFocusOk && l.numKabat != null ? l.numKabat : null;
-    if (fk != null && l === host && kabatSubsOn(host)) back = subUrl(host, fk);
     const inFocus = id => fk == null || keyOfId(id) === fk;
     const seq = () => fk == null ? l.route : l.route.filter(inFocus);
     const ix = id => seq().indexOf(id);
@@ -356,8 +354,7 @@
             ...ks.map(k => h('option', { value: 'k:' + k, selected: curV === 'k:' + k ? '' : null }, `${k === NO_KAB ? 'ללא קב"ט' : 'קב"ט ' + (kix.names.get(k) || k)} (${kcnt.get(k) || 0})`))) : null,
           lists.length > 1 ? h('optgroup', { label: 'רשימות משניות' }, ...lists.slice(1).map(L => h('option', { value: L.id, selected: curV === L.id ? '' : null }, 'משנית: ' + (L.name || 'רשימה')))) : null);
         const kc = fk != null && fk !== NO_KAB && kabCol(fk);
-        parts.push(h('label', { class: 'row small', style: 'gap:6px;align-items:center;flex-wrap:wrap' + (kc ? `;border-inline-start:6px solid ${kc};padding-inline-start:6px` : '') }, h('b', {}, '🔢 מספרי סדר על:'), sel,
-          fk != null && l === host && kabatSubsOn(host) ? h('button', { class: 'btn small', onclick: () => ui.go(subUrl(host, fk)) }, '📋 הטבלה של ' + kabName(fk)) : null));
+        parts.push(h('label', { class: 'row small', style: 'gap:6px;align-items:center;flex-wrap:wrap' + (kc ? `;border-inline-start:6px solid ${kc};padding-inline-start:6px` : '') }, h('b', {}, '🔢 מספרי סדר על:'), sel));
       }
       if (l !== host) parts.push(h('div', { class: 'muted small' }, `המספרים והסידור האוטומטי עכשיו על "${l.name || 'רשימה'}". "${host.name || 'הרשימה הראשית'}" מופיעה במפה בנקודות + כמו רשימה משנית.`));
       if (fk != null) parts.push(h('div', { class: 'muted small' }, `ממוספרות ומסודרות רק ${seq().length} התחנות של ${kabName(fk)}. שאר הקב"טים מופיעים כמו רשימות משניות: בצבע שלהם, בנקודות + בלי מספר, ותחנה שיש לידה כזו מקבלת טבעת בצבע שלהם.`));
