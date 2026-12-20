@@ -217,6 +217,31 @@
   const KBD = { t: 'א', c: 'ב', d: 'ג', s: 'ד', v: 'ה', u: 'ו', z: 'ז', j: 'ח', y: 'ט', h: 'י', l: 'ך', f: 'כ', k: 'ל', o: 'ם', n: 'מ', i: 'ן', b: 'נ', x: 'ס', g: 'ע',
     ';': 'ף', p: 'פ', '.': 'ץ', m: 'צ', e: 'ק', r: 'ר', a: 'ש', ',': 'ת', w: "'", q: '/', "'": ',', '/': '.' };
   const KBD_FONT = /miryl/i;
+  // עברית שמורה בסדר לוגי (רגיל) או חזותי (הפוך)? לא לפי הגופן בלבד: אותיות סופיות (ם ן ץ ף ך) רק בסוף מילה,
+  // ו-מ נ צ פ כ אף פעם לא בסוף מילה. רוב המילים מכריע; בלי ראיה נשאר מה שהגופן אמר (lg)
+  const FIN = 'םןץףך', NFIN = 'מנצפכ';
+  function hebOrder(str, lg) {
+    let lo = 0, vi = 0;
+    for (const w of String(str || '').match(/[\u05D0-\u05EA]{2,}/g) || []) {
+      const a = w[0], z = w[w.length - 1];
+      if (FIN.includes(z) || NFIN.includes(a)) lo++;
+      if (FIN.includes(a) || NFIN.includes(z)) vi++;
+    }
+    return lo > vi ? 1 : vi > lo ? 0 : lg;
+  }
+  // סדר לכל טקסט בשרטוט (טקסט = [.., מחרוזת 4, .., lg 9, ..]): טקסט בלי ראיה (כמו "ביוב") הולך לפי רוב הטקסטים
+  // שהוכרעו ושהגופן שלהם מאותו סוג (lg המקורי). נשמר לכל שרטוט
+  const hebMemo = new WeakMap();
+  function hebLgs(g) {
+    const T = (g && g.texts) || [];
+    let r = hebMemo.get(T);
+    if (r) return r;
+    const raw = T.map(t => hebOrder(t[4], -1)), cnt = [[0, 0], [0, 0]];
+    T.forEach((t, i) => { if (raw[i] >= 0) cnt[t[9] ? 1 : 0][raw[i]]++; });
+    r = T.map((t, i) => { if (raw[i] >= 0) return raw[i]; const c = cnt[t[9] ? 1 : 0]; return c[1] > c[0] ? 1 : c[0] > c[1] ? 0 : t[9]; });
+    hebMemo.set(T, r);
+    return r;
+  }
   function cleanText(t, font) {
     t = String(t || '').replace(/\\U\+([0-9A-Fa-f]{4})/g, (m, x) => String.fromCharCode(parseInt(x, 16)));
     if (KBD_FONT.test(font || '')) {
@@ -424,7 +449,7 @@
       const p = ap(M, x, y), sc = scaleOf(M), r = rot + Math.atan2(M[1], M[0]);
       // גופן SHX מצייר את התווים כמו שהם שמורים (סדר חזותי). גופן TrueType: טקסט רגיל (סדר לוגי)
       const logical = /\.(ttf|otf|ttc)$/i.test(font) || /^(arial|david|miriam|narkisim|tahoma|calibri|segoe|times|gisha|levenim|frank|rod|aharoni)/i.test(font);
-      texts.push({ x: p[0], y: p[1], h: h * sc, r, t, s: styleOf(R.col, -1), ha, va, wf: wf && wf > 0 && wf !== 1 ? wf : 1, lg: logical ? 1 : 0, l: LI(R.layer) });
+      texts.push({ x: p[0], y: p[1], h: h * sc, r, t, s: styleOf(R.col, -1), ha, va, wf: wf && wf > 0 && wf !== 1 ? wf : 1, lg: hebOrder(t, logical ? 1 : 0), l: LI(R.layer) });
     }
     function textEnt(M, R, e, T) {
       // TEXT / ATTRIB: נקודת היישור (endPoint) כשיש יישור, אחרת נקודת ההתחלה
@@ -932,5 +957,5 @@
     return out.join('\r\n') + '\r\n';
   }
 
-  root.Plan = { markupDxf, workArea, workView, ITM, STATUSES, NO_STATUS, statusOf, parseFile, parseFileBg, filePages, extract, FORMATS, world, fromWorld, upm, calibrate, itmOf, isPaper, surveyorTrees, decodeHeb, ACI, toLL, fromLL, parseCoord, layoutLabels, placed, sheetXml, addSheet, centroid, inside, loadLib };
+  root.Plan = { markupDxf, workArea, workView, ITM, STATUSES, NO_STATUS, statusOf, parseFile, parseFileBg, filePages, extract, FORMATS, world, fromWorld, upm, calibrate, itmOf, isPaper, surveyorTrees, decodeHeb, hebOrder, hebLgs, ACI, toLL, fromLL, parseCoord, layoutLabels, placed, sheetXml, addSheet, centroid, inside, loadLib };
 })(typeof self !== 'undefined' ? self : globalThis);

@@ -7,7 +7,7 @@
 
   // אטלס הטקסטים: כל מחרוזת מצוירת פעם אחת בגובה F, ומחושב לה מרחק מהקצה (SDF) ברדיוס RAD
   const F = 24, BUF = 4, RAD = 6, CUT = 0.25, ASC = 24, DESC = 8, ROWH = ASC + DESC + 2 * BUF;
-  const PREP_V = 1;   // גרסת המטמון של הטקסטים המוכנים (planprep:<id>)
+  const PREP_V = 2;   // גרסת המטמון של הטקסטים המוכנים (planprep:<id>)
   const INF = 1e20;
 
   const VS_LINE = `
@@ -176,9 +176,11 @@ void main() {
     cx.font = font(F);
     // מחרוזות ייחודיות (עם סימני הכיוון) ומקומן באטלס
     const ents = new Map(), list = [];
+    // סדר העברית נקבע מחדש לפי האותיות הסופיות גם בשרטוטים שנשמרו לפני 1.273
+    const LG = root.Plan && root.Plan.hebLgs ? root.Plan.hebLgs(g) : texts.map(t => t[9]), lgIx = new Map(texts.map((t, i) => [t, i])), lgOf = t => LG[lgIx.get(t)];
     const lineTxt = (ln, lg) => /[֐-׿]/.test(ln) ? (lg ? '‫' : '‭') + ln + '‬' : ln;
     for (const t of texts) for (const ln of String(t[4]).split('\n')) {
-      const txt = lineTxt(ln, t[9]);
+      const txt = lineTxt(ln, lgOf(t));
       if (ents.has(txt)) continue;
       let w = cx.measureText(txt).width, fs = 1;
       if (w + 2 * BUF + 2 > PW) { fs = (PW - 2 * BUF - 2) / w; w *= fs; }
@@ -228,7 +230,7 @@ void main() {
       const cr = Math.cos(r), sr = Math.sin(r), dx = cr * wf, dy = sr * wf, nx = flip * sr, ny = -flip * cr;
       const col = hasStyle ? g.st[si][0] : 0x333333;
       for (const ln of lines) {
-        const e = ents.get(lineTxt(ln, lg));
+        const e = ents.get(lineTxt(ln, lgOf(t)));
         const kk = hh * 1.38 / (F * e.fs), wD = e.w / e.fs * hh * 1.38 / F;   // יחידות שרטוט לפיקסל אטלס, רוחב בשרטוט
         const x0 = ha === 1 ? -wD / 2 : ha === 2 ? -wD : 0;
         const L0 = x0 - BUF * kk, L1 = L0 + e.ew * kk, T0 = y0 - (BUF + ASC * e.fs) * kk, T1 = T0 + ROWH * kk;
