@@ -182,13 +182,18 @@
   // start: {id,name} או null. files: אילו קבצים להציג (regex על השם; בלי = רק תיקיות).
   // onFile(f, path): לחיצה על קובץ, מחזיר אלמנט שנפתח מתחתיו. onFolder({id,name}): בכל מעבר תיקייה (name = הנתיב)
   function browseDrive({ start, files, onFile, onFolder } = {}) {
-    const hist = []; let pos = -1, seq = 0, chain = [], items = [];
+    const hist = []; let pos = -1, seq = 0, chain = [], items = [], found = null, sq = 0; // sq: מונה החיפושים (תוצאה ישנה לא דורסת)
     const btn = (label, title, fn, off) => h('button', { class: 'btn', type: 'button', title, 'aria-label': title, disabled: !!off, onclick: fn }, label);
     const nav = h('div', { class: 'row', style: 'gap:6px;flex-wrap:wrap;align-items:center' });
     const crumbs = h('div', { class: 'row', style: 'gap:4px;flex-wrap:wrap;align-items:center' });
-    const filt = h('input', { class: 'in', type: 'search', placeholder: 'סנן בתיקייה הזו (חלק מהשם)', oninput: () => drawList() });
+    // (1.268, ori) התיבה מסננת מיד את מה שבתיקייה הזו; 🔍 (או Enter) מחפש את השם בכל התיקיות שבתוכה, לכל עומק
+    const filt = h('input', { class: 'in', type: 'search', style: 'flex:1;min-width:0', placeholder: 'שם הקובץ או התיקייה (חלק מהשם)',
+      oninput: () => { if (found) { found = null; sq++; } drawList(); },
+      onkeydown: e => { if (e.key === 'Enter') { e.preventDefault(); deep(); } } });
+    const findBtn = h('button', { class: 'btn primary', type: 'button', title: 'חיפוש השם בכל התיקיות שבתוך התיקייה הזו', onclick: () => deep() }, '🔍 חפש בכל התת-תיקיות');
+    const findRow = h('div', { class: 'row', style: 'gap:6px;align-items:center;flex-wrap:nowrap' }, filt, findBtn);
     const list = h('div', { class: 'drive-pick', style: 'display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;align-content:start;max-height:55vh;overflow-y:auto;overflow-x:hidden;scrollbar-gutter:stable;padding:2px' });
-    const el = h('div', { class: 'card stack' }, nav, crumbs, filt, list);
+    const el = h('div', { class: 'card stack' }, nav, crumbs, findRow, list);
     const open = id => { hist.length = pos + 1; hist.push(id || null); pos = hist.length - 1; load(); };
     const norm = t => String(t || '').toLowerCase().replace(/["'״׳`]/g, '').replace(/[_\-.]+/g, ' ').replace(/\s+/g, ' ').trim();
     const cell = 'justify-content:flex-start;min-width:0;white-space:normal;text-align:start;overflow-wrap:anywhere';
@@ -203,37 +208,78 @@
       crumbs.replaceChildren(...chain.flatMap((c, i) => [i ? h('span', { class: 'muted' }, '/') : null,
         h('button', { class: 'chip' + (i === chain.length - 1 ? ' on' : ''), type: 'button', onclick: () => { if (i < chain.length - 1) open(c.id); } }, (i ? '📁 ' : '') + c.name)]).filter(Boolean));
     };
+    const fileBtn = (f, path, sub) => {
+      const slot = h('div', { style: 'grid-column:1/-1' });
+      const b = h('button', { class: 'btn', type: 'button', style: cell + ';grid-column:1/-1', onclick: () => {
+        if (slot.firstChild) { slot.replaceChildren(); return; }
+        const x = onFile && onFile(f, path);
+        if (x) slot.replaceChildren(x);
+      } }, h('span', { style: 'flex:1;min-width:0' }, '📄 ' + f.name, sub ? h('div', { class: 'muted small' }, '📁 ' + sub) : ''),
+        f.lastModifiedDateTime ? h('span', { class: 'muted small' }, f.lastModifiedDateTime.slice(0, 10).split('-').reverse().join('.')) : null);
+      return [b, slot];
+    };
+    const note = t => h('div', { class: 'muted small', style: 'grid-column:1/-1' }, t);
+    // תוצאות החיפוש בתת-התיקיות: תיקיות (לחיצה נכנסת אליהן) ואז קבצים, עם הנתיב מתחת לתיקייה הנוכחית
+    const drawFound = () => {
+      const { rows, other, more } = found;
+      const dirs = rows.filter(r => r.f.folder), fs = rows.filter(r => r.f.file);
+      list.replaceChildren(note(rows.length ? `נמצאו ${rows.length} בכל התיקיות שבתוך "${(chain[chain.length - 1] || {}).name || ''}"` : 'לא נמצא קובץ או תיקייה בשם הזה כאן ובתת-התיקיות'),
+        ...dirs.map(r => h('button', { class: 'btn', type: 'button', style: cell, onclick: () => open(r.f.id) },
+          h('span', { style: 'min-width:0' }, '📁 ' + r.f.name, r.sub ? h('div', { class: 'muted small' }, r.sub) : ''))),
+        ...fs.flatMap(r => fileBtn(r.f, r.path, r.sub)),
+        other > 0 ? note(`${other} קבצים אחרים (PDF ועוד) נמצאו ולא מוצגים`) : '',
+        more ? note('יש עוד תוצאות: כתוב עוד מילה מהשם כדי לצמצם') : '',
+        note('גוגל מחפש לפי תחילת מילה בשם ("סוקו" מוצא "סוקולוב"); כל המילים צריכות להופיע'));
+    };
+    async function deep() {
+      const text = filt.value.trim();
+      if (!text) { toast('כתוב חלק משם הקובץ'); filt.focus(); return; }
+      if (!navigator.onLine) { toast('אין קליטה'); return; }
+      const my = ++sq, here = chain[chain.length - 1] || { id: null };
+      findBtn.disabled = true;
+      list.replaceChildren(note('מחפש בכל התיקיות שבפנים…'));
+      try {
+        const all = await OD.searchName(text);
+        const keep = all.filter(f => f.folder || !files || (files.test(f.name) && !/^~\$/.test(f.name)));
+        const other = files ? all.filter(f => f.file && !files.test(f.name)).length : 0;
+        // הנתיב של כל תוצאה (תיקיות האב נקראות פעם אחת ונשמרות): רק מה שבתוך התיקייה הנוכחית
+        const chains = await Promise.all(keep.map(f => driveChain((f.parents || [])[0]).catch(() => null)));
+        if (my !== sq) return;
+        const rows = keep.map((f, i) => ({ f, c: chains[i] }))
+          .filter(r => r.c && (!here.id || r.c.some(x => x.id === here.id)))
+          .map(r => {
+            const at = here.id ? r.c.findIndex(x => x.id === here.id) : 0;
+            return { f: r.f, path: r.c.slice(1).map(x => x.name), sub: r.c.slice(at + 1).map(x => x.name).join(' / ') };
+          });
+        found = { rows: rows.slice(0, 150), other, more: all.length >= 300 || rows.length > 150 };
+        drawFound();
+      } catch (e) {
+        if (my !== sq) return;
+        list.replaceChildren(note((e instanceof OD.AuthError ? 'צריך להתחבר לגוגל דרייב. ' : 'החיפוש נכשל: ') + e.message));
+      } finally { findBtn.disabled = false; }
+    }
     const drawList = () => {
+      if (found) return drawFound();
       const w = norm(filt.value).split(' ').filter(Boolean);
       const ok = x => w.every(t => norm(x.name).includes(t));
       const dirs = items.filter(x => x.folder && ok(x)).sort((a, b) => a.name.localeCompare(b.name, 'he', { numeric: true }));
       const fs = files ? items.filter(x => x.file && files.test(x.name) && !/^~\$/.test(x.name) && ok(x)).sort((a, b) => a.name.localeCompare(b.name, 'he', { numeric: true })) : [];
       const other = items.filter(x => x.file).length - (files ? items.filter(x => x.file && files.test(x.name)).length : 0);
       const path = chain.slice(1).map(c => c.name);
-      const fileBtn = f => {
-        const slot = h('div', { style: 'grid-column:1/-1' });
-        const b = h('button', { class: 'btn', type: 'button', style: cell + ';grid-column:1/-1', onclick: () => {
-          if (slot.firstChild) { slot.replaceChildren(); return; }
-          const x = onFile && onFile(f, path);
-          if (x) slot.replaceChildren(x);
-        } }, h('span', { style: 'flex:1;min-width:0' }, '📄 ' + f.name),
-          f.lastModifiedDateTime ? h('span', { class: 'muted small' }, f.lastModifiedDateTime.slice(0, 10).split('-').reverse().join('.')) : null);
-        return [b, slot];
-      };
       list.replaceChildren(...dirs.map(d => h('button', { class: 'btn', type: 'button', style: cell, onclick: () => open(d.id) }, '📁 ' + d.name)),
-        ...fs.flatMap(fileBtn),
-        dirs.length || fs.length ? '' : h('div', { class: 'muted small', style: 'grid-column:1/-1' }, w.length ? 'אין כאן שם שמתאים לסינון' : files ? 'אין כאן תיקיות או קובצי אקסל' : 'אין כאן תתי תיקיות'),
+        ...fs.flatMap(f => fileBtn(f, path)),
+        dirs.length || fs.length ? '' : note(w.length ? 'אין בתיקייה הזו שם שמתאים. לחץ "🔍 חפש בכל התת-תיקיות" כדי לחפש גם בתיקיות שבתוכה' : files ? 'אין כאן תיקיות או קובצי אקסל' : 'אין כאן תתי תיקיות'),
         files && other > 0 ? h('div', { class: 'muted small', style: 'grid-column:1/-1' }, `${other} קבצים אחרים (PDF ועוד) לא מוצגים`) : '');
     };
     async function load() {
-      const id = hist[pos], my = ++seq;
+      const id = hist[pos], my = ++seq; sq++;
       drawNav();
       list.replaceChildren(h('div', { class: 'muted small', style: 'grid-column:1/-1' }, 'טוען…'));
       try {
         const [kids, ch] = await Promise.all([OD.children(id), driveChain(id)]);
         if (my !== seq) return;
         for (const k of kids) if (k.folder && !driveMeta.has(k.id)) driveMeta.set(k.id, Promise.resolve({ id: k.id, name: k.name, parents: k.parents }));
-        items = kids; chain = ch; filt.value = '';
+        items = kids; chain = ch; filt.value = ''; found = null;
         drawNav(); drawList(); list.scrollTop = 0;
         if (onFolder) onFolder({ id: id || null, name: chain.slice(1).map(c => c.name).join(' / ') });
       } catch (e) {

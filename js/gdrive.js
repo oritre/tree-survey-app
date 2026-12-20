@@ -423,6 +423,14 @@
       return res.flat().sort((a, b) => String(b.modifiedTime).localeCompare(String(a.modifiedTime))).slice(0, 80)
         .map(f => Object.assign(shape(f), { path: pathOf((f.parents || [])[0]) }));
     },
+    // (1.268, ori) חיפוש לפי שם בכל הדרייב (קבצים ותיקיות), החדשים קודם. כל מילה צריכה להופיע בשם
+    // (גוגל מתאים תחילת מילה בשם: "סוקו" מוצא "סוקולוב"). עמוד תוצאות אחד, עד 300
+    async searchName(text) {
+      const words = String(text || '').replace(/["'״׳`]/g, ' ').split(/[\s_\-.]+/).filter(Boolean);
+      if (!words.length) return [];
+      const cond = words.map(w => `name contains ${q(w)}`).join(' and ') + ' and trashed = false';
+      return (await OD._list(cond, { pageSize: '300', orderBy: 'modifiedTime desc', fields: 'nextPageToken,files(id,name,parents,modifiedTime,mimeType,size)' }, 1)).map(shape);
+    },
     async subfolders(rootId) { return new Set((await OD.folderTree(rootId)).keys()); },
     // שם תיקייה (ותיקיות האב שלה) להצגה בתוצאות. כל תיקייה נקראת מגוגל פעם אחת בלבד
     async folderPath(id, depth) {
