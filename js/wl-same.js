@@ -53,13 +53,14 @@
   // הסקר s של השורה r: כל השורות-התאומות שאושרו (r.twins) מקבלות אותו סקר, והפרויקטים שלהן נכנסים לסקר
   // l = הרשימה של r: כשממשיכים סקר שנפתח ברשימה אחרת, גם הפרויקט שלה נוסף
   function linkTwinsNow(r, s, l) {
-    if (!(r.twins || []).length || !cache) return;
+    if (!(r.twins || []).length || !cache) return 0;
+    let n = 0;
     const projs = new Set(s.extraProjects || []);
     if (l && r.sid === s.id && clean(l.project) && clean(l.project) !== clean(s.project)) projs.add(clean(l.project));
     for (const tw of r.twins) {
       const L = cache.find(x => x.id === tw.list && !x.deleted), x = L && L.rows.find(y => y.id === tw.row && !y.deleted);
       if (!x) continue;
-      if (!x.sid || (tw.move && x.sid !== s.id)) { x.sid = s.id; x.u = Date.now(); save(L); }
+      if (!x.sid || (tw.move && x.sid !== s.id)) { x.sid = s.id; x.u = Date.now(); save(L); n++; }
       if (tw.move) delete tw.move;
       if (x.sid !== s.id) continue;
       if (clean(L.project) && clean(L.project) !== clean(s.project)) projs.add(clean(L.project));
@@ -67,13 +68,18 @@
       if (pinesRow(L, x)) { s.pinesMode = true; delete s.pinesHold; }
     }
     if (projs.size) s.extraProjects = [...projs]; else delete s.extraProjects;
+    return n;
   }
   async function linkTwins(r, sid, l) {
     const s = await DB.getSurvey(sid);
     if (!s || s.deleted) return;
-    const before = JSON.stringify(s.extraProjects || []);
-    linkTwinsNow(r, s, l);
-    if (JSON.stringify(s.extraProjects || []) !== before) await DB.putSurvey(s, false);
+    // (1.272) גם pinesMode/pinesHold שהשתנו נשמרים, וסקר שהסתיים מעדכן מיד את ריכוז האורנים של כל רשימה שלו
+    const sig = () => JSON.stringify([s.extraProjects || [], !!s.pinesMode, !!s.pinesHold]);
+    const before = sig();
+    const n = linkTwinsNow(r, s, l);
+    if (sig() !== before) await DB.putSurvey(s, false);
+    else if (!n) return;
+    if (s.finished && window.App && App.uploadPines) App.uploadPines(s).catch(e => console.warn('pines upload', e));
   }
   // לפני פתיחת סקר משורה: אם הסמל נמצא גם ברשימות אחרות, שואלים. מחזיר סקר להמשיך בו, או null
   // (1.168, ori) תיבת סימון לכל שורה (שם הרשימה + המוסד), אפשר לבחור רק חלק. שואלים גם כשלשורה כבר יש סקר
