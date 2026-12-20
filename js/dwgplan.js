@@ -144,6 +144,74 @@
     const ca = (dx * DX + dy * DY) / d2, sa = (dx * DY - dy * DX) / d2;
     return [ca, sa, -sa, ca, A[0] - (ca * a[0] - sa * a[1]), A[1] - (sa * a[0] + ca * a[1])];
   }
+  // ---------- מיקום מדידה לפי שתי נקודות עם נ"צ (1.274, ori) ----------
+  // מדידה שלא ברשת ישראל, או שהוגדלה/הוקטנה/הוזזה (Drawing1.dwg: פי 1000 ומוזזת): בוחרים שתי נקודות של המודד ומקלידים את הנ"צ שלהן.
+  // calibrate נותן הזזה+סיבוב+קנה מידה, והשרטוט עצמו עובר לרשת ישראל (plan.geo = מהקובץ המקורי לרשת), כך שתצלום האוויר,
+  // ה-GPS, האקסל, ה-DXF וה-PDF עובדים כמו במדידה רגילה. g.geo = מה שכבר הוחל על הגאומטריה השמורה
+  const GEO_ID = [1, 0, 0, 1, 0, 0];
+  const geoAp = (c, x, y) => [c[0] * x + c[2] * y + c[4], c[1] * x + c[3] * y + c[5]];
+  // b אחרי a
+  const geoMul = (a, b) => [b[0] * a[0] + b[2] * a[1], b[1] * a[0] + b[3] * a[1], b[0] * a[2] + b[2] * a[3], b[1] * a[2] + b[3] * a[3],
+    b[0] * a[4] + b[2] * a[5] + b[4], b[1] * a[4] + b[3] * a[5] + b[5]];
+  function geoInv(c) {
+    const d = c[0] * c[3] - c[1] * c[2];
+    const a = [c[3] / d, -c[1] / d, -c[2] / d, c[0] / d];
+    return [a[0], a[1], a[2], a[3], -(a[0] * c[4] + a[2] * c[5]), -(a[1] * c[4] + a[3] * c[5])];
+  }
+  const geoSame = (a, b) => a.every((v, i) => Math.abs(v - b[i]) <= (i > 3 ? 1e-4 : 1e-12) * Math.max(1, Math.abs(v)));
+  // מחיל על הגאומטריה (במקום) את ההעתקה c בקואורדינטות המלאות. נשמר יחסית לנקודת אמצע חדשה
+  function geoTransform(g, c) {
+    const k = Math.hypot(c[0], c[1]), rot = Math.atan2(c[1], c[0]);
+    const ox0 = g.ox || 0, oy0 = g.oy || 0, o = geoAp(c, ox0, oy0), ox = Math.round(o[0]), oy = Math.round(o[1]);
+    const r3 = v => Math.round(v * 1000) / 1000;
+    const T = (x, y) => { const w = geoAp(c, x + ox0, y + oy0); return [r3(w[0] - ox), r3(w[1] - oy)]; };
+    const flat = a => { const o2 = new Array(a.length); for (let i = 0; i < a.length; i += 2) { const q = T(a[i], a[i + 1]); o2[i] = q[0]; o2[i + 1] = q[1]; } return o2; };
+    const rec = r => { const q = T(r[1], r[2]); const n = r.slice(); n[1] = q[0]; n[2] = q[1]; return n; };
+    g.paths = (g.paths || []).map(flat);
+    g.fills = (g.fills || []).map(f => [f[0], ...f.slice(1).map(flat)]);
+    g.texts = (g.texts || []).map(t => { const q = T(t[0], t[1]), n = t.slice(); n[0] = q[0]; n[1] = q[1]; n[2] = r3(t[2] * k); n[3] = Math.round((t[3] + rot) * 1e4) / 1e4; return n; });
+    for (const n of Object.keys(g.inserts || {})) g.inserts[n] = g.inserts[n].map(rec);
+    g.tpts = (g.tpts || []).map(rec);
+    g.bounds = (g.bounds || []).map(b => Object.assign({}, b, { pts: b.pts.map(q => T(q[0], q[1])) }));
+    if (g.dash) g.dash = g.dash.map(d => d.map(v => Math.round(v * k * 1e4) / 1e4));
+    if (g.tiles) g.tiles = g.tiles.map(t => Object.assign({}, t, { p: t.p.map(q => geoAp(c, q[0], q[1])) }));
+    if (g.view) {
+      const v = g.view, cs = [[v[0], v[1]], [v[2], v[1]], [v[0], v[3]], [v[2], v[3]]].map(q => T(q[0], q[1]));
+      g.view = [Math.min(...cs.map(q => q[0])), Math.min(...cs.map(q => q[1])), Math.max(...cs.map(q => q[0])), Math.max(...cs.map(q => q[1]))];
+    }
+    g.ox = ox; g.oy = oy;
+    g.crs = inItm(ox, oy) ? 'itm' : 'local';
+    return g;
+  }
+  // מביא את הגאומטריה השמורה למצב של plan.geo (גם בטאבלט שקיבל את הכיול מהמכשיר השני, וגם אחרי קריאה מחדש מהקובץ). true = השתנתה
+  function geoSync(p, g) {
+    if (!g || isPaper(p) || g.image) return false;
+    const want = p.geo || GEO_ID, have = g.geo || GEO_ID;
+    if (geoSame(want, have)) return false;
+    geoTransform(g, geoMul(geoInv(have), want));
+    if (p.geo) g.geo = p.geo.slice(); else delete g.geo;
+    return true;
+  }
+  // נקודות של המודד עם שם (בלוק עם תכונה, כמו 1845A) ומה שכתוב לידן בטבלה בשרטוט: "שם | מזרח | צפון" באותה שורה
+  function geoPoints(g) {
+    const out = [];
+    for (const list of [...Object.values(g.inserts || {}), g.tpts || []]) for (const r of list) out.push({ x: r[1] + g.ox, y: r[2] + g.oy, name: r[3] || '' });
+    return out;
+  }
+  function tableXY(g, name) {
+    name = String(name || '').trim();
+    if (!name) return null;
+    const T = g.texts || [];
+    for (const t of T) {
+      if (String(t[4]).trim() !== name) continue;
+      const row = T.filter(u => u !== t && Math.abs(u[1] - t[1]) < Math.max(t[2], u[2]) * 0.6).map(u => [u[0], parseFloat(String(u[4]).replace(/,/g, ''))]).filter(u => Number.isFinite(u[1]));
+      const E = row.filter(u => u[1] > 100000 && u[1] < 300000).sort((a, b) => Math.abs(a[0] - t[0]) - Math.abs(b[0] - t[0]))[0];
+      const N = row.filter(u => u[1] > 350000 && u[1] < 820000).sort((a, b) => Math.abs(a[0] - t[0]) - Math.abs(b[0] - t[0]))[0];
+      if (E && N) return [E[1], N[1]];
+    }
+    return null;
+  }
+
   // מיקום עץ ברשת ישראל (ל-GPS ולמפות), אם יש
   function itmOf(p, x, y) {
     if (!p) return null;
@@ -1011,5 +1079,5 @@
     return out.join('\r\n') + '\r\n';
   }
 
-  root.Plan = { markupDxf, workArea, workView, ITM, STATUSES, NO_STATUS, statusOf, parseFile, parseFileBg, filePages, extract, FORMATS, world, fromWorld, upm, calibrate, itmOf, isPaper, surveyorTrees, decodeHeb, hebOrder, hebLgs, ACI, toLL, fromLL, parseCoord, layoutLabels, placed, sheetXml, addSheet, centroid, inside, loadLib };
+  root.Plan = { markupDxf, workArea, workView, ITM, STATUSES, NO_STATUS, statusOf, parseFile, parseFileBg, filePages, extract, FORMATS, world, fromWorld, upm, calibrate, itmOf, isPaper, geoTransform, geoSync, geoMul, geoInv, geoAp, geoPoints, tableXY, surveyorTrees, decodeHeb, hebOrder, hebLgs, ACI, toLL, fromLL, parseCoord, layoutLabels, placed, sheetXml, addSheet, centroid, inside, loadLib };
 })(typeof self !== 'undefined' ? self : globalThis);

@@ -70,6 +70,7 @@
     const areaBtn = btn('תחימה', 'תחימת קטע בפוליגון', () => setMode('area'));
     const xyBtn = btn('נ.צ', 'נגיעה בנקודה מראה את הנ"צ שלה (רשת ישראל וגוגל), ואפשר להקליד נ"צ ולראות איפה הוא במדידה', () => setMode(mode === 'xy' ? 'mark' : 'xy'));
     let xyPt = null; // הנקודה האחרונה במצב נ.צ
+    let geoSel = [], geoPts = null; // מיקום לפי נ"צ: הנקודות שנבחרו, ונקודות המודד להצמדה (geoTap)
     const distBtn = btn('מרחק', 'מדידת מרחק בין שתי נקודות', () => setMode(mode === 'dist' ? 'mark' : 'dist'));
     // ori 1.259: "יד" להסתכלות בשרטוט בלי שכל נגיעה תוסיף עץ. ברירת המחדל נשארת סימון עצים
     const panBtn = btn('✋ הזזה', 'רק הזזה והגדלה של השרטוט: נגיעה לא מוסיפה ולא מסמנת עץ', () => setMode(mode === 'pan' ? 'mark' : 'pan'));
@@ -658,6 +659,16 @@
         cx.beginPath(); cx.moveTo(p.x - 14, p.y); cx.lineTo(p.x + 14, p.y); cx.moveTo(p.x, p.y - 14); cx.lineTo(p.x, p.y + 14); cx.stroke();
         cx.beginPath(); cx.arc(p.x, p.y, 6, 0, 7); cx.stroke();
       }
+      // נקודות שנבחרו למיקום לפי נ"צ (geoTap)
+      for (const q of geoSel) {
+        const p = P(toMap(q.x, q.y));
+        cx.lineWidth = 4; cx.strokeStyle = '#fff';
+        cx.beginPath(); cx.moveTo(p.x - 16, p.y); cx.lineTo(p.x + 16, p.y); cx.moveTo(p.x, p.y - 16); cx.lineTo(p.x, p.y + 16); cx.stroke();
+        cx.lineWidth = 2.5; cx.strokeStyle = '#ff6d00';
+        cx.beginPath(); cx.moveTo(p.x - 16, p.y); cx.lineTo(p.x + 16, p.y); cx.moveTo(p.x, p.y - 16); cx.lineTo(p.x, p.y + 16); cx.stroke();
+        cx.beginPath(); cx.arc(p.x, p.y, 8, 0, 7); cx.stroke();
+        label(cx, p.x, p.y - 26, q.label, { bg: '#ff6d00', fg: '#fff', size: 15 });
+      }
       // מיקום GPS
       if (gpsPos) {
         const p = P(gpsLL()), r = Math.max(10, gpsPos.acc * k);
@@ -821,7 +832,7 @@
       if (skipClick) { skipClick = false; return; }
       endTyping();
       const pt = e.containerPoint, xy = fromMap(e.latlng);
-      if (calStep) return calTap(xy);
+      if (calStep) return calGeo ? geoTap(pt, xy) : calTap(xy);
       if (mode === 'pan') return;
       if (mode === 'area') return areaTap(pt, xy);
       if (mode === 'xy') { xyPt = xy; renderSheet(); redraw(); return; }
@@ -1778,6 +1789,7 @@
           surveyor.length ? row('מספרי המודד (בזום קרוב)', showSurv, v => { showSurv = v; DB.setKV('planShowSurv', v); redraw(); }) : null,
           cad.n && root.PlanGL ? row('ציור מהיר בכרטיס הגרפי', !glOff, v => { glOff = !v; glLost = 0; DB.setKV('planNoGL', !v); if (v) glStart(); else glStop(); redraw(); }) : null,
           root.Plan.isPaper(s.plan) ? paperBox(() => box) : null,
+          !root.Plan.isPaper(s.plan) && !g.image ? geoBox(() => box) : null,
           LAYERS.length ? h('button', { class: 'btn', onclick: () => { box.remove(); showLayerList(); } }, `שכבות${hiddenL.size ? ` (${hiddenL.size} כבויות)` : ''}`) : null,
           h('button', { class: 'btn', onclick: () => { map.fitBounds(fit, { padding: [20, 20] }); box.remove(); } }, 'כל המדידה'),
           // PDF חד לשליחה (js/planpdf.js): השרטוט והעצים וקטוריים מעל תצלום אוויר, בגיליונות בקנה מידה קבוע
@@ -1855,11 +1867,104 @@
           h('button', { class: 'btn', onclick: () => { close(); startCal(); } }, p.cal ? 'כיול מחדש' : 'כיול בשתי נקודות'),
           p.cal ? h('button', { class: 'btn', onclick: () => { p.cal = null; refreshLL(); changed(); gpsBtn.hidden = !canGps(); close(); flash('הכיול בוטל'); } }, 'בטל כיול') : null));
     }
-    let calStep = 0, calA = null;
-    function startCal() {
-      calStep = 1; calA = null; selId = null; moving = false; drawing = null;
+    let calStep = 0, calA = null, calGeo = false;
+    function startCal(geo) {
+      calStep = 1; calA = null; calGeo = !!geo; geoSel = []; selId = null; moving = false; drawing = null;
       sheet.classList.add('hidden');
-      hint.classList.remove('hidden'); hint.textContent = 'כיול: גע בנקודה ראשונה שהקואורדינטות שלה ידועות (צלב רשת, נקודת מדידה)';
+      hint.classList.remove('hidden'); hint.textContent = geo ? 'מיקום לפי נ"צ: גע בנקודה הראשונה של המודד (הנקודה הקרובה נבחרת לבד)' : 'כיול: גע בנקודה ראשונה שהקואורדינטות שלה ידועות (צלב רשת, נקודת מדידה)';
+    }
+    // ---------- מיקום המדידה לפי שתי נקודות עם נ"צ (1.274, ori) ----------
+    // מדידה שהוגדלה, הוקטנה, הוזזה או סובבה (או בלי רשת ישראל בכלל): שתי נקודות של המודד + הנ"צ שלהן (מהטבלה בשרטוט, או מוקלד)
+    // -> הזזה, סיבוב וקנה מידה. השרטוט עובר לרשת ישראל (Plan.geoSync ב-planGeom), והעצים שכבר סומנו עליו זזים איתו
+    function geoBox(getBox) {
+      const close = () => getBox().remove(), p = s.plan;
+      const k = p.geo ? Math.hypot(p.geo[0], p.geo[1]) : 0, deg = p.geo ? Math.atan2(p.geo[1], p.geo[0]) * 180 / Math.PI : 0;
+      return h('div', { class: 'stack', style: 'border-top:1px solid var(--line, #ddd);padding-top:10px' },
+        h('b', {}, 'מיקום המדידה לפי נ"צ'),
+        h('div', { class: 'muted small' }, p.geo
+          ? `✓ המדידה הועברה לרשת ישראל לפי 2 נקודות (קנה מידה ×${+k.toPrecision(6)}, סיבוב ${deg.toFixed(3)}°).`
+          : itm ? 'המדידה כבר ברשת ישראל. אם היא זזה, הוגדלה או הוקטנה: בוחרים שתי נקודות של המודד ומקלידים את הנ"צ שלהן.'
+            : 'המדידה לא ברשת ישראל (או שעשו לה סקייל). בוחרים שתי נקודות של המודד ומקלידים את הנ"צ שלהן, והיא עוברת למקום האמיתי בקנה מידה נכון.'),
+        h('div', { class: 'row' },
+          h('button', { class: 'btn', onclick: () => { close(); startCal(true); } }, p.geo ? 'מיקום מחדש לפי 2 נקודות' : '📍 מיקום לפי 2 נקודות עם נ"צ'),
+          p.geo ? h('button', { class: 'btn', onclick: () => { if (!confirm('להחזיר את המדידה לקואורדינטות המקוריות של הקובץ?')) return; close(); geoApply(root.Plan.geoInv(p.geo)); } }, 'בטל מיקום') : null));
+    }
+    // הנקודה של המודד הקרובה לנגיעה (עד 30 פיקסלים), אחרת הנקודה עצמה
+    function geoSnap(pt, xy) {
+      geoPts = geoPts || root.Plan.geoPoints(g);
+      let best = null, bd = 30;
+      for (const q of geoPts) {
+        const c = map.latLngToContainerPoint(toMap(q.x, q.y)), d = Math.hypot(c.x - pt.x, c.y - pt.y);
+        if (d < bd) { bd = d; best = q; }
+      }
+      return best ? { x: best.x, y: best.y, name: best.name } : { x: xy[0], y: xy[1], name: '' };
+    }
+    // חלון הקלדת הנ"צ: מזרח וצפון (רשת ישראל, בכל סדר) או נ"צ של גוגל. ממולא מראש מהטבלה שבשרטוט, אם יש בה שם הנקודה
+    function askGeo(n, q) {
+      const pre = q.name ? root.Plan.tableXY(g, q.name) : null;
+      return new Promise(done => {
+        const inp = h('input', { class: 'in', dir: 'ltr', inputmode: 'decimal', placeholder: '219506.422, 627253.905', value: pre ? pre[0] + ', ' + pre[1] : '', style: 'font-size:18px' });
+        const err = h('div', { class: 'small', style: 'color:#c62828;min-height:1em' });
+        const fin = v => { box.remove(); done(v); };
+        const ok = () => {
+          const t = inp.value.trim();
+          // אפשר גם להקליד שם של נקודה מהטבלה (1845A)
+          const byName = /^[\w.-]+$/.test(t) && !/^[\d.]+$/.test(t) ? root.Plan.tableXY(g, t) : null;
+          const c = byName ? { X: byName[0], Y: byName[1] } : root.Plan.parseCoord(t);
+          if (!c) { err.textContent = 'צריך מזרח וצפון ברשת ישראל (למשל 219506.42, 627253.90) או נ"צ של גוגל'; return; }
+          fin([c.X, c.Y]);
+        };
+        inp.addEventListener('keydown', e => { if (e.key === 'Enter') ok(); });
+        const box = h('div', { class: 'modal' },
+          h('div', { class: 'card stack', style: 'max-width:400px;width:92%' },
+            h('h2', { style: 'margin:0;font-size:19px' }, `נקודה ${n}${q.name ? ': ' + q.name : ''}`),
+            h('div', { class: 'muted small' }, pre ? 'הנ"צ נלקח מהטבלה שבשרטוט. אפשר לתקן.' : 'הנ"צ של הנקודה: מזרח, צפון (רשת ישראל), או נ"צ של גוגל'),
+            inp, err,
+            h('div', { class: 'row' }, h('button', { class: 'btn primary', onclick: ok }, 'אישור'), h('button', { class: 'btn', onclick: () => fin(null) }, 'ביטול'))));
+        document.body.append(box);
+        setTimeout(() => inp.focus(), 50);
+      });
+    }
+    async function geoTap(pt, xy) {
+      const q = geoSnap(pt, xy);
+      geoSel = geoSel.slice(0, calStep - 1).concat([{ x: q.x, y: q.y, label: q.name || String(calStep) }]); redraw();
+      const W = await askGeo(calStep, q);
+      if (!W) { calStep = 0; calGeo = false; geoSel = []; redraw(); renderSheet(); return; }
+      if (calStep === 1) { calA = [[q.x, q.y], W]; calStep = 2; hint.textContent = 'מיקום לפי נ"צ: עכשיו גע בנקודה שנייה של המודד, רחוקה מהראשונה'; return; }
+      const c = root.Plan.calibrate(calA[0], calA[1], [q.x, q.y], W);
+      calStep = 0; calGeo = false;
+      const fail = m => { alert(m); geoSel = []; redraw(); renderSheet(); };
+      if (!c) return fail('הנקודות זהות. נסה שוב עם שתי נקודות רחוקות זו מזו');
+      const dPlan = Math.hypot(q.x - calA[0][0], q.y - calA[0][1]), dReal = Math.hypot(W[0] - calA[1][0], W[1] - calA[1][1]);
+      const o = root.Plan.geoAp(c, g.ox, g.oy);
+      if (!(o[0] > 100000 && o[0] < 300000 && o[1] > 350000 && o[1] < 820000)) return fail('לפי הנ"צ שהוקלדו המדידה יוצאת מחוץ לישראל. בדוק את המספרים (מזרח, צפון)');
+      const k = Math.hypot(c[0], c[1]), deg = Math.atan2(c[1], c[0]) * 180 / Math.PI;
+      if (!confirm(`מרחק בין הנקודות: בשרטוט ${+dPlan.toFixed(3)}, במציאות ${dReal.toFixed(3)} מ'.\nקנה מידה ×${+k.toPrecision(6)}, סיבוב ${deg.toFixed(3)}°.\n\nלהעביר את המדידה למיקום הזה?`)) { geoSel = []; redraw(); renderSheet(); return; }
+      geoApply(c);
+    }
+    // מחיל העתקה c (מהקואורדינטות של השרטוט עכשיו לרשת ישראל) על המדידה ועל מה שסומן עליה, ופותח את המסך מחדש
+    function geoApply(c) {
+      const p = s.plan, Pl = root.Plan;
+      // מה שסומן על המדידה הזו: בתוך אזור השרטוט הנוכחי (עם שוליים)
+      const v = g.view || [-1e9, -1e9, 1e9, 1e9], m = Math.max(v[2] - v[0], v[3] - v[1], 50);
+      const inPlan = (x, y) => x >= v[0] + g.ox - m && x <= v[2] + g.ox + m && y >= v[1] + g.oy - m && y <= v[3] + g.oy + m;
+      const T = (x, y) => { const w = Pl.geoAp(c, x, y); return [Math.round(w[0] * 1000) / 1000, Math.round(w[1] * 1000) / 1000]; };
+      let n = 0;
+      for (const t of s.trees) if (t.px != null && inPlan(t.px, t.py)) {
+        n++; const w = T(t.px, t.py); t.px = w[0]; t.py = w[1];
+        if (root.proj4 && (t.lat == null || t.gpsSrc === 'plan') && w[0] > 100000 && w[0] < 300000 && w[1] > 350000 && w[1] < 820000) { const ll = Pl.toLL(w[0], w[1]); t.lat = ll[0]; t.lon = ll[1]; t.gpsSrc = 'plan'; }
+      }
+      for (const poly of s.planPolys || []) if (poly.pts && poly.pts.length && inPlan(poly.pts[0][0], poly.pts[0][1])) poly.pts = poly.pts.map(q => T(q[0], q[1]));
+      if (s.planBound && s.planBound.pts && s.planBound.pts.length && inPlan(s.planBound.pts[0][0], s.planBound.pts[0][1])) s.planBound.pts = s.planBound.pts.map(q => T(q[0], q[1]));
+      const all = Pl.geoMul(p.geo || [1, 0, 0, 1, 0, 0], c);
+      p.geo = Math.abs(all[0] - 1) < 1e-12 && Math.abs(all[1]) < 1e-12 && Math.abs(all[4]) < 1e-6 && Math.abs(all[5]) < 1e-6 ? null : all;
+      if (!p.geo) delete p.geo;
+      p.odGeoId = null; // השרטוט החדש עולה לגוגל דרייב
+      undo.length = 0; geoSel = [];
+      DB.delKV(viewKey).catch(() => {});
+      ctx.save();
+      toast(p.geo ? `המדידה הועברה לרשת ישראל${n ? `, ${n} עצים שסומנו זזו איתה` : ''}` : 'המדידה חזרה לקואורדינטות המקוריות', 3500);
+      close({ viewPlan: p.id });
     }
     function askXY(n) {
       const v = prompt(`הקואורדינטות של נקודה ${n} (X,Y)`, '');

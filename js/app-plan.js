@@ -258,8 +258,16 @@
         delete g.image; img = null; lighter = true;
       }
     }
+    // מיקום לפי 2 נקודות עם נ"צ (1.274, p.geo): השרטוט השמור מובא לרשת ישראל (גם אחרי קריאה מחדש, וגם במכשיר שקיבל את הכיול בסנכרון)
+    if (geoFix(p, g)) lighter = true;
     if (lighter) await DB.putPhoto({ id: planKey(p), geom: g });
     return { g, img };
+  }
+  function geoFix(p, g) {
+    if (!Plan.geoSync(p, g)) return false;
+    if (p.crs !== g.crs) { p.crs = g.crs; saveSoon(); }
+    for (const k of ['planprep:' + p.id, 'planovr:' + p.id]) DB.deletePhoto(k).catch(() => {});
+    return true;
   }
   // ori 1.261 ("ה-PDF באיכות נמוכה", "לא כל השרטוט של ה-DWF עלה"): מקור לתמונה החדה שבמסך המדידה, לפי הזום.
   // PDF: הדף מצויר ב-pdf.js מהקובץ השמור. DWFx: אריחי התמונה שבגיליון (g.tiles), ותמונה מוקטנת של כולם לזום רחוק (planovr:<id>)
@@ -381,6 +389,7 @@
         p = { id: 'qd-' + d.id + '-' + k, name: g.name, file: d.name, crs: g.crs, treeBlock: g.treeBlock, gv: g.v || 1 };
         if (multi) { p.page = k; p.pageName = names[k] || 'דף ' + (k + 1); p.name = g.name + ' · ' + p.pageName; }
         if (g.crs === 'paper') { p.scale = (old && old.scale) || 250; if (old && old.cal) p.cal = old.cal; }
+        if (old && old.geo) p.geo = old.geo;
         await DB.putPhoto({ id: planKey(p), geom: g });
         if (r.image) await DB.putPhoto({ id: 'planimg:' + p.id, blob: r.image });
         d.pages[k] = p;
@@ -388,6 +397,7 @@
       }
       if (!g) return;
     }
+    if (geoFix(p, g)) await DB.putPhoto({ id: planKey(p), geom: g });
     d.page = k;
     await save();
     try { await loadLeaflet(); } catch (e) { toast(e.message, 3000); return; }
@@ -409,6 +419,7 @@
     keep(); await save();
     const pg = res && res.viewPlan && /^pg:(\d+)$/.exec(res.viewPlan);
     if (pg) return openDocPlan(d, blob, save, +pg[1]);
+    if (res && res.viewPlan === p.id) return openDocPlan(d, blob, save, k); // אחרי מיקום לפי נ"צ
     const n = sv.trees.length;
     if (n) toast(`סומנו במדידה ${n} עצים`, 2500);
   }
