@@ -231,6 +231,8 @@
       close();
       ui.toast('השיוך נשמר' + (s.odReportDir ? '. מעביר את הקבצים בדרייב…' : ''), 3000);
       if (after) after(s);
+      // (1.272, ori) סקר שהסתיים ועכשיו מקושר לרשימה נוספת: ריכוז האורנים של כל רשימה שלו מתעדכן מיד בדרייב
+      if (s.finished && window.App && App.uploadPines) App.uploadPines(s).catch(e => console.warn('pines upload', e));
       Sync.relocate(s).then(n => ui.toast(n ? `${n} קבצים הועברו לתיקייה ${[s.project, s.kabatProj != null && clean(s.kabatProj) === clean(s.project) ? clean(s.kabat) || NO_KABAT : '', s.hood].filter(Boolean).join(' / ')}` : 'הקבצים בדרייב כבר במקום הנכון (הבאים יישמרו לפי השיוך)', 3500))
         .catch(e => ui.toast('העברת הקבצים בדרייב נכשלה: ' + e.message + '. ינסה שוב בהעלאה הבאה', 5000));
     } }, 'שמור שיוך');

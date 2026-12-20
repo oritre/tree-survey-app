@@ -6,7 +6,7 @@
   // העצים מועתקים לסקר הזה (כך כל הייצואים עובדים כרגיל), מסומנים t.joinFrom = { sid, tid, num, name },
   // ומקבלים מספרים אחרי העצים של הסקר (link.shift קבוע, כך שעדכון שומר על אותם מספרים). בריכוז האורנים מופיעים
   // המספר המקורי ושם המוסד. s.joins = [{ sid, what, name, shift, at }]. "🔄 עדכן" מעתיק שוב מהסקר של המוסד.
-  // סקר שאסף מוסד אחר: הסקר של אותו מוסד לא נספר שוב בריכוז האורנים של הרשימה (pinesGroup ב-app-export.js)
+  // סקר שאסף מוסד אחר: הסקר של אותו מוסד לא נספר שוב בריכוז האורנים של הרשימה (listPines ב-app-export.js)
 
   const joinName = s => String((s && (s.siteName || s.site)) || 'מוסד').trim();
   const joinAddr = s => [s.street, s.city].map(x => String(x || '').trim()).filter(Boolean).join(', ');

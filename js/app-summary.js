@@ -37,11 +37,12 @@
     return box;
   }
   // קובץ סיכום לתיקיית הדוחות בגוגל דרייב (תיקיית הפרויקט אם כולם מאותו פרויקט)
-  async function saveSummaryToCloud(surveys, name, blob) {
+  // proj (1.272): ריכוז של רשימה נשמר בתיקיית הפרויקט של הרשימה, גם כשיש בו סקרים מפרויקטים אחרים (מקושרים מרשימה אחרת)
+  async function saveSummaryToCloud(surveys, name, blob, proj) {
     try {
       if (!navigator.onLine || !(await OD.connected())) return '';
       // (1.191) בתוך התיקייה הראשית של סוג הסקר (סקר בטיחות עצים / סקר עצים להיתר בנייה)
-      const projects = [...new Set(surveys.map(s => s.project || 'ללא פרויקט'))];
+      const projects = proj ? [proj] : [...new Set(surveys.map(s => s.project || 'ללא פרויקט'))];
       const s0 = surveys[0] || {};
       const dir = projects.length === 1 ? await Sync.projDir(s0, projects[0]) : await OD.folder(await OD.folder(null, (await DB.getKV('odRoot', 'סקרי עצים')) || 'סקרי עצים'), Construction.isConstruction(s0) ? Sync.TYPE_DIRS.build : Sync.TYPE_DIRS.safety);
       await OD.upload(dir, name, blob, true);
@@ -85,7 +86,8 @@
       const words = q.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
       const shown = entries.filter(e => words.every(w => hay(e).includes(w)));
       const groups = new Map();
-      for (const e of shown) { const pr = e.project || 'ללא פרויקט'; if (!groups.has(pr)) groups.set(pr, []); groups.get(pr).push(e); }
+      // (1.272) קבוצה אחת בשם הרשימה: סקרים מקושרים מרשימה אחרת (פרויקט אחר) לא נראים כקבוצה נפרדת
+      for (const e of shown) { const pr = wl.name || 'רשימת עבודה'; if (!groups.has(pr)) groups.set(pr, []); groups.get(pr).push(e); }
       const names = [...groups.keys()].sort((a, b) => a.localeCompare(b, 'he'));
       list.replaceChildren(...names.map(pr => {
         const es = groups.get(pr).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
@@ -115,12 +117,14 @@
     for (const s of local) byId.set(s.id, Object.assign({}, byId.get(s.id) || {}, fromLocal(s)));
     // רק הסקרים שנפתחו מהרשימה הזו, ורק סקרי אורנים ("ריכוז אורנים" דולק). סקרים אחרים לא מוצגים בכלל
     const sids = new Set(wl.rows.filter(r => !r.deleted && r.sid).map(r => r.sid));
+    // (1.272, ori) סקר שמקושר לשורת אורנים ברשימה נכנס תמיד, גם כשנפתח מרשימה אחרת ("כללי ירושלים") ובלי ריכוז אורנים דולק
+    const linked = new Set(wl.rows.filter(r => !r.deleted && r.sid && pinesRow(wl, r)).map(r => r.sid));
     const mine = new Map(local.map(s => [s.id, s]));
     entries = [...byId.values()].filter(e => {
       const s = mine.get(e.id);
       if (!(sids.has(e.id) || (e.listRef && e.listRef.list === wl.id) || (s && s.listRef && s.listRef.list === wl.id))) return false;
       // (1.199) סקר מרשימה אחרת שהאורנים בו עוד לא הופקו מהסקר עצמו: לא נכנס לריכוז
-      return s ? Core.pinesOn(s) && !s.pinesHold : true;
+      return linked.has(e.id) || (s ? Core.pinesOn(s) && !s.pinesHold : true);
     });
     for (const e of entries) sel.add(key(e));
     if (!entries.length) msg.textContent = 'עוד אין ברשימה הזו סקרי אורנים. סקר נכנס לכאן כשהוא נפתח משורה ברשימה ו"ריכוז אורנים" דולק בו.';
@@ -132,13 +136,13 @@
       for (const e of entries.filter(e => sel.has(key(e)))) {
         status.textContent = `טוען סקרים… ${++i} מתוך ${sel.size}`;
         const s = await Sync.loadSurvey(e);
-        if (s && !s.pinesHold) out.push(s);
+        if (s && (linked.has(s.id) || !s.pinesHold)) out.push(s);
       }
       return latest.checked ? Reports.latestPerPlace(out) : out;
     }
     const titleOf = list => {
       const pr = [...new Set(list.map(s => s.project || ''))].filter(Boolean);
-      return list.length === 1 ? (list[0].site || 'סקר עצים') : pr.length === 1 ? pr[0] : `${list.length} סקרים`;
+      return list.length === 1 ? (list[0].site || 'סקר עצים') : wl.name || (pr.length === 1 ? pr[0] : `${list.length} סקרים`);
     };
     const run = (btn, fn) => async () => {
       btnP.disabled = btnM.disabled = true;
@@ -153,7 +157,7 @@
       await deliver(blob, name);
       const tot = rows[rows.length - 1];
       let m = `✓ האקסל הורד: ${list.length} מוסדות, ${tot[tot.length - 3]} אורנים.`;
-      const saved = await saveSummaryToCloud(list, name, blob);
+      const saved = await saveSummaryToCloud(list, name, blob, list.length > 1 ? wl.project : '');
       if (saved) m += ` נשמר גם בגוגל דרייב: ${saved}.`;
       return m;
     });

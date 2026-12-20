@@ -85,27 +85,44 @@
   function hasPines(s) { return !Construction.isConstruction(s) && (Core.pinesOn(s) || Reports.pineTrees(s).length > 0); }
   // ריכוז אורנים אחד לכל המוסדות (1.160): כל סקרי האורנים מאותה רשימת עבודה (או מאותו פרויקט כשאין רשימה), האחרון לכל מוסד
   // (1.199) סקר עם s.pinesHold (מרשימה אחרת, עוד לא הופק ממנו ריכוז אורנים) לא נכנס לריכוז של אף סקר אחר
-  async function pinesGroup(s) {
-    const ref = s.listRef && s.listRef.list;
-    const same = x => ref ? !!(x.listRef && x.listRef.list === ref) : !x.listRef && (x.project || '') === (s.project || '');
-    let g = (await DB.allSurveys()).filter(x => x.id !== s.id && same(x) && hasPines(x) && !x.pinesHold);
-    if (hasPines(s) && !s.pinesHold) g.push(s);
-    // (1.253) מוסד שהעצים שלו נאספו לסקר אחר בקבוצה (app-join.js) לא נספר פעמיים
+  // (1.272, ori) סקר של רשימה = נפתח ממנה (listRef) או מקושר לאחת השורות שלה (r.sid), גם כשנפתח מרשימה אחרת ("כללי ירושלים").
+  // סקר שמקושר לשורת אורנים נכנס תמיד (גם בלי pinesMode / עם pinesHold), ובלי אורנים מופיע עם "אין אורנים"
+  const pinesLinked = (L, x) => L.rows.some(r => !r.deleted && r.sid === x.id && pinesRow(L, r));
+  function listPines(L, all) {
+    const sids = new Set(L.rows.filter(r => !r.deleted && r.sid).map(r => r.sid));
+    let g = all.filter(x => (sids.has(x.id) || (x.listRef && x.listRef.list === L.id)) && !Construction.isConstruction(x)
+      && (pinesLinked(L, x) || (hasPines(x) && !x.pinesHold)));
     const joined = new Set(g.flatMap(x => (x.joins || []).map(j => j.sid)));
     g = g.filter(x => !joined.has(x.id));
-    return { title: ref ? (s.listRef.name || 'רשימת עבודה') : (s.project || 'ללא פרויקט'), list: Reports.latestPerPlace(g) };
+    return { title: L.name || 'רשימת עבודה', project: L.project || '', list: Reports.latestPerPlace(g) };
   }
+  // הרשימות שהסקר שייך אליהן (נפתח ממנה או מקושר לשורה בה): ריכוז אורנים לכל אחת שהסקר נכנס לריכוז שלה
+  async function pinesGroups(s) {
+    const all = (await DB.allSurveys()).filter(x => x.id !== s.id);
+    all.push(s);
+    const lists = window.WorkLists ? (await WorkLists.allLists().catch(() => [])).filter(L => !L.deleted && L.type !== 'construction') : [];
+    const mine = lists.filter(L => (s.listRef && s.listRef.list === L.id) || L.rows.some(r => !r.deleted && r.sid === s.id));
+    if (mine.length || s.listRef) return mine.map(L => listPines(L, all)).filter(g => g.list.some(x => x.id === s.id));
+    // בלי רשימה: לפי הפרויקט, כמו קודם
+    if (!hasPines(s) || s.pinesHold) return [];
+    let g = all.filter(x => !x.listRef && (x.project || '') === (s.project || '') && hasPines(x) && !x.pinesHold);
+    const joined = new Set(g.flatMap(x => (x.joins || []).map(j => j.sid)));
+    g = g.filter(x => !joined.has(x.id));
+    return [{ title: s.project || 'ללא פרויקט', project: s.project || '', list: Reports.latestPerPlace(g) }];
+  }
+  const pinesName = g => safeName('ריכוז אורנים - ' + g.title) + '.xlsx';
   async function pinesFile(s) {
-    if (!hasPines(s)) return null;
-    const g = await pinesGroup(s);
-    return { name: safeName('ריכוז אורנים - ' + g.title) + '.xlsx', blob: await Reports.pinesXlsx(g.list), list: g.list };
+    const g = (await pinesGroups(s))[0];
+    return g ? { name: pinesName(g), blob: await Reports.pinesXlsx(g.list), list: g.list } : null;
   }
-  // נשמר בתיקיית הפרויקט בגוגל דרייב ודורס את הגרסה הקודמת, כך שיש תמיד קובץ אחד מעודכן
+  // נשמר בתיקיית הפרויקט בגוגל דרייב ודורס את הגרסה הקודמת, כך שיש תמיד קובץ אחד מעודכן (לכל רשימה של הסקר)
   async function uploadPines(s) {
-    if (s.pinesHold) return ''; // (1.199) עוד לא הופק ריכוז אורנים מהסקר הזה: "סיום סקר" לא מעלה ריכוז אורנים
-    const f = await pinesFile(s);
-    if (!f) return '';
-    return saveSummaryToCloud(f.list, f.name, f.blob);
+    const out = [];
+    for (const g of await pinesGroups(s)) {
+      const r = await saveSummaryToCloud(g.list, pinesName(g), await Reports.pinesXlsx(g.list), g.project);
+      if (r) out.push(r);
+    }
+    return out.join(', ');
   }
   function pineCard(s, status) {
     const rows = Reports.pineTrees(s);
