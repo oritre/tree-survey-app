@@ -73,7 +73,7 @@
     if (!s || s.deleted) return;
     const before = JSON.stringify(s.extraProjects || []);
     linkTwinsNow(r, s, l);
-    if (JSON.stringify(s.extraProjects || []) !== before) await DB.putSurvey(s);
+    if (JSON.stringify(s.extraProjects || []) !== before) await DB.putSurvey(s, false);
   }
   // לפני פתיחת סקר משורה: אם הסמל נמצא גם ברשימות אחרות, שואלים. מחזיר סקר להמשיך בו, או null
   // (1.168, ori) תיבת סימון לכל שורה (שם הרשימה + המוסד), אפשר לבחור רק חלק. שואלים גם כשלשורה כבר יש סקר
@@ -310,7 +310,8 @@
       // (1.156.1) אין שיוך ודאי: סקר שקיבל שכונה אוטומטית חוזר ל"ללא שיוך" (הקבצים חוזרים לתיקיית הפרויקט)
       if (!h && !own) continue;
       if (h) s.hood = h; else delete s.hood;
-      await DB.putSurvey(s);
+      // (1.271.1, ori) בלי לסמן "עודכן היום": שינוי אוטומטי, וסקר שהסתיים לא חוזר לדף הבית
+      await DB.putSurvey(s, false);
       Sync.relocate(s).then(n => { if (n) U().toast(`${n} קבצים של ${s.siteName || 'הסקר'} הועברו לתיקייה ${h || clean(s.project) + ' (ללא שיוך לשכונה)'}`, 3000); }).catch(() => {});
     }
   }
@@ -411,7 +412,7 @@
         s.kabatProj = w.proj; s.kabat = w.kabat;
       } else if (s.kabatProj != null && projs.has(s.kabatProj)) { delete s.kabatProj; delete s.kabat; }
       else continue;
-      await DB.putSurvey(s);
+      await DB.putSurvey(s, false); // (1.271.1) שינוי אוטומטי: לא "עודכן היום" (סקר שהסתיים לא חוזר לדף הבית)
       changed.push(s);
     }
     if (!changed.length) return 0;
