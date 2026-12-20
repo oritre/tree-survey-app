@@ -11,14 +11,6 @@
       if (!l.mapV) { for (const m of Object.values(l.map || {})) if (m) m.prev = false; l.mapV = 2; await save(l); }
       // 1.110: בלי חיבור אוטומטי לסקרים קודמים (רק מה שבחרת בעצמך נשאר)
       if (l.mapV < 3) { for (const r of l.rows) if (r.prev && !r.prev.manual) { delete r.prev; r.u = Date.now(); } l.mapV = 3; await save(l); }
-      // (1.269) רשימת משנה של קב"ט: #/lists/<id>/k/<מפתח>[/route]
-      // המפה של רשימת משנה = המפה של הרשימה כשהמספרים על הקב"ט הזה (l.numKabat, כמו בחירת רשימה משנית)
-      if (parts[3] === 'k' && parts[4] != null) {
-        const k = decodeURIComponent(parts[4]);
-        if (parts[5] !== 'route') return renderList(l, k);
-        if (l.numKabat !== k || l.numList) { l.numKabat = k; delete l.numList; await save(l); }
-        return renderRoute(l);
-      }
       return parts[3] === 'setup' ? renderSetup(l) : parts[3] === 'route' ? renderRoute(l) : renderList(l);
     }
     return renderLists(parts[1] === 'lists-archive');
@@ -69,12 +61,6 @@
     sq.addEventListener('input', doSearch);
     // כמו בסקרים: סיום רשימה, הסרה מהמסך (בלי מחיקה), החזרה ומחיקה (עם ביטול)
     const rowDone = r => { const s = r.sid && local.get(r.sid); if (s) return s.finished || s.finishPending; const e = r.sid && cidx.get(r.sid); return e && e.finished && !e.deleted; };
-    // (1.269) רשימות המשנה לפי קב"ט (ירושלים כללי) מתחת לכרטיס של הרשימה: צ'יפ לכל קב"ט (הסתיימו/מוסדות)
-    const kixL = lists.some(kabatSubsOn) ? kabatIndex(lists.filter(x => !x.deleted)) : null;
-    const subChips = l => kixL && kabatSubsOn(l) ? h('div', { class: 'row project-chips', style: 'gap:6px;flex-wrap:wrap;align-items:center;margin-top:8px' }, h('span', { class: 'small muted' }, '📋 רשימות משנה:'),
-      ...kabatSubs(l, kixL).map(x => { const rs = x.rows.filter(r => !(r.closedAuto && r.flag === 'gone')), d = rs.filter(rowDone).length;
-        return h('button', { class: 'chip', title: 'רשימת המשנה של ' + x.name, style: x.k !== KAB_NONE && kixL.colors.get(x.k) ? `border-inline-start:6px solid ${kixL.colors.get(x.k)}` : '',
-          onclick: e => { e.stopPropagation(); ui.go(subUrl(l, x.k)); }, onkeydown: e => e.stopPropagation() }, `${x.name} (${d ? d + '/' : ''}${rs.length})`); })) : null;
     const act = (label, title, fn, cls) => h('button', { class: 'btn ' + (cls || ''), title, onclick: e => { e.stopPropagation(); fn(); }, onkeydown: e => e.stopPropagation() }, label);
     const card = l => {
       const rs = l.rows.filter(r => !r.deleted);
@@ -87,7 +73,6 @@
           h('div', { class: 'muted small' }, [l.project ? 'פרויקט ' + l.project : null, `${rs.length} מוסדות`, `${rs.filter(r => r.sid).length} נפתחו`, doneN ? `✓ ${doneN} הסתיימו` : null, l.finished ? 'הרשימה הסתיימה ' + new Date(l.finished).toLocaleDateString('he-IL') : null].filter(Boolean).join(' · ')),
           allDone && !l.finished ? h('div', { class: 'small', style: 'font-weight:700;color:var(--accent);margin-top:4px' }, '✓ כל המוסדות ברשימה הסתיימו') : null,
           !isMain(l) ? h('div', { class: 'muted small', style: 'margin-top:4px' }, `🗺 מוצגת במפה של "${sideOf.get(l.id).name || 'רשימה'}"`) : null,
-          l.finished ? null : subChips(l),
           h('div', { class: 'row', style: 'gap:6px;margin-top:8px;flex-wrap:wrap' },
             isMain(l) && !l.finished ? act('🗺 מפה', 'מסלול ומפה של הרשימה', () => ui.go('#/lists/' + encodeURIComponent(l.id) + '/route'), 'primary') : null,
             l.finished || l.offHome
@@ -324,22 +309,15 @@
     draw();
   }
 
-  // sub (1.269): רשימת משנה של קב"ט אחד (מפתח, KAB_NONE = ללא קב"ט): רק השורות שלו בטבלה, בספירות, בהורדות ובמספרי המסלול
-  async function renderList(l, sub) {
+  async function renderList(l) {
     const ui = U(), { h } = ui;
     // (1.195) כמה סמלי מוסד בתא אחד (גם אחרי עריכת תא, שיוך עמודה או הוספת מוסד): שורה לכל סמל
     if (sameCodeFill(l)) await save(l);
     { const c = closedMark(l); if (c) { await save(l); ui.toast(`⛔ ${c} שורות של "גן סגור" ירדו מהרשימה ומהמסלול (בצ'יפ "לא קיים")`, 4000); } }
     { const sp = splitMulti(l); if (sp.length) { await save(l); ui.toast(`✂ ${sp.length} שורות עם כמה סמלי מוסד פוצלו לשורה לכל סמל`, 4000); } }
     const local = new Map((await DB.allSurveys()).map(s => [s.id, s]));
-    const kix = kabatSubsOn(l) ? kabatIndex((await all()).filter(x => !x.deleted)) : null;
-    if (!kix) sub = null;
-    const inSub = r => sub == null || subKeyOf(l, r, kix) === sub;
-    const liveRows = () => l.rows.filter(r => !r.deleted && inSub(r));
-    // מספרי המסלול ברשימת משנה: 1..n של התחנות שלה בלבד (המזהים מחושבים מחדש בכל ציור, כי עריכת תא הקב"ט מזיזה שורה)
-    let subIds = null;
-    const inSeq = sub == null ? null : id => { if (!subIds) subIds = new Set(liveRows().map(r => r.id)); return subIds.has(id); };
-    const routeNo = id => { const k = (l.route || []).includes(id) ? seqPos(l, id, inSeq) : 0; return k ? String(k) : ''; };
+    const liveRows = () => l.rows.filter(r => !r.deleted);
+    const routeNo = id => { const k = (l.route || []).indexOf(id) + 1; return k ? String(k) : ''; };
     // (1.155) עמודת שכונה (גם מהרשימות האחרות), והשכונה לסקרים שכבר נפתחו מהרשימה
     await ensureHood(l).catch(() => {});
     hoodToSurveys(l, local).catch(() => {}).then(() => kabatToSurveys(local)).catch(() => {});
@@ -488,25 +466,7 @@
     const counts = h('div', { class: 'muted small', role: 'status' });
     const chipsBox = h('div', { class: 'project-chips' });
     const saveSoon = ui.debounce(() => save(l), 600);
-    // (1.269) רשימות המשנה לפי קב"ט: צ'יפ לכל קב"ט (כמה מוסדות, כמה הסתיימו), ו"כל הרשימה"
-    const subBox = h('div', { class: 'stack', style: 'gap:4px' });
-    const drawSubs = () => {
-      if (!kix) return;
-      const doneOf = rs => rs.filter(r => stateOf(r).k === 'done').length;
-      // (הסתיימו/מוסדות), בלי שורות "גן סגור" כמו ב"הכל"
-      const tag = rs => { const n = rs.filter(r => !(r.closedAuto && r.flag === 'gone')).length, d = doneOf(rs); return ` (${d ? d + '/' : ''}${n})`; };
-      const chip = (k, name, rs) => h('button', { class: 'chip' + (sub === k ? ' on' : ''), title: k == null ? 'כל המוסדות ברשימה' : 'רשימת המשנה של ' + name,
-        style: k != null && k !== KAB_NONE && kix.colors.get(k) ? `border-inline-start:6px solid ${kix.colors.get(k)}` : '', onclick: () => ui.go(subUrl(l, k)) }, name + tag(rs));
-      const subs = kabatSubs(l, kix);
-      subBox.replaceChildren(h('div', { class: 'row project-chips', style: 'gap:6px;flex-wrap:wrap;align-items:center' }, h('b', { class: 'small' }, '📋 רשימות משנה לפי קב"ט:'),
-        chip(null, 'כל הרשימה', l.rows.filter(r => !r.deleted)), ...subs.map(x => chip(x.k, x.name, x.rows))),
-        sub != null ? h('div', { class: 'muted small' }, 'רק המוסדות של הקב"ט הזה: בטבלה, במפה ובסדר הנסיעה (מספרים משלו), בהורדות ובדוח המנהלים. כל שינוי כאן נשמר ברשימה הכללית.') : null);
-    };
-    // מוסד חדש ברשימת משנה: עמודת הקב"ט ממולאת בשם הקב"ט שלה
-    const subPre = () => { const c = sub != null && sub !== KAB_NONE ? colsOf((l.map || {}).kabat)[0] : null; return c ? { [c]: subName(sub, kix) } : null; };
     const draw = () => {
-      subIds = null;
-      drawSubs();
       const rs = liveRows();
       const n = { all: rs.filter(r => !(r.closedAuto && r.flag === 'gone')).length, todo: 0, open: 0, done: 0, check: 0, gone: 0 };
       for (const r of rs) n[stateOf(r).k]++;
@@ -554,7 +514,7 @@
             ? h('tr', { class: 'wl-dayrow' }, h('td', { colspan: cols.length + 2 }, h('span', { class: 'wl-daylbl' }, `${dv || 'בלי יום'} · ${shown.filter(x => clean(x.cells[dc.id]) === dv).length} מוסדות`))) : null;
           return [sep, h('tr', { class: 'st-' + st.k, 'data-r': r.id },
             h('td', { class: 'wl-act' },
-              (l.route || []).includes(r.id) ? rnumInput(l, r.id, () => { save(l); draw(); }, inSeq) : null,
+              (l.route || []).includes(r.id) ? rnumInput(l, r.id, () => { save(l); draw(); }) : null,
               h('button', { class: 'btn ' + (st.k === 'todo' ? 'primary' : ''), title: !r.sid && r.prev && !r.prev.none ? 'סקר חדש מהיום עם העצים וההערות מהסקר הקודם, והפרטים מהרשימה' : null, onclick: () => openRow(l, r) },
                 st.k !== 'todo' ? 'פתח' : r.prev && !r.prev.none ? `פתח (מ-${r.prev.year || 'קודם'})` : 'פתח סקר'),
               // שורה משויכת (1.136): רק "משויך" ו"בטל שיוך" בשורה אחת. שם הקובץ והתיקייה ברמז (ריחוף / לחיצה ארוכה), השאר בחלון "סקרים קודמים"
@@ -565,7 +525,7 @@
               h('div', { class: 'wl-badge ' + st.k }, st.t), st.d ? h('div', { class: 'wl-st small' }, st.d) : null,
               h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' },
                 h('button', { class: 'link-btn small', title: 'לא קיים / לבדיקה', onclick: () => flagDialog(l, r, () => draw()) }, flagOf(r) ? 'סטטוס ▾' : '⚑ סמן'),
-                r.sid ? h('button', { class: 'link-btn small', title: 'לאיזו רשימה הסקר שייך, שכונה ותיקייה בדרייב', onclick: () => assignBySid(r.sid, () => renderList(l, sub)) }, '📁 שיוך') : null,
+                r.sid ? h('button', { class: 'link-btn small', title: 'לאיזו רשימה הסקר שייך, שכונה ותיקייה בדרייב', onclick: () => assignBySid(r.sid, () => renderList(l)) }, '📁 שיוך') : null,
                 r.sid ? h('button', { class: 'link-btn small', onclick: () => { if (!confirm('לנתק את השורה מהסקר? הסקר עצמו לא נמחק.')) return; delete r.sid; r.u = r.unlinkAt = Date.now(); save(l); draw(); } }, 'נתק') : null)),
             ...cols.map(c => h('td', { 'data-c': c.id }, h('input', { class: 'wl-cell' + (hit(r.cells[c.id] || '') ? ' wl-hit' : ''), value: r.cells[c.id] || '', 'aria-label': c.name, style: `width:var(--w-${c.id}, ${width.get(c.id)}ch)`, title: (r.cells[c.id] || '').length > 20 ? r.cells[c.id] : null,
               oninput: e => { r.cells[c.id] = e.target.value; r.u = Date.now(); saveSoon(); },
@@ -588,16 +548,14 @@
       const st = r => { const x = stateOf(r); if (x.k === 'gone' || x.k === 'check') return [FLAGS[r.flag], r.flagNote || '']; return x.k === 'done' ? ['בוצע', x.d || ''] : x.k === 'open' ? ['בתהליך', x.d ? 'נפתח ' + x.d : ''] : ['לא בוצע', x.t === 'הסקר נמחק' ? 'הסקר נמחק' : '']; };
       const rows = [[...l.cols.map(c => c.name), 'סטטוס סקר', 'תאריך / הערה'], ...rs.map(r => [...l.cols.map(c => { const v = r.cells[c.id] || ''; return /^\d{1,9}$/.test(v) ? +v : v; }), ...st(r)])];
       const blob = await Reports.xlsx(rows, { sheet: 'רשימה', widths: [...l.cols.map(() => 20), 20, 18] });
-      ui.downloadFile(blob, ui.safeName((l.name || 'רשימה') + (sub != null ? ' - ' + subName(sub, kix) : '')) + '.xlsx');
+      ui.downloadFile(blob, ui.safeName(l.name || 'רשימה') + '.xlsx');
     };
     // מסמכים של הרשימה (אישורי כניסה וכו'): נפתחים בתוך האפליקציה
     const docs = ListDocs.section(l, save, async () => (await live()).filter(x => x.id !== l.id && !x.finished));
     dropDocs = { id: l.id, add: docs.add };
     const missing = fieldsOf(l).filter(f => ['street', 'city'].includes(f.key) && !(l.map[f.key] || {}).col && !clean((l.map[f.key] || {}).pre)).map(f => f.label);
-    ui.app().replaceChildren(ui.bar(sub != null ? { title: 'קב"ט ' + subName(sub, kix), sub: `רשימת משנה של "${l.name || 'רשימה'}"` }
-      : { title: l.name || 'רשימה', sub: [l.project ? 'פרויקט ' + l.project : null, Construction.TYPES[l.type || 'safety']].filter(Boolean).join(' · ') }, sub != null ? subUrl(l) : '#/lists'),
+    ui.app().replaceChildren(ui.bar({ title: l.name || 'רשימה', sub: [l.project ? 'פרויקט ' + l.project : null, Construction.TYPES[l.type || 'safety']].filter(Boolean).join(' · ') }, '#/lists'),
       h('main', { class: 'stack' },
-        subBox,
         h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' },
           h('button', { class: 'btn', onclick: () => ui.go('#/lists/' + encodeURIComponent(l.id) + '/setup') }, ui.icon('gear'), 'שיוך עמודות (כתובת, עיר, סמל…) והגדרות'),
           // (1.192, ori) הוספת מוסד ביד: טופס עם עמודות הרשימה. אחרי ההוספה מנקים חיפוש/סינון כדי שהשורה תיראה, ומדגישים אותה
@@ -606,34 +564,34 @@
             if (more) return;
             const tr = table.querySelector(`tr[data-r="${nr.id}"]`);
             if (tr) { tr.classList.add('wl-new'); tr.scrollIntoView({ behavior: 'smooth', block: 'center' }); setTimeout(() => tr.classList.remove('wl-new'), 4000); }
-          }, subPre()) }, '➕ הוספת מוסד'),
-          h('button', { class: 'btn route', onclick: () => ui.go(subUrl(l, sub, '/route')) }, '🗺 מסלול ומפה'),
+          }) }, '➕ הוספת מוסד'),
+          h('button', { class: 'btn route', onclick: () => ui.go('#/lists/' + encodeURIComponent(l.id) + '/route') }, '🗺 מסלול ומפה'),
           h('button', { class: 'btn', title: 'הרשימה שהעלית, עם עמודת סטטוס בסוף: בוצע / בתהליך / לא בוצע', onclick: exportXlsx }, '⬇ הורד לאקסל עם סטטוס'),
           h('button', { class: 'btn', title: 'שיוך סקרים משנים קודמות לשורות, הצגת הקבצים והורדה מראש', onclick: () => prevManager(l, draw) }, '📎 שיוך והורדת סקרים קודמים'),
-          h('button', { class: 'btn', onclick: ev => managersReport(l, ev.currentTarget, sub != null ? new Set(liveRows().map(r => r.id)) : null) }, '📊 דוח מנהלים'),
+          h('button', { class: 'btn', onclick: ev => managersReport(l, ev.currentTarget) }, '📊 דוח מנהלים'),
           h('button', { class: 'btn', title: 'בוחרים שורות (או את כולן) ומורידים: ריכוז דוחות (PDF אחד), PDF לכל סקר (נפרד או ZIP), דוח מנהלים', onclick: () => combinedPdfDialog(l, lastShown, stateOf) }, '⬇ הורדת קבצים של כמה סקרים'),
           h('button', { class: 'btn', title: 'בוחרים סקרים מהרשימה ושולחים אותם במייל אחד: PDF אחד "ריכוז דוחות" או קובץ לכל סקר, ואפשר לצרף את דוח המנהלים', onclick: () => combinedPdfDialog(l, lastShown, stateOf, 'mail') }, '✉ שליחת כמה סקרים במייל'),
           pinesList ? h('button', { class: 'btn', title: 'סיכום אורנים ומפת עצים לשיתוף מהסקרים של הרשימה (ירושלים)', onclick: () => ui.go('#/summary/' + encodeURIComponent(l.id)) }, '🌲 אורנים ומפות') : null,
-          l.finished || sub != null ? null : h('button', { class: 'btn', onclick: async () => { l.finished = Date.now(); await save(l); ui.toast('הרשימה הסתיימה ועברה ל"רשימות שהסתיימו"', 3500); ui.go('#/lists'); } }, '✓ סיום רשימה'), clearBox, hideBox),
+          l.finished ? null : h('button', { class: 'btn', onclick: async () => { l.finished = Date.now(); await save(l); ui.toast('הרשימה הסתיימה ועברה ל"רשימות שהסתיימו"', 3500); ui.go('#/lists'); } }, '✓ סיום רשימה'), clearBox, hideBox),
         l.finished ? h('div', { class: 'card row', style: 'gap:10px;align-items:center;background:var(--accent-soft)' }, h('b', { style: 'flex:1' }, '✓ הרשימה הסתיימה ' + new Date(l.finished).toLocaleDateString('he-IL')),
-          h('button', { class: 'btn', onclick: async () => { delete l.finished; delete l.offHome; await save(l); renderList(l, sub); } }, '↩ החזר לפעילות')) : null,
+          h('button', { class: 'btn', onclick: async () => { delete l.finished; delete l.offHome; await save(l); renderList(l); } }, '↩ החזר לפעילות')) : null,
         docs.el,
         root.Skills ? Skills.listRow(l, async v => {
           l = await setSkill(l.id, v) || l;
           const sk = Skills.forList(l);
           ui.toast(sk ? `כישור "${sk.name}": ${Skills.LEVEL[Skills.check(sk, l, api._t).level]}` : 'הרשימה עובדת בלי כישור', 3500);
-          renderList(l, sub);
+          renderList(l);
         }) : null,
         h('div', { class: 'row small', style: 'gap:8px;align-items:center;flex-wrap:wrap' },
           h('span', {}, '📁 תיקייה בדרייב לחיפוש סקרים קודמים: ', h('b', {}, l.folder ? l.folder.name : 'הארכיון הרגיל')),
-          h('button', { class: 'btn', onclick: () => pickListFolder(l, () => renderList(l, sub)) }, l.folder ? 'החלף' : 'בחר תיקייה'),
-          l.folder ? h('button', { class: 'btn', onclick: async () => { delete l.folder; await save(l); renderList(l, sub); } }, 'הארכיון הרגיל') : null),
+          h('button', { class: 'btn', onclick: () => pickListFolder(l, () => renderList(l)) }, l.folder ? 'החלף' : 'בחר תיקייה'),
+          l.folder ? h('button', { class: 'btn', onclick: async () => { delete l.folder; await save(l); renderList(l); } }, 'הארכיון הרגיל') : null),
         // (1.155.1) תיקייה לפי שכונה: דולק/כבוי לרשימה הזו
         l.type === 'construction' ? null : h('label', { class: 'row small', style: 'gap:8px;align-items:center' },
           h('input', { type: 'checkbox', checked: hoodOn(l), onchange: async e => {
             l.hoodOn = e.target.checked; await save(l);
             U().toast(l.hoodOn ? 'מעכשיו כל סקר מהרשימה נשמר בתיקייה של השכונה שלו (גם סקרים שכבר נעשו)' : 'סקרים חדשים מהרשימה יישמרו ישר בתיקיית הפרויקט (סקרים קיימים נשארים במקומם)', 4000);
-            renderList(l, sub);
+            renderList(l);
           } }),
           '📁 תיקייה לפי שכונה בתוך תיקיית הפרויקט' + (hoodOn(l) && colsOf((l.map || {}).hood).length ? ` (עמודה: ${(l.cols.find(c => c.id === l.map.hood.col) || {}).name || 'שכונה'})` : hoodOn(l) ? ' (לא נמצאה עמודת שכונה, ולא נמצאו שכונות לפי סמל ברשימות האחרות)' : '')),
         // (1.270) ריכוז אורנים בכל הסקרים של הרשימה (גם ב"אורנים ומפות")
@@ -645,10 +603,10 @@
               l.kabatOn = e.target.checked; await save(l);
               U().toast(l.kabatOn ? `מעכשיו: ${clean(l.project) || 'הפרויקט'} / קב"ט / שכונה. סקרים בלי קב"ט ב"${NO_KABAT}". הסקרים הקיימים עוברים` : 'הסקרים חוזרים לתיקיית הפרויקט / שכונה', 4500);
               kabatToSurveys(new Map((await DB.allSurveys()).map(s => [s.id, s]))).catch(() => {});
-              renderList(l, sub);
+              renderList(l);
             } }), `📁 תיקייה לפי קב"ט (הראשון) ובתוכה לפי שכונה (עמודה: ${(l.cols.find(c => c.id === l.map.kabat.col) || {}).name || 'קב"ט'})`) : null,
           h('label', { class: 'btn', title: 'עמודה מאקסל אחר לפי סמל המוסד (למשל עמודת הקב"טים)' }, '➕ עמודה מקובץ',
-            h('input', { type: 'file', accept: '.xlsx,.xlsm,.csv', style: 'display:none', onchange: e => { const f = e.target.files[0]; e.target.value = ''; if (f) addColumnFromFile(l, f, () => renderList(l, sub)).catch(err => U().toast('קריאת הקובץ נכשלה: ' + err.message, 5000)); } }))),
+            h('input', { type: 'file', accept: '.xlsx,.xlsm,.csv', style: 'display:none', onchange: e => { const f = e.target.files[0]; e.target.value = ''; if (f) addColumnFromFile(l, f, () => renderList(l)).catch(err => U().toast('קריאת הקובץ נכשלה: ' + err.message, 5000)); } }))),
         missing.length ? h('div', { class: 'card small', style: 'background:#fff2cc;color:#5a4300' }, `⚠ עוד לא נבחרה עמודה ל: ${missing.join(', ')}. לחץ על החץ ▾ בכותרת של העמודה ובחר "העמודה הזו היא", או ב"שיוך עמודות".`) : null,
         dayBox, chipsBox,
         h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap;align-items:center' }, q, qInfo, widthBox),

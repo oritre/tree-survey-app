@@ -204,11 +204,11 @@
     upd();
   }
 
-  async function managersReport(l, btn, only) {
+  async function managersReport(l, btn) {
     const ui = U();
     const label0 = btn.textContent; btn.disabled = true;
     try {
-      const r = await buildManagersReport(l, t => { btn.textContent = t; }, only);
+      const r = await buildManagersReport(l, t => { btn.textContent = t; });
       if (!r) { ui.toast('אין עדיין סקרים שנפתחו מהרשימה', 3500); return; }
       ui.downloadFile(r.blob, r.name);
       ui.toast(`✓ דוח מנהלים: ${r.inst} מוסדות, ${r.trees} עצים לטיפול` + (r.missing ? `. ${r.missing} מוסדות עוד בלי סקר ולא נכללו` : ''), 6000);
