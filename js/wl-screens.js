@@ -537,7 +537,7 @@
     q.addEventListener('input', draw);
     // "אורנים ומפות" רק ברשימת אורנים: שורה שכתוב בה אורנים, או סקר של הרשימה ש"ריכוז אורנים" דולק בו
     const pinesBtn = skillRule(l, 'pinesBtn');
-    const pinesList = l.type !== 'construction' && pinesBtn !== 'off' && (pinesBtn === 'on' || l.rows.some(r => !r.deleted && Object.values(r.cells || {}).some(v => /(^|[\s,;(])[הו]?או?רני?ם/.test(String(v || '')))) || [...local.values()].some(s => Core.pinesOn(s) && ((s.listRef && s.listRef.list === l.id) || l.rows.some(r => r.sid === s.id))));
+    const pinesList = l.type !== 'construction' && pinesBtn !== 'off' && (pinesBtn === 'on' || pinesAllOn(l) || l.rows.some(r => !r.deleted && Object.values(r.cells || {}).some(v => /(^|[\s,;(])[הו]?או?רני?ם/.test(String(v || '')))) || [...local.values()].some(s => Core.pinesOn(s) && ((s.listRef && s.listRef.list === l.id) || l.rows.some(r => r.sid === s.id))));
     await prevIndex(); // טוען את מה שהורד מראש, בשביל הסימון ✓ (prevHere)
     const exportXlsx = async () => {
       const rs = l.rows.filter(r => !r.deleted);
@@ -591,6 +591,8 @@
             renderList(l);
           } }),
           '📁 תיקייה לפי שכונה בתוך תיקיית הפרויקט' + (hoodOn(l) && colsOf((l.map || {}).hood).length ? ` (עמודה: ${(l.cols.find(c => c.id === l.map.hood.col) || {}).name || 'שכונה'})` : hoodOn(l) ? ' (לא נמצאה עמודת שכונה, ולא נמצאו שכונות לפי סמל ברשימות האחרות)' : '')),
+        // (1.270) ריכוז אורנים בכל הסקרים של הרשימה (גם ב"אורנים ומפות")
+        pinesAllBox(l, () => renderList(l)),
         // (1.163) תיקייה לפי קב"ט (מעל השכונה), ועמודה מקובץ אחר (למשל הקב"טים מהאקסל המקורי)
         l.type === 'construction' ? null : h('div', { class: 'row small', style: 'gap:8px;align-items:center;flex-wrap:wrap' },
           colsOf((l.map || {}).kabat).length ? h('label', { class: 'row', style: 'gap:8px;align-items:center' },

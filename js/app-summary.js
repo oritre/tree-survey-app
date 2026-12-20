@@ -70,6 +70,7 @@
     const btnM = h('button', { class: 'btn primary big', disabled: true }, '🗺 מפה לשיתוף');
     app.replaceChildren(bar(wl ? { title: 'אורנים ומפות', sub: wl.name } : 'אורנים ומפות', back), h('main', { class: 'stack', style: 'max-width:820px;margin:0 auto' },
       h('div', { class: 'card stack' },
+        await WorkLists.pinesAllBox(wl.id, () => renderSummary(listId)).catch(() => null),
         h('div', { class: 'small' }, 'כאן מופיעים רק סקרי האורנים שנפתחו מהרשימה הזו. ריכוז האורנים יוצא כאקסל עם שני גיליונות: "מוסדות" (שורה לכל מוסד עם הסמלים, הכתובת ומספר האורנים) ו"כל האורנים" (כל אורן עם המיקום, הגובה, הגזעים, נ"צ וקישור לגוגל מפות). המפה היא דף אינטרנט: נקודה ירוקה לעץ תקין, אדומה לעץ שדורש טיפול, ולחיצה על נקודה מציגה את פרטי העץ.'),
         h('label', { class: 'row small', style: 'gap:8px' }, latest, 'רק הסקר האחרון בכל מוסד (כדי לא לספור פעמיים)'),
         h('div', { class: 'row' }, btnP, btnM), status),

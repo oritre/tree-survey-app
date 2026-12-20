@@ -88,7 +88,7 @@ sit in user data; they are ignored.
 | roads.js | Roads | offline road routing (Israel road network from tools/build-roads.py): drive-time table, route line |
 | offmap.js | OffMap | offline Israel base map (PMTiles from tools/build-basemap.sh), download in Settings, under every map |
 | mapextras.js | MapExtras | route map extras: free search, parking layer, own spots |
-| skills.js | Skills | per-job rules ("כישורים לעבודות"), e.g. ירושלים כללי, קב"ט colors |
+| skills.js | Skills | per-job rules ("כישורים לעבודות"), e.g. ירושלים כללי, קב"ט colors; `rule(l,k)` falls back to the seed for a rule a saved skill lacks (how new rules reach devices) |
 
 Vendor (don't edit): `vendor/` jszip, pdf-lib, fontkit, leaflet, proj4; lazy-loaded
 `vendor/libredwg` (11MB) and `vendor/pdfjs` (own cache `tree-survey-readers-1` in sw.js).
@@ -116,7 +116,7 @@ Vendor (don't edit): `vendor/` jszip, pdf-lib, fontkit, leaflet, proj4; lazy-loa
 |---|---|
 | wl-base.js | long-press marker drag, storage + Drive sync of lists, reading Excel/CSV |
 | wl-open.js | previous survey lookup, open survey from a row |
-| wl-same.js | same institution in several lists (mirror; a hand-edited table cell asks before copying to the other lists, 1.253), שכונה, folder/colors per קב"ט, institution status, split rows with several codes |
+| wl-same.js | same institution in several lists (mirror; a hand-edited table cell asks before copying to the other lists, 1.253), pines rows (`pinesRow`; 1.270 "ריכוז אורנים בכל הסקרים של הרשימה" `pinesAllOn` = list `l.pinesAll` over skill rule `pinesAll` (on in ירושלים כללי), `pinesAllBox` in list screen + אורנים ומפות, `pinesAllApply` turns it on in open surveys), שכונה, folder/colors per קב"ט, institution status, split rows with several codes |
 | wl-assign.js | add institution by hand, assign survey to lists/project/שכונה, link rows to previous-year surveys; `openRow` ("פתח סקר" from table/map) → `openFromPrev` straight from the downloaded previous survey, also a same-institution row's in another list (`peerPrev`, 1.257); search dialog only without one |
 | wl-screens.js | `render`, `renderLists`, `renderSetup`, `renderList`, `importFile` |
 | wl-prev.js | previous-surveys manager of a list (auto link, approve+download), background pre-download (`prevAuto`, pill; failures kept in `pre.fail`/`pre.why` → red pill with reason + retry/connect, row badge "⚠ לא ירד" via `prevState` in wl-assign.js; Excel without photos via Drive byte ranges `zipLite`/`prevLite`, photos from the same-name PDF; per-row "📷 תמונות מהאקסל" = full Excel), cleanup of downloads no row needs (`prevCleanup`/`prevStorage`), managers report |
