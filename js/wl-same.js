@@ -383,7 +383,9 @@
   // ירושלים כללי (כלל kabatSubs בכישור): כל קב"ט = רשימת משנה (#/lists/<id>/k/<מפתח>). הטבלה, הספירות, המסלול והמספרים רק של
   // המוסדות שלו; הנתונים (שורות, סדר הנסיעה) נשארים ברשימה הכללית, אז כל שינוי ברשימת המשנה הוא שינוי ברשימה עצמה
   const KAB_NONE = '∅';
-  const kabatSubsOn = l => !!l && l.type !== 'construction' && hasKabatCol(l) && !!skillRule(l, 'kabatSubs');
+  // (1.270.1) רשימה בלי כישור (כמו "כללי ירושלים לייבוא לאפליקציה" אצל ori): כמו התיקייה לפי קב"ט (kabatOn: ברירת מחדל דולק, לא באורנים/חדשים)
+  const kabatRule = (l, k) => { const v = skillRule(l, k); return v !== undefined ? !!v : kabatOn(l); };
+  const kabatSubsOn = l => !!l && l.type !== 'construction' && hasKabatCol(l) && kabatRule(l, 'kabatSubs');
   const subKeyOf = (l, r, ix) => rowKabatKey(l, r, ix) || KAB_NONE;
   const subName = (k, ix) => k === KAB_NONE ? 'ללא קב"ט' : (ix.names.get(k) || k);
   const subUrl = (l, k, tail) => '#/lists/' + encodeURIComponent(l.id) + (k != null ? '/k/' + encodeURIComponent(k) : '') + (tail || '');

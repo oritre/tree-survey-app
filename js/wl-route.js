@@ -81,7 +81,7 @@
     const keyOfId = id => { if (!kabKeyOf.has(id)) { const r = l.rows.find(x => x.id === id); kabKeyOf.set(id, r ? rowKabatKey(l, r, kix) || NO_KAB : NO_KAB); } return kabKeyOf.get(id); };
     // רק ברשימה שהכישור שלה מפעיל את זה (ירושלים כללי)
     // (1.269) גם ברשימה עם רשימות משנה לפי קב"ט (kabatSubs): הקב"ט שנבחר הוא "הרשימה שעובדים עליה"
-    const kabFocusOk = (!!skillRule(l, 'kabatNum') || kabatSubsOn(l)) && kabatCapable(l, kix);
+    const kabFocusOk = (kabatRule(l, 'kabatNum') || kabatSubsOn(l)) && kabatCapable(l, kix);
     if (l.numKabat != null && !kabFocusOk) delete l.numKabat;
     const fk = kabFocusOk && l.numKabat != null ? l.numKabat : null;
     if (fk != null && l === host && kabatSubsOn(host)) back = subUrl(host, fk);
@@ -338,7 +338,7 @@
       const lists = [host, ...host.sides.map(c => allLists.find(x => x.id === c.id)).filter(Boolean)];
       // (1.269, ori) בחירה אחת "מספרי סדר על": הרשימה הראשית כולה, כל קב"ט שלה (רשימות משנה, kabatSubs / kabatNum) או רשימה משנית.
       // קב"ט = host.numKabat, רשימה משנית = host.numList. המספרים, הסידור האוטומטי ו"לא במסלול" הולכים רק לפי מה שנבחר
-      const hostKab = (!!skillRule(host, 'kabatNum') || kabatSubsOn(host)) && kabatCapable(host, kix);
+      const hostKab = (kabatRule(host, 'kabatNum') || kabatSubsOn(host)) && kabatCapable(host, kix);
       const kcnt = new Map();
       if (hostKab) for (const id of host.route || []) { const r = host.rows.find(x => x.id === id); if (!r || r.deleted || gone(r)) continue; const k = rowKabatKey(host, r, kix) || NO_KAB; kcnt.set(k, (kcnt.get(k) || 0) + 1); }
       const ks = [...kcnt.keys()].filter(k => k !== NO_KAB).sort((a, b) => (kix.names.get(a) || a).localeCompare(kix.names.get(b) || b, 'he'));
