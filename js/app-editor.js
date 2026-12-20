@@ -604,17 +604,10 @@
     return res || null;
   }
 
-  // החלון: לפי מספר האורנים בשורה. "אורנים" (רבים) או כמה מינים: קודם שואל כמה. onChange נקרא בכל שינוי
+  // החלון: לפי מספר האורנים בשורה. בלי שאלת "כמה" (ori, 1.271): נפתח ישר על אורן אחד, מוסיפים עוד מתוך החלון. onChange נקרא בכל שינוי
   async function openPines(t, onChange) {
     if (!(t.pineList || []).length) {
-      let n = Core.pineCount(t); // סקר ישן: הכמות שנרשמה
-      if (n == null) {
-        if (Core.pinePlural(t.species)) {
-          n = await askNumber('כמה עצי אורן יש בשורה?', `במין העץ "${(t.species || '').trim()}" זוהו אורנים`);
-          if (n == null || n < 1) return;
-        } else n = 1;
-      }
-      setPineCount(t, n);
+      setPineCount(t, Core.pineCount(t) || 1); // סקר ישן: הכמות שנרשמה
       onChange();
     }
     await loadProj4().catch(() => {});
