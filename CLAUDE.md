@@ -122,7 +122,7 @@ Vendor (don't edit): `vendor/` jszip, pdf-lib, fontkit, leaflet, proj4; lazy-loa
 | wl-prev.js | previous-surveys manager of a list (auto link, approve+download), background pre-download (`prevAuto`, pill; failures kept in `pre.fail`/`pre.why` → red pill with reason + retry/connect, row badge "⚠ לא ירד" via `prevState` in wl-assign.js; Excel without photos via Drive byte ranges `zipLite`/`prevLite`, photos from the same-name PDF; per-row "📷 תמונות מהאקסל" = full Excel), cleanup of downloads no row needs (`prevCleanup`/`prevStorage`), managers report |
 | wl-pdf.js | one PDF for several surveys, send several by mail; `moveInRoute`/`rnumInput` (route position, `inSeq` = part of the route: one kabat / sub-list) |
 | wl-geo.js | geocoding, stop order, drive times (OSRM / offline Roads), map tiles warmup |
-| wl-route.js | `renderRoute` (route map screen; one select "🔢 מספרי סדר על" = whole list / a kabat sub-list (`host.numKabat`) / a secondary list (`host.numList`), numbers+auto order only on the chosen one, others grey dots (1.269), pins, numbers, nearby stops; secondary-list institutions within `SAME_M` join a stop's pin, within `CLOSE_M` are listed in its popup as "צמודים") |
+| wl-route.js | `renderRoute` (route map screen; one select "🔢 מספרי סדר על" = whole list / a kabat sub-list (`host.numKabat`) / a secondary list (`host.numList`), numbers+auto order only on the chosen one, every other kabat shown like a secondary list in its kabat color (`OTHS`, 1.269), pins, numbers, nearby stops; secondary-list institutions within `SAME_M` join a stop's pin, within `CLOSE_M` are listed in its popup as "צמודים") |
 | worklists.js | file drag-drop, list skill, `WorkLists` API. Loaded last of the wl files |
 
 ## Where to look for common asks
