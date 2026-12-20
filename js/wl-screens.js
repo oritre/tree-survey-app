@@ -12,7 +12,13 @@
       // 1.110: בלי חיבור אוטומטי לסקרים קודמים (רק מה שבחרת בעצמך נשאר)
       if (l.mapV < 3) { for (const r of l.rows) if (r.prev && !r.prev.manual) { delete r.prev; r.u = Date.now(); } l.mapV = 3; await save(l); }
       // (1.269) רשימת משנה של קב"ט: #/lists/<id>/k/<מפתח>[/route]
-      if (parts[3] === 'k' && parts[4] != null) { const k = decodeURIComponent(parts[4]); return parts[5] === 'route' ? renderRoute(l, k) : renderList(l, k); }
+      // המפה של רשימת משנה = המפה של הרשימה כשהמספרים על הקב"ט הזה (l.numKabat, כמו בחירת רשימה משנית)
+      if (parts[3] === 'k' && parts[4] != null) {
+        const k = decodeURIComponent(parts[4]);
+        if (parts[5] !== 'route') return renderList(l, k);
+        if (l.numKabat !== k || l.numList) { l.numKabat = k; delete l.numList; await save(l); }
+        return renderRoute(l);
+      }
       return parts[3] === 'setup' ? renderSetup(l) : parts[3] === 'route' ? renderRoute(l) : renderList(l);
     }
     return renderLists(parts[1] === 'lists-archive');
