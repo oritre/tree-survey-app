@@ -99,7 +99,7 @@
         // בסקר בטיחות, אחרי "עוד מין" (השדה נגמר בפסיק) הצ'יפ מתווסף, ולא מחליף
         const v0 = (spIn.value || '').trim();
         const v = !Construction.isConstruction(cur) && /,$/.test(v0) ? v0 + ' ' + s : s;
-        t.species = v; spIn.value = v; markPine(); markSpChips(); changed(); askPines(); if (Construction.isConstruction(cur) && constructionFields.refresh) constructionFields.refresh();
+        t.species = v; spIn.value = v; ghostDrop(t, 'species'); markPine(); markSpChips(); changed(); askPines(); if (Construction.isConstruction(cur) && constructionFields.refresh) constructionFields.refresh();
       } }, s);
     const spChips = h('div', { class: 'chips' });
     // בטיחות: שתי שורות של המינים שנבחרו הכי הרבה, לפי א-ב
@@ -157,7 +157,7 @@
         const parts = noteParts();
         if (parts.includes(p)) notesIn.value = parts.filter(x => x !== p).join(', ');
         else { const cur0 = notesIn.value.trim(); notesIn.value = cur0 ? cur0.replace(/[,.]$/, '') + ', ' + p : p; }
-        t.notes = notesIn.value; markNoteChips(); ghostMark(notesIn, t, 'notes'); changed(); notesIn.dispatchEvent(new Event('fit'));
+        t.notes = notesIn.value; ghostDrop(t, 'notes'); markNoteChips(); ghostMark(notesIn, t, 'notes'); changed(); notesIn.dispatchEvent(new Event('fit'));
         refreshSuggestions();
       } }, i && arr[i - 1].trim()[0] === p.trim()[0] ? p : [h('b', { class: 'chip-l' }, p.slice(0, 1)), p.slice(1)])));
     markNoteChips();
@@ -411,6 +411,13 @@
     return o;
   }
   const ghostMark = (el, o, key, j) => el.classList.toggle('ghost', isGhost(o, key, j));
+  // (1.267.1, ori) מרגע שכתבו בשדה (הקלדה או צ'יפ) הערך שלו ולא אפור יותר, גם אם זהה לקודם:
+  // נגיעה בפעם הבאה לא מוחקת את מה שנכתב. רק בנגיעה הראשונה בערך שהגיע מהסקר הקודם השדה מתרוקן
+  function ghostDrop(o, key, j) {
+    const g = o && o.ghost; if (!g || !(key in g)) return;
+    if (j == null) delete g[key]; else if (Array.isArray(g[key])) g[key][j] = null;
+    if (Object.keys(g).every(k => Array.isArray(g[k]) ? !g[k].some(x => x != null && x !== '') : g[k] == null || g[k] === '')) delete o.ghost;
+  }
   // write=true: השדה כותב לנתונים דרך set. write=false: לשדה יש oninput משלו, ו-set רק מחזיר את הערך האפור
   function ghostInput(el, o, key, j, set, write) {
     let held = null; // הערך האפור, מרגע הלחיצה עד היציאה מהשדה
@@ -418,6 +425,7 @@
     el.addEventListener('focus', () => { if (!isGhost(o, key, j)) return; held = ghostVal(o, key, j); el.value = ''; el.classList.remove('ghost'); });
     el.addEventListener('input', () => {
       if (held != null && el.value === '') { set(held); return; } // השדה ריק: בנתונים נשאר האפור
+      held = null; ghostDrop(o, key, j); // כתבו משהו: מעכשיו זה הערך של הסקר הזה
       if (write) set(el.value);
       if (el !== document.activeElement) ghostMark(el, o, key, j);
     });
@@ -621,7 +629,7 @@
       const showMiss = () => { const m = Core.pineMissing(p); missEl.textContent = m.length ? 'חסר: ' + m.join(', ') : ''; };
       const ch = () => { onChange(); showMiss(); };
       const locIn = ghostInput(h('input', { class: 'in', value: p.loc || '', placeholder: 'למשל: בחצר האחורית, ליד השער' }), p, 'loc', null, v => { p.loc = v; ch(); }, true);
-      const chips = h('div', { class: 'chips' }, ...locs().filter(l => l !== (p.loc || '').trim()).map(l => h('button', { class: 'chip', type: 'button', onclick: () => { p.loc = l; locIn.value = l; ghostMark(locIn, p, 'loc'); ch(); } }, l)));
+      const chips = h('div', { class: 'chips' }, ...locs().filter(l => l !== (p.loc || '').trim()).map(l => h('button', { class: 'chip', type: 'button', onclick: () => { p.loc = l; locIn.value = l; ghostDrop(p, 'loc'); ghostMark(locIn, p, 'loc'); ch(); } }, l)));
       const trunks = h('div', { class: 'row', style: 'gap:6px;flex-wrap:wrap;align-items:center' });
       const drawTrunks = () => {
         if (!(p.trunks || []).length) p.trunks = [''];
