@@ -247,10 +247,12 @@
     }
     function drawSide() {
       const opened = new Set([...sideBox.querySelectorAll('details[open]')].map(d => d.dataset.sid));
-      const nearIds = new Map(SIDES.map(S => [S, new Set()]));
+      // (1.269.1) גם הקב"טים האחרים (OTHS) מקבלים כאן קבוצה כמו רשימה משנית: הקרובים, הלא מאותרים וכל המוסדות שלהם
+      const GS = [...OTHS, ...SIDES], keyS = S => S.other ? 'k:' + S.k : S.L.id;
+      const nearIds = new Map(GS.map(S => [S, new Set()]));
       vis().forEach(id => nearOf(id).forEach(({ S, rs }) => { const ns = nearIds.get(S); if (ns) rs.forEach(r => ns.add(r.id)); }));
       // (1.144) replaceChildren כותב null כטקסט: רק כשיש מה להציג
-      sideBox.replaceChildren(...SIDES.map(S => {
+      sideBox.replaceChildren(...GS.map(S => {
         const rs = rowsOf(S), C = colOf(S), near = nearIds.get(S);
         const bad = rs.filter(r => !S.geo.get(r.id) || S.geo.get(r.id).approx);
         const row = r => { const lb = labelIn(S.L, r), g = S.geo.get(r.id); return h('div', { class: 'wl-stop side', style: `border-color:${C}` },
@@ -260,10 +262,10 @@
           flagBtn(S.L, r),
           h('button', { class: 'btn', onclick: () => openIn(S, r) }, 'פתח סקר')); };
         return h('div', { class: 'stack', style: `border-inline-start:6px solid ${C};padding-inline-start:10px` },
-          h('b', {}, `${S.home ? 'הרשימה הראשית' : 'רשימה משנית'}: ${S.L.name} (${rs.length} מוסדות, ${near.size} קרובים לתחנות במסלול, עד ${mOf(S)} מ')`),
+          h('b', {}, `${S.other ? 'רשימת משנה' : S.home ? 'הרשימה הראשית' : 'רשימה משנית'}: ${S.other ? kabName(S.k) : S.L.name} (${rs.length} מוסדות, ${near.size} קרובים לתחנות במסלול, עד ${mOf(S)} מ')`),
           ...(bad.length ? [h('div', { class: 'small', style: 'color:#8a5200' }, `${bad.length} מוסדות לא אותרו או במיקום משוער. תקן אותם עם 📍:`)] : []),
           ...bad.map(row),
-          h('details', { open: opened.has(S.L.id) ? true : null, 'data-sid': S.L.id }, h('summary', { class: 'small', style: 'cursor:pointer' }, 'כל המוסדות ברשימה ' + S.L.name), h('div', { class: 'stack', style: 'margin-top:8px' }, ...rs.filter(r => !bad.includes(r)).map(row))));
+          h('details', { open: opened.has(keyS(S)) ? true : null, 'data-sid': keyS(S) }, h('summary', { class: 'small', style: 'cursor:pointer' }, 'כל המוסדות ב' + (S.other ? kabName(S.k) : 'רשימה ' + S.L.name)), h('div', { class: 'stack', style: 'margin-top:8px' }, ...rs.filter(r => !bad.includes(r)).map(row))));
       }));
     }
     function jumpSide(S, id) {
