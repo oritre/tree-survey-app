@@ -5,7 +5,8 @@
   // והדוחות נשמרים גם בתיקיית הפרויקט של הרשימה השנייה (s.extraProjects, ב-Sync.putReportFile)
   const PINES_RE = /(^|[\s,;(])[הו]?או?רני?ם/;
   // שורה שכתוב בה "אורנים": סקר אורנים, אלא אם הכישור של הרשימה מכבה את זה (1.184)
-  const pinesRow = (L, x) => L.type !== 'construction' && skillRule(L, 'pines') !== false && Object.values(x.cells || {}).some(v => PINES_RE.test(String(v || '')));
+  // (1.270, ori) "ריכוז אורנים בכל הרשימה" (pinesAllOn): כל שורה נחשבת שורת אורנים
+  const pinesRow = (L, x) => pinesAllOn(L) || (L.type !== 'construction' && skillRule(L, 'pines') !== false && Object.values(x.cells || {}).some(v => PINES_RE.test(String(v || ''))));
   const codeKeys = (L, r) => Core.codesOf(valuesOf(L, r).code).map(c => c.replace(/\D+/g, '')).filter(c => c.length >= 3);
   // (1.195, ori) אותו סמל מוסד בשתי כתובות שונות באותה רשימה (למשל יסודי השלום, האייל 2 והאייל 72) = שני מוסדות נפרדים:
   // לסמל כזה "אותו מוסד" (סימון, תיקון מיקום ותאים, שאלת התאומים) רק כשגם הכתובת דומה (אותו מספר בית ומילה משותפת ברחוב)
@@ -219,6 +220,46 @@
   // (1.155.1, ori) תיקייה לפי שכונה דולקת לכל רשימה בנפרד (l.hoodOn). בלי בחירה: דולקת ברשימות של ירושלים
   // (1.184) כישור של הרשימה (js/skills.js): כשיש, הוא קובע במקום הניחוש לפי השם. סימון ברשימה עצמה גובר על שניהם
   const skillRule = (l, k) => root.Skills ? Skills.rule(l, k) : undefined;
+  // ---------- ריכוז אורנים בכל הרשימה (1.270, ori) ----------
+  // כל סקר שנפתח מהרשימה נפתח עם ריכוז אורנים, כמו ברשימת האורנים. הסימון ברשימה עצמה (l.pinesAll, מ"אורנים ומפות" או מהרשימה) גובר על הכישור
+  // (כלל pinesAll, דולק בכישור "ירושלים כללי")
+  const pinesAllOn = L => !!L && L.type !== 'construction' && (L.pinesAll != null ? !!L.pinesAll : !!skillRule(L, 'pinesAll'));
+  // סקרים שכבר נפתחו מהרשימה (בטאבלט) ועוד בלי ריכוז אורנים, או עם אורנים "בהמתנה" (pinesHold). סקר שהסתיים לא משתנה: הדוח שלו כבר יצא
+  async function pinesAllMissing(L) {
+    const sids = new Set(L.rows.filter(r => !r.deleted && r.sid).map(r => r.sid));
+    return (await DB.allSurveys()).filter(s => !s.deleted && !s.finished && s.type !== 'construction' &&
+      (sids.has(s.id) || (s.listRef && s.listRef.list === L.id)) && (!Core.pinesOn(s) || s.pinesHold));
+  }
+  async function pinesAllApply(L) {
+    const ss = await pinesAllMissing(L);
+    for (const s of ss) { s.pinesMode = true; delete s.pinesHold; await DB.putSurvey(s); }
+    return ss.length;
+  }
+  // תיבת הסימון + כפתור לסקרים שכבר פתוחים. redraw: אחרי שינוי
+  function pinesAllBox(L, redraw) {
+    if (!L || L.type === 'construction') return null;
+    const extra = h('div', { class: 'row small', style: 'gap:8px;align-items:center;flex-wrap:wrap' });
+    const fill = async () => {
+      extra.replaceChildren();
+      if (!pinesAllOn(L)) return;
+      const n = (await pinesAllMissing(L)).length;
+      if (!n) return;
+      extra.append(h('span', {}, `${n} ${n > 1 ? 'סקרים שכבר נפתחו' : 'סקר שכבר נפתח'} מהרשימה עוד בלי ריכוז אורנים.`),
+        h('button', { class: 'btn', onclick: async () => { const k = await pinesAllApply(L); U().toast(`✓ ריכוז אורנים הופעל ב-${k} סקרים`, 3000); redraw && redraw(); } }, '🌲 הפעל גם בהם'));
+    };
+    fill().catch(() => {});
+    const from = L.pinesAll != null ? 'סימון ברשימה' : skillRule(L, 'pinesAll') ? 'מהכישור של הרשימה' : '';
+    return h('div', { class: 'stack', style: 'gap:6px' },
+      h('label', { class: 'row small', style: 'gap:8px;align-items:center' },
+        h('input', { type: 'checkbox', checked: pinesAllOn(L), onchange: async e => {
+          L.pinesAll = e.target.checked; await save(L);
+          const k = L.pinesAll ? await pinesAllApply(L) : 0;
+          U().toast(L.pinesAll ? 'מעכשיו כל סקר שנפתח מהרשימה נפתח עם ריכוז אורנים' + (k ? ` (הופעל גם ב-${k} סקרים שכבר פתוחים)` : '') : 'סקרים חדשים מהרשימה ייפתחו בלי ריכוז אורנים (חוץ משורה שכתוב בה אורנים). בסקרים שכבר פתוחים הוא נשאר', 4500);
+          redraw && redraw();
+        } }),
+        h('span', {}, '🌲 ריכוז אורנים בכל הסקרים של הרשימה', from && pinesAllOn(L) ? h('span', { class: 'muted' }, ` (${from})`) : null)),
+      extra);
+  }
   const hoodOn = l => !!l && l.type !== 'construction' && (l.hoodOn != null ? !!l.hoodOn : skillRule(l, 'hood') !== undefined ? !!skillRule(l, 'hood') : /ירושל/.test(clean(l.project) + ' ' + clean(l.name)));
   async function ensureHood(l) {
     if (!hoodOn(l)) return false;

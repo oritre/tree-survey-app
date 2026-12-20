@@ -50,6 +50,8 @@
   const api = root.WorkLists = { render, sync, setSkill, previewFile, allLists: () => live(),
     // (1.155) מתוך מסך הסקר: שיוך לרשימות/תיקייה, וסימון המוסד ברשימה
     assign: (s, after) => assignDialog(s, after),
+    // (1.270) "ריכוז אורנים בכל הסקרים של הרשימה" למסך "אורנים ומפות"
+    pinesAllBox: async (id, redraw) => pinesAllBox(await byId(id), redraw),
     // (1.196.0, ori) הרשימות של הסקר (שורה משויכת או הרשימה שממנה נפתח) שיש בהן מסמכים, לכפתור "מסמכים" בפרטי הסקר
     docLists: async s => {
       if (!s || !root.ListDocs) return [];
