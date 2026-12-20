@@ -204,11 +204,11 @@
     upd();
   }
 
-  async function managersReport(l, btn) {
+  async function managersReport(l, btn, only) {
     const ui = U();
     const label0 = btn.textContent; btn.disabled = true;
     try {
-      const r = await buildManagersReport(l, t => { btn.textContent = t; });
+      const r = await buildManagersReport(l, t => { btn.textContent = t; }, only);
       if (!r) { ui.toast('אין עדיין סקרים שנפתחו מהרשימה', 3500); return; }
       ui.downloadFile(r.blob, r.name);
       ui.toast(`✓ דוח מנהלים: ${r.inst} מוסדות, ${r.trees} עצים לטיפול` + (r.missing ? `. ${r.missing} מוסדות עוד בלי סקר ולא נכללו` : ''), 6000);
@@ -261,16 +261,19 @@
   }
 
   // שינוי מקום בסדר הנסיעה (מהטבלה, מהרשימה או מהמפה)
-  function moveInRoute(l, id, pos) {
-    const i = l.route.indexOf(id);
+  // inSeq (1.269): רק חלק מהמסלול (קב"ט אחד / רשימת משנה): המספרים 1..n של החלק, והתחנות שלו מתחלפות רק במקומות שלהן במסלול המלא
+  function moveInRoute(l, id, pos, inSeq) {
+    const sq = inSeq ? l.route.filter(inSeq) : l.route.slice(), slots = sq.map(x => l.route.indexOf(x)), i = sq.indexOf(id);
     if (i < 0 || !(pos >= 1)) return false;
-    pos = Math.min(Math.round(pos), l.route.length);
+    pos = Math.min(Math.round(pos), sq.length);
     if (pos - 1 === i) return false;
-    l.route.splice(i, 1); l.route.splice(pos - 1, 0, id);
+    sq.splice(i, 1); sq.splice(pos - 1, 0, id);
+    slots.forEach((p, k) => { l.route[p] = sq[k]; });
     return true;
   }
-  const rnumInput = (l, id, onMove) => U().h('input', { class: 'wl-rnum wl-rin', type: 'number', inputmode: 'numeric', min: 1, max: l.route.length, value: l.route.indexOf(id) + 1,
-    title: 'המקום בסדר הנסיעה: הקלד מספר אחר כדי להזיז', 'aria-label': 'מקום בסדר הנסיעה',
+  const seqPos = (l, id, inSeq) => (inSeq ? l.route.filter(inSeq) : l.route).indexOf(id) + 1;
+  const rnumInput = (l, id, onMove, inSeq, title) => U().h('input', { class: 'wl-rnum wl-rin', type: 'number', inputmode: 'numeric', min: 1, max: inSeq ? l.route.filter(inSeq).length : l.route.length, value: seqPos(l, id, inSeq),
+    title: title || 'המקום בסדר הנסיעה: הקלד מספר אחר כדי להזיז', 'aria-label': 'מקום בסדר הנסיעה',
     onclick: e => { e.stopPropagation(); e.target.select(); },
-    onchange: e => { if (moveInRoute(l, id, +e.target.value)) onMove(); else e.target.value = l.route.indexOf(id) + 1; },
+    onchange: e => { if (moveInRoute(l, id, +e.target.value, inSeq)) onMove(); else e.target.value = seqPos(l, id, inSeq); },
     onkeydown: e => { e.stopPropagation(); if (e.key === 'Enter') e.target.blur(); } });
