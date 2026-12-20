@@ -447,8 +447,12 @@
       ops.push(P.setDashPattern([], 0));
       flush();
       // טקסטים של השרטוט (גובה האותיות בקובץ; גודל הגופן גדול בערך פי 1.38, כמו במסך)
+      const LG = root.Plan && root.Plan.hebLgs ? root.Plan.hebLgs(g) : null;
+      let ti = -1;
       for (const t of q.key ? [] : g.texts || []) {
-        const [x, y, hh, r, str, si, ha, va, , lg, tl] = t;
+        ti++;
+        const [x, y, hh, r, str, si, ha, va, , lg0, tl] = t;
+        const lg = LG ? LG[ti] : lg0;
         if (tl != null && hid[tl]) continue;
         const hp = hh * S;
         if (hp < 0.5) continue;

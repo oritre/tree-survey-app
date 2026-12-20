@@ -166,6 +166,27 @@
     for (let i = 0; i <= n; i++) { const a = a0 + (a1 - a0) * i / n; out.push([cx + r * Math.cos(a), cy + r * Math.sin(a)]); }
     return out;
   }
+  // SPLINE (NURBS): נקודות לאורך העקומה (de Boor). בלי קשרים תקינים: נקודות ההתאמה או מצולע הבקרה
+  function splinePts(e) {
+    const P = (e.controlPoints || []).map(p => [p.x, p.y]), k = e.degree || 3, K = e.knots || [], W = e.weights || [];
+    if (P.length < 2 || K.length !== P.length + k + 1) {
+      const F = (e.fitPoints || []).map(p => [p.x, p.y]);
+      return F.length > 1 ? F : P;
+    }
+    const t0 = K[k], t1 = K[P.length], n = Math.min(400, Math.max(8, P.length * 8)), out = [];
+    for (let i = 0; i <= n; i++) {
+      const t = i === n ? t1 : t0 + (t1 - t0) * i / n;
+      let s = k; while (s < P.length - 1 && t >= K[s + 1]) s++;
+      const d = [];
+      for (let j = 0; j <= k; j++) { const q = P[s - k + j], w = W[s - k + j] || 1; d.push([q[0] * w, q[1] * w, w]); }
+      for (let r = 1; r <= k; r++) for (let j = k; j >= r; j--) {
+        const a0 = K[j + s - k], den = K[j + 1 + s - r] - a0, a = den ? (t - a0) / den : 0;
+        for (let c = 0; c < 3; c++) d[j][c] = (1 - a) * d[j - 1][c] + a * d[j][c];
+      }
+      out.push([d[k][0] / d[k][2], d[k][1] / d[k][2]]);
+    }
+    return out;
+  }
   // קטע מעוגל בפוליליין (bulge)
   function bulgePts(p, q, b) {
     const th = 4 * Math.atan(b), dx = q[0] - p[0], dy = q[1] - p[1], c = Math.hypot(dx, dy);
@@ -217,6 +238,33 @@
   const KBD = { t: 'א', c: 'ב', d: 'ג', s: 'ד', v: 'ה', u: 'ו', z: 'ז', j: 'ח', y: 'ט', h: 'י', l: 'ך', f: 'כ', k: 'ל', o: 'ם', n: 'מ', i: 'ן', b: 'נ', x: 'ס', g: 'ע',
     ';': 'ף', p: 'פ', '.': 'ץ', m: 'צ', e: 'ק', r: 'ר', a: 'ש', ',': 'ת', w: "'", q: '/', "'": ',', '/': '.' };
   const KBD_FONT = /miryl/i;
+  // עברית שמורה בסדר לוגי (רגיל) או חזותי (הפוך)? לא לפי הגופן בלבד: אותיות סופיות (ם ן ץ ף ך) רק בסוף מילה,
+  // ו-מ נ צ פ כ אף פעם לא בסוף מילה. רוב המילים מכריע; בלי ראיה נשאר מה שהגופן אמר (lg)
+  const FIN = 'םןץףך', NFIN = 'מנצפכ';
+  function hebOrder(str, lg) {
+    let lo = 0, vi = 0;
+    // מילה צמודה לגרש/גרשיים (קנ"מ, רח') היא קיצור: לא נספרת
+    for (const m of String(str || '').matchAll(/[\u05D0-\u05EA]{2,}/g)) {
+      const w = m[0], a = w[0], z = w[w.length - 1], s = String(str);
+      if (/["'\u05F3\u05F4\u201D\u2019]/.test((s[m.index - 1] || '') + (s[m.index + w.length] || ''))) continue;
+      if (FIN.includes(z) || NFIN.includes(a)) lo++;
+      if (FIN.includes(a) || NFIN.includes(z)) vi++;
+    }
+    return lo > vi ? 1 : vi > lo ? 0 : lg;
+  }
+  // סדר לכל טקסט בשרטוט (טקסט = [.., מחרוזת 4, .., lg 9, ..]): טקסט בלי ראיה (כמו "ביוב") הולך לפי רוב הטקסטים
+  // שהוכרעו ושהגופן שלהם מאותו סוג (lg המקורי). נשמר לכל שרטוט
+  const hebMemo = new WeakMap();
+  function hebLgs(g) {
+    const T = (g && g.texts) || [];
+    let r = hebMemo.get(T);
+    if (r) return r;
+    const raw = T.map(t => hebOrder(t[4], -1)), cnt = [[0, 0], [0, 0]];
+    T.forEach((t, i) => { if (raw[i] >= 0) cnt[t[9] ? 1 : 0][raw[i]]++; });
+    r = T.map((t, i) => { if (raw[i] >= 0) return raw[i]; const c = cnt[t[9] ? 1 : 0]; return c[1] > c[0] ? 1 : c[0] > c[1] ? 0 : t[9]; });
+    hebMemo.set(T, r);
+    return r;
+  }
   function cleanText(t, font) {
     t = String(t || '').replace(/\\U\+([0-9A-Fa-f]{4})/g, (m, x) => String.fromCharCode(parseInt(x, 16)));
     if (KBD_FONT.test(font || '')) {
@@ -373,7 +421,7 @@
       return { layer: layName, col, lt, lts: e.lineTypeScale > 0 ? e.lineTypeScale : 1 };
     }
 
-    const paths = [], texts = [], fills = [], inserts = {}, bounds = [], tpts = [];
+    const paths = [], texts = [], fills = [], inserts = {}, bounds = [], tpts = [], wipes = [];
     // בלוק שהציור שלו בשכבת עצים (הבלוק עצמו יכול להיות בשכבה אחרת)
     // בלוק שיש בו רק טקסט (כמו ANOT0 של המודד: "עץ", קוטר "%%C=0.20", "[1]") הוא כיתוב, לא עץ, גם אם הוא בשכבת עצים
     const TEXT_ENT = /^(ATTDEF|ATTRIB|TEXT|MTEXT)$/;
@@ -424,7 +472,7 @@
       const p = ap(M, x, y), sc = scaleOf(M), r = rot + Math.atan2(M[1], M[0]);
       // גופן SHX מצייר את התווים כמו שהם שמורים (סדר חזותי). גופן TrueType: טקסט רגיל (סדר לוגי)
       const logical = /\.(ttf|otf|ttc)$/i.test(font) || /^(arial|david|miriam|narkisim|tahoma|calibri|segoe|times|gisha|levenim|frank|rod|aharoni)/i.test(font);
-      texts.push({ x: p[0], y: p[1], h: h * sc, r, t, s: styleOf(R.col, -1), ha, va, wf: wf && wf > 0 && wf !== 1 ? wf : 1, lg: logical ? 1 : 0, l: LI(R.layer) });
+      texts.push({ x: p[0], y: p[1], h: h * sc, r, t, s: styleOf(R.col, -1), ha, va, wf: wf && wf > 0 && wf !== 1 ? wf : 1, lg: hebOrder(t, logical ? 1 : 0), l: LI(R.layer) });
     }
     function textEnt(M, R, e, T) {
       // TEXT / ATTRIB: נקודת היישור (endPoint) כשיש יישור, אחרת נקודת ההתחלה
@@ -435,7 +483,8 @@
       const useEnd = (ha || va) && T.endPoint && (T.endPoint.x || T.endPoint.y);
       const p = useEnd ? T.endPoint : T.startPoint || T.insertionPoint;
       if (!p) return;
-      addText(M, R, p.x, p.y, T.textHeight, T.rotation || 0, T.text, ha > 2 ? 0 : ha, va, T.xScale, T.styleName);
+      // ATTRIB: הטקסט ב-a.text בלי שם הסגנון, הסגנון על התכונה עצמה (בלי זה הגופן לא נמצא, 1.273)
+      addText(M, R, p.x, p.y, T.textHeight, T.rotation || 0, T.text, ha > 2 ? 0 : ha, va, T.xScale, T.styleName || e.styleName);
     }
 
     // ישות "ברמה העליונה": בשרטוט עצמו, או ישירות בתוך בלוק שהוא שרטוט שלם
@@ -496,6 +545,26 @@
               break;
             }
             case 'TEXT': textEnt(M, R, e); break;
+            case 'SPLINE': add(splinePts(e).map(p => ap(M, p[0], p[1])), R, !!(e.flag & 1)); break;
+            case 'WIPEOUT': {
+              // כיסוי (מסתיר את מה שצויר לפניו): המצולע בקואורדינטות של השרטוט. ezdxf: פינה שמאלית עליונה = 0,0
+              const u = e.uPixel, v = e.vPixel, o = e.position, H = (e.imageSize && e.imageSize.y) || 1;
+              const B = e.clippingBoundaryPath || [];
+              if (!u || !v || !o || B.length < 2) break;
+              let poly = B.map(b => ap(M, o.x + u.x * (b.x + 0.5) + v.x * (H - 0.5 - b.y), o.y + u.y * (b.x + 0.5) + v.y * (H - 0.5 - b.y)));
+              if (poly.length === 2) { const [a, c] = poly; poly = [a, [c[0], a[1]], c, [a[0], c[1]]]; }
+              wipes.push({ poly, np: paths.length, nt: texts.length, nf: fills.length });
+              break;
+            }
+            case 'LEADER':
+              if (e.vertices && e.vertices.length > 1) add(e.vertices.map(v => ap(M, v.x, v.y)), R);
+              break;
+            case 'DIMENSION': {
+              // מידות: הקווים, החצים והמספר שמורים בבלוק *D כבר במקום הסופי (1.273: לא צוירו בכלל)
+              const b = depth <= 4 && blocks.get(e.name);
+              if (b && b.entities) walk(b.entities, M, depth + 1, { inBlock: true, layer: R.layer, col: R.col, lt: R.lt, flat: -1 });
+              break;
+            }
             case 'MTEXT': {
               const ap1 = (e.attachmentPoint || 1) - 1;
               const dir = e.direction && (e.direction.x || e.direction.y) ? Math.atan2(e.direction.y, e.direction.x) : (e.rotation || 0);
@@ -533,6 +602,16 @@
       }
     }
     walk(db.entities, ID, 0, { inBlock: false, layer: '0', col: -1, lt: 'CONTINUOUS' });
+    // כיסויים (WIPEOUT, 1.273): מה שצויר לפני הכיסוי וכולו בתוכו נעלם, כמו ב-BricsCAD (סדר הציור = סדר הישויות)
+    if (wipes.length) {
+      const gone = (list, n, ptsOf, w) => { for (let i = 0; i < n; i++) if (list[i] && ptsOf(list[i]).every(q => inside(q, w.poly))) list[i] = null; };
+      for (const w of wipes) {
+        gone(paths, w.np, p => p.pts, w);
+        gone(texts, w.nt, t => [[t.x, t.y]], w);
+        gone(fills, w.nf, f => f.loops.flat(), w);
+      }
+      for (const L of [paths, texts, fills]) { let j = 0; for (const x of L) if (x) L[j++] = x; L.length = j; }
+    }
 
     // עצים מבלוק שמצויר רחוק: נשארים רק אלה שיש לידם (עד 0.6 מ') קו או עיגול בשכבת עצים
     if (needSym.size) {
@@ -595,7 +674,7 @@
     const BD = bounds.map(b => ({ layer: b.layer, pts: b.pts.map(q => [r2(q[0] - ox), r2(q[1] - oy)]) }));
     // רשימת השכבות: שם וצבע השכבה (לחלון השכבות)
     const LY = layNames.map(n => { const L = layers.get(n); return [n, L ? (L.color != null && L.colorIndex === 257 ? L.color : aci(Math.abs(L.colorIndex == null ? 7 : L.colorIndex))) : -1]; });
-    return { v: 6, tpts: TP, layers: LY, pl: PL, fll: FLL, bounds: BD, crs: itm ? 'itm' : 'local', ox, oy, view: view.map((v, i) => r2(v - (i % 2 ? oy : ox))), paths: P, ps: PS, st: styles, dash: dashes, texts: TX, fills: FL, inserts: ins, treeBlock };
+    return { v: 7, tpts: TP, layers: LY, pl: PL, fll: FLL, bounds: BD, crs: itm ? 'itm' : 'local', ox, oy, view: view.map((v, i) => r2(v - (i % 2 ? oy : ox))), paths: P, ps: PS, st: styles, dash: dashes, texts: TX, fills: FL, inserts: ins, treeBlock };
   }
 
   // עצי המודד: [{h, x, y, name}] בקואורדינטות המקוריות
@@ -932,5 +1011,5 @@
     return out.join('\r\n') + '\r\n';
   }
 
-  root.Plan = { markupDxf, workArea, workView, ITM, STATUSES, NO_STATUS, statusOf, parseFile, parseFileBg, filePages, extract, FORMATS, world, fromWorld, upm, calibrate, itmOf, isPaper, surveyorTrees, decodeHeb, ACI, toLL, fromLL, parseCoord, layoutLabels, placed, sheetXml, addSheet, centroid, inside, loadLib };
+  root.Plan = { markupDxf, workArea, workView, ITM, STATUSES, NO_STATUS, statusOf, parseFile, parseFileBg, filePages, extract, FORMATS, world, fromWorld, upm, calibrate, itmOf, isPaper, surveyorTrees, decodeHeb, hebOrder, hebLgs, ACI, toLL, fromLL, parseCoord, layoutLabels, placed, sheetXml, addSheet, centroid, inside, loadLib };
 })(typeof self !== 'undefined' ? self : globalThis);

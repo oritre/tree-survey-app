@@ -457,9 +457,13 @@
       cx.setLineDash([]); cx.globalAlpha = 1;
       // טקסטים: גובה הטקסט בקובץ הוא גובה האותיות, ובקנבס גודל הגופן גדול בערך פי 1.4
       cx.textAlign = 'left'; cx.textBaseline = 'alphabetic';
+      const LG = Plan.hebLgs ? Plan.hebLgs(g) : null;
+      let ti = -1;
       for (const t of g.texts || []) {
-        const [x, y, hh, r, str, si, ha, va, wf, lg, tl] = t;
+        ti++;
+        const [x, y, hh, r, str, si, ha, va, wf, lg0, tl] = t;
         if (tl != null && hidIdx[tl]) continue;
+        const lg = LG ? LG[ti] : lg0;
         const hp = hh * sc;
         if (hp < 2.2) continue;
         if (x + hh * str.length < vx0 - hh * 2 || x - hh * str.length > vx1 + hh * 2 || y + hh * 4 < vy0 || y - hh * 4 > vy1) continue;
