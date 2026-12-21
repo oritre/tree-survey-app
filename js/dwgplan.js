@@ -82,27 +82,29 @@
     return [];
   }
 
-  // אותו דבר ברקע (js/planworker.js), כדי שהמסך לא ייתקע: DWG, DXF ו-DWF (השאר צריכים את הדף: קנבס, DOMParser).
+  // אותו דבר ברקע (js/planworker.js), כדי שהמסך לא ייתקע: DWG, DXF, DWF ו-DWFx (השאר צריכים את הדף: קנבס, DOMParser).
   // אין Worker או שהוא נכשל: קוראים כרגיל בדף. ה-Worker נסגר אחרי דקה בלי עבודה (קורא ה-DWG תופס זיכרון)
   let wk = null, wkSeq = 0, wkIdle = null;
   const wkJobs = new Map();
   function worker() {
     if (wk) return wk;
     wk = new Worker('js/planworker.js');
-    wk.onmessage = e => { const j = wkJobs.get(e.data.id); if (!j) return; wkJobs.delete(e.data.id); e.data.error ? j.no(new Error(e.data.error)) : j.ok({ geom: e.data.geom }); };
+    wk.onmessage = e => { const j = wkJobs.get(e.data.id); if (!j) return; wkJobs.delete(e.data.id); e.data.error ? j.no(Object.assign(new Error(e.data.error), { inWorker: true })) : j.ok({ geom: e.data.geom }); };
     wk.onerror = e => { const err = new Error((e && e.message) || 'worker'); for (const j of wkJobs.values()) j.no(err); wkJobs.clear(); try { wk.terminate(); } catch (_) {} wk = null; };
     return wk;
   }
   async function parseFileBg(file, page) {
     const name = file.name || 'מדידה';
-    if (!root.Worker || !root.document || !/\.(dwg|dxf|dwf)$/i.test(name)) return parseFile(file, page);
+    if (!root.Worker || !root.document || !/\.(dwg|dxf|dwfx?)$/i.test(name)) return parseFile(file, page); // DWFx ב-Worker (1.274.1): קובץ של 70MB תקע את המסך
     let out;
     try {
       const buf = await file.arrayBuffer(), id = ++wkSeq;
       clearTimeout(wkIdle);
       out = await new Promise((ok, no) => { wkJobs.set(id, { ok, no }); worker().postMessage({ id, name, type: file.type, buf, page }, [buf]); });
     } catch (e) {
-      // Worker לא נטען, או שהקריאה בו נכשלה: קוראים בדף (קובץ פגום ייתן שם את אותה הודעה)
+      // הקובץ נקרא ב-Worker ונכשל (פגום, דף בלי קווים): אותה שגיאה, בלי לקרוא שוב בדף (1.274.1: DWFx ענק)
+      if (e.inWorker) throw e;
+      // Worker לא נטען או נפל: קוראים בדף
       console.warn('plan worker', e);
       return parseFile(file, page);
     } finally {

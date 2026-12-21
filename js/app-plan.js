@@ -131,15 +131,20 @@
   }
   // ori 1.262: אחרי שהדף הראשון נטען, כל שאר הדפים של הקובץ נטענים ברקע, אחד אחד (גם לקבצים שהועלו קודם, בפתיחת המדידה)
   const bgRun = new Set();
-  // light (פתיחת המדידה, 1.274.1): לא בקובץ ענק. ori: אקספו (DWFx של 70MB) - כל דף נקרא מכל הקובץ בדף עצמו, והטאבלט נתקע
-  // בכל פתיחה עוד לפני שהמסך עלה. דף כזה נטען רק כשבוחרים אותו בכותרת (planPage)
-  const BG_MAX = 25e6;
-  async function bgPages(sid, p, light) {
+  // קובץ ענק (1.274.1, ori: אקספו, DWFx של 70MB תקע את הטאבלט): נקרא ב-Worker, וכל דף מתחיל רק ברגע שקט
+  // (15 שניות בלי מגע, בלי מצלמה / עריכת תמונה). ori: "שימשיך ברקע, ואם זה מפריע לעבודה שיחכה למנוחה"
+  const BG_BIG = 25e6;
+  let touchAt = 0, touchOn = false;
+  async function bgQuiet() {
+    if (!touchOn) { touchOn = true; for (const ev of ['pointerdown', 'keydown']) document.addEventListener(ev, () => { touchAt = Date.now(); }, true); }
+    while (Date.now() - touchAt < 15000 || document.querySelector('.cam, .annot')) await new Promise(r => setTimeout(r, 5000));
+  }
+  async function bgPages(sid, p) {
     const names = p.pageNames || [], key = sid + ':' + planGroupKey(p);
     if (names.length < 2 || bgRun.has(key)) return;
     bgRun.add(key);
     try {
-      if (light) { const b = await planBlob(p).catch(() => null); if (!b || b.size > BG_MAX) return; }
+      const b = await planBlob(p).catch(() => null), big = !!b && b.size > BG_BIG;
       let n = 0;
       for (let k = 0; k < names.length; k++) {
         const s = cur && cur.id === sid ? cur : await DB.getSurvey(sid);
@@ -147,6 +152,7 @@
         const all = planList(s).filter(q => planGroupKey(q) === planGroupKey(p)), own = all.find(q => q.id === planGroupKey(p));
         if (!all.length) break;
         if (all.some(q => q.page === k) || (own && (own.pageBad || []).includes(k))) continue;
+        if (big) { touchAt = Math.max(touchAt, Date.now()); await bgQuiet(); }
         const id = await loadPage(sid, p, k, true);
         if (id === false) break;
         if (id) n++;
@@ -351,7 +357,7 @@
     const g = pg && pg.g;
     if (!g) { toast(plan.odGeoId ? 'לא הצלחתי להוריד את המדידה מגוגל דרייב. צריך קליטה' : 'המדידה עוד לא עלתה מהמכשיר שבו נטענה', 4000); return; }
     // דפים שעוד לא נטענו: ברקע (1.262), רק אחרי שהדף הזה מוכן (1.274.1: לפני כן שתי קריאות של אותו קובץ ענק במקביל)
-    if (plan.pageNames && plan.pageNames.length > 1) bgPages(cur.id, plan, true);
+    if (plan.pageNames && plan.pageNames.length > 1) bgPages(cur.id, plan);
     try { await loadLeaflet(); } catch (e) { toast(e.message, 3000); return; }
     const before = cur.trees.length;
     const imageUrl = pg.img ? URL.createObjectURL(pg.img) : null;
