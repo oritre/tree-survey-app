@@ -1,6 +1,6 @@
 // אפליקציית סקר בטיחות עצים לטאבלט: גרסה, window.App והפעלה. נטען אחרון (אחרי app-*.js). מפת הקוד: CLAUDE.md
 'use strict';
-  const APP_VERSION = '1.274.1';
+  const APP_VERSION = '1.274.2';
 
   Sync.onChange(() => { const el = $('#syncPill'); if (el) { $('.txt', el).textContent = syncText(); el.className = 'sync-pill icon-btn ' + syncClass(); } });
 
@@ -223,5 +223,6 @@
     Sync.kick(true);
     if (window.CadLink) CadLink.init().then(() => { if (cur && tab === 'trees' && $('.list-pane')) renderTreeList(); }).catch(() => {});
     setTimeout(() => { ReportPrint.preloadFonts(); getLayoutWarm(); }, 2000);
+    setTimeout(() => { if (!appLocked) bgAllPages().catch(e => console.warn('bg all pages', e)); }, 8000); // דפי מדידה שעוד לא נטענו (1.274.2)
   });
   function getLayoutWarm() { fetch('template/layout.json').catch(() => {}); }
