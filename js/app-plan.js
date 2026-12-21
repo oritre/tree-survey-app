@@ -131,11 +131,15 @@
   }
   // ori 1.262: אחרי שהדף הראשון נטען, כל שאר הדפים של הקובץ נטענים ברקע, אחד אחד (גם לקבצים שהועלו קודם, בפתיחת המדידה)
   const bgRun = new Set();
-  async function bgPages(sid, p) {
+  // light (פתיחת המדידה, 1.274.1): לא בקובץ ענק. ori: אקספו (DWFx של 70MB) - כל דף נקרא מכל הקובץ בדף עצמו, והטאבלט נתקע
+  // בכל פתיחה עוד לפני שהמסך עלה. דף כזה נטען רק כשבוחרים אותו בכותרת (planPage)
+  const BG_MAX = 25e6;
+  async function bgPages(sid, p, light) {
     const names = p.pageNames || [], key = sid + ':' + planGroupKey(p);
     if (names.length < 2 || bgRun.has(key)) return;
     bgRun.add(key);
     try {
+      if (light) { const b = await planBlob(p).catch(() => null); if (!b || b.size > BG_MAX) return; }
       let n = 0;
       for (let k = 0; k < names.length; k++) {
         const s = cur && cur.id === sid ? cur : await DB.getSurvey(sid);
@@ -195,15 +199,19 @@
     });
   }
   const GEOM_V = 7; // 7 (1.273): מידות, SPLINE, LEADER, כיסויים (WIPEOUT), סגנון של ATTRIB. 2: צבעים, סוגי קו, טקסטים ומילויים מהקובץ. 3: עצי המודד לפי שכבה (2TREE_PT). 4: בלי בלוקי כיתוב (ANOT0) בשכבת העצים. 5: בלוק שמצויר רחוק (TREE בקפלן 6) נחשב עץ רק ליד סמל עץ. 6: בלי קווים זעירים וכפולים (Revit בתוך המדידה הפיל את הטאבלט)
+  const DWF_V = 6;
   async function planGeom(p) {
     let d = await DB.getPhoto(planKey(p)), g = d && d.geom;
     // מדידה שנקראה בגרסה קודמת: קוראים שוב מהקובץ המקורי ששמור במכשיר, כדי שתיראה כמו ב-BricsCAD
     // גם מדידת DWG/DXF שנקראה לפני שנשמרו בה קווי הגבול (גבול חלקה) והשכבות
-    const old = g && ((g.v || 1) < GEOM_V || ((!g.bounds || !g.layers) && /\.(dwg|dxf)$/i.test(p.file || '')));
+    // DWF/DWFx: השינויים מ-7 (מידות, SPLINE, כיסויים) הם רק ב-DWG/DXF. ori 1.274.1: DWFx של 70MB נקרא מחדש בכל פתיחה ונתקע
+    const cad = /\.(dwg|dxf)$/i.test(p.file || ''), need = cad ? GEOM_V : DWF_V;
+    const old = g && ((g.v || 1) < need || ((!g.bounds || !g.layers) && cad));
     if (old && !Plan.isPaper(p)) {
       const blob = await planBlob(p).catch(() => null);
       if (blob) {
         try {
+          toast('מעדכן את המדידה לגרסה החדשה…', 4000);
           const r = await Plan.parseFileBg(new File([blob], p.file || 'plan.dwg'), p.page);
           if (r.geom.paths.length) {
             g = r.geom;
@@ -212,7 +220,7 @@
             await saveNow(); Sync.kick();
           }
         } catch (e) { console.warn('plan re-read', e); }
-      } else if ((g.v || 1) < GEOM_V && p.gv >= GEOM_V && p.odGeoId) g = null; // במכשיר אחר כבר נקראה מחדש: מורידים
+      } else if ((g.v || 1) < need && p.gv >= need && p.odGeoId) g = null; // במכשיר אחר כבר נקראה מחדש: מורידים
     }
     // נטענה במכשיר אחר: מגוגל דרייב
     if (!g) {
@@ -328,15 +336,22 @@
   }
   // planId: לפתוח קובץ מדידה מסוים בלי להחליף את הראשי (ori 1.246.3). המסך מקבל את הסקר עם plan = הקובץ הזה,
   // וכל השאר (עצים, תחומים, שמירה) הולך לסקר עצמו
+  // לחיצה נוספת בזמן שהמדידה נטענת לא מתחילה קריאה שנייה (1.274.1)
+  let planOpening = false;
   async function openPlan(focusId, planId) {
+    if (planOpening) { toast('המדידה נפתחת…', 2000); return; }
     if (!cur.plan && !(await loadPlanFile())) return;
     const plan = (planId && planList(cur).find(p => p.id === planId)) || cur.plan;
-    if (plan.pageNames && plan.pageNames.length > 1) bgPages(cur.id, plan); // דפים שעוד לא נטענו: ברקע (1.262)
     const sv = plan === cur.plan ? cur : new Proxy(cur, { get: (t, k) => k === 'plan' ? plan : Reflect.get(t, k) });
     let pg;
+    planOpening = true;
+    const slow = setTimeout(() => toast('פותח את המדידה…', 3000), 600);
     try { pg = await planGeom(plan); } catch (e) { console.error(e); }
+    finally { clearTimeout(slow); planOpening = false; }
     const g = pg && pg.g;
     if (!g) { toast(plan.odGeoId ? 'לא הצלחתי להוריד את המדידה מגוגל דרייב. צריך קליטה' : 'המדידה עוד לא עלתה מהמכשיר שבו נטענה', 4000); return; }
+    // דפים שעוד לא נטענו: ברקע (1.262), רק אחרי שהדף הזה מוכן (1.274.1: לפני כן שתי קריאות של אותו קובץ ענק במקביל)
+    if (plan.pageNames && plan.pageNames.length > 1) bgPages(cur.id, plan, true);
     try { await loadLeaflet(); } catch (e) { toast(e.message, 3000); return; }
     const before = cur.trees.length;
     const imageUrl = pg.img ? URL.createObjectURL(pg.img) : null;
