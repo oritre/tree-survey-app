@@ -18,12 +18,12 @@
   const planList = s => [s.plan, ...(s.planAlt || [])].filter(Boolean);
   const planLabel = p => (p.file || p.name || 'מדידה') + (p.pageName ? ' · ' + p.pageName : '');
   // הקובץ המקורי של מדידה. דף נוסף מאותו קובץ (PDF / DWF / DWFx עם כמה דפים) לא שומר עותק משלו אלא מפנה לדף שנטען ראשון (p.src)
-  async function planBlob(p) {
+  async function planBlob(p, sv = cur) {
     for (const id of [p.id, p.src].filter(Boolean)) {
       const o = await DB.getPhoto('plandwg:' + id).catch(() => null);
       if (o && o.blob) return o.blob;
     }
-    const src = planList(cur).find(q => q.id === p.src) || p, od = [p.odDwgId, src.odDwgId].find(x => x && x !== 'none');
+    const src = (sv ? planList(sv) : []).find(q => q.id === p.src) || p, od = [p.odDwgId, src.odDwgId].find(x => x && x !== 'none');
     return od ? OD.download(od) : null;
   }
   // src: דף נוסף מקובץ שכבר שמור (בלי לשמור את הקובץ שוב)
@@ -109,7 +109,7 @@
     const key = sid + ':' + planGroupKey(p) + ':' + k;
     if (pageJobs.has(key)) return pageJobs.get(key);
     const job = (async () => {
-      const blob = await planBlob(p).catch(() => null);
+      const blob = await planBlob(p, cur && cur.id === sid ? cur : await DB.getSurvey(sid)).catch(() => null);
       if (!blob) return false;
       const r = await readPlanFile(new File([blob], p.file || 'מדידה'), p.scale, k, { id: planGroupKey(p), names: p.pageNames || [] }, quiet);
       const s = cur && cur.id === sid ? cur : await DB.getSurvey(sid);
@@ -144,7 +144,7 @@
     if (names.length < 2 || bgRun.has(key)) return;
     bgRun.add(key);
     try {
-      const b = await planBlob(p).catch(() => null), big = !!b && b.size > BG_BIG;
+      const b = await planBlob(p, cur && cur.id === sid ? cur : await DB.getSurvey(sid)).catch(() => null), big = !!b && b.size > BG_BIG;
       let n = 0;
       for (let k = 0; k < names.length; k++) {
         const s = cur && cur.id === sid ? cur : await DB.getSurvey(sid);
@@ -382,6 +382,22 @@
     if (!treeById(curTreeId)) autoPickTree();
     if (before !== cur.trees.length || tab !== 'trees') { renderSurvey(); return; }
     renderTreeList(); renderEditor();
+  }
+
+  // ori 1.274.2: "ברגע שהאפליקציה פתוחה, שיתחיל לעבוד" - דפים שעוד לא נטענו בכל הסקרים שלא הסתיימו, כבר בעליית האפליקציה
+  // (לא רק כשפותחים את המדידה). רק קובץ ששמור במכשיר הזה (בלי להוריד קבצים כבדים מהדרייב), סקר אחרי סקר, קובץ ענק ברגע שקט (bgPages)
+  async function bgAllPages() {
+    for (const s0 of await DB.allSurveys().catch(() => [])) {
+      if (s0.finished || !s0.plan) continue;
+      for (const g of planGroups(s0)) {
+        const own = g.plans.find(p => !p.src) || g.rep, n = (g.names || []).length;
+        if (n < 2) continue;
+        const bad = own.pageBad || [];
+        if (g.names.every((_, k) => g.plans.some(p => p.page === k) || bad.includes(k))) continue;
+        const local = await DB.getPhoto('plandwg:' + own.id).catch(() => null);
+        if (local && local.blob) await bgPages(s0.id, own);
+      }
+    }
   }
 
   // ---------- מדידה שהיא מסמך (הצעת מחיר, 1.267) ----------
