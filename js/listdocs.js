@@ -604,5 +604,5 @@
   // מחיקת הקבצים מהמכשיר (סקר שנמחק)
   async function dropLocal(l) { for (const d of l.docs || []) { blobs.delete(d.id); await DB.delKV(KEY(d.id)).catch(() => {}); } }
 
-  root.ListDocs = { section, merge, open, syncDocs, popup, count, showPdf, addSource, backfillSource, dropLocal, _t: { kindOf, merge, copyDocs, sameDoc, SRC_ID } };
+  root.ListDocs = { section, merge, open, syncDocs, add: addFiles, popup, count, showPdf, addSource, backfillSource, dropLocal, _t: { kindOf, merge, copyDocs, sameDoc, SRC_ID } };
 })(window);
