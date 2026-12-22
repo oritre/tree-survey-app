@@ -13,6 +13,7 @@
       body);
     if (tab === 'details') renderDetails(body);
     else if (tab === 'export') renderExport(body);
+    else if (tab === 'threats') renderThreats(body);
     else renderTrees(body);
   }
 
@@ -138,6 +139,8 @@
           cur.pinesMode && cur.pinesHold ? h('div', { class: 'small', style: 'color:var(--danger)' }, '🔒 הסקר מרשימה שאינה רשימת האורנים: פרטי האורנים נשמרים, אבל לא ייכנסו לריכוז האורנים הכללי ולא יעלו ב"סיום סקר", עד שתפיק ריכוז אורנים מהסקר הזה (בלשונית "הפקה").') : null)),
       // (1.253) כמה מוסדות באותה כתובת: איסוף העצים / האורנים שלהם לסקר הזה (app-join.js)
       build ? null : joinCard(),
+      // (1.275) טופס פקיד היערות להערכת עץ מסוכן (THREATS), רק בסקר בטיחות (app-threats.js)
+      build ? null : threatsCard(),
       // התראה על עצים בלי נ"צ בבדיקה לפני הפקה: לפי סקר, כבויה כברירת מחדל
       h('label', { class: 'set-row' },
         h('input', { type: 'checkbox', checked: !!cur.warnGps, onchange: e => { cur.warnGps = e.target.checked; saveSoon(); } }),
@@ -151,13 +154,14 @@
 
   // (1.252.0/1.260.0, ori) מסמכים של הסקר הזה בלבד, בכל סוגי הסקרים: חוות דעת לכריתה, הנחיות וכל קובץ אחר. נשמר במכשיר (נפתח בלי קליטה),
   // עובר בין המכשירים עם נתוני הסקר, והקובץ עצמו מגובה לתיקיית הסקר בדרייב / "מסמכים"
+  const surveyDocsDir = x => x.odFolderId ? OD.folder(x.odFolderId, 'מסמכים') : null;
   function surveyDocs() {
     const s = cur;
     const sec = ListDocs.section(s, async () => { if (s === cur) await saveNow(); else await DB.putSurvey(s); }, null, {
       of: 'מהסקר', drop: true, askName: true, addLabel: '➕ הוסף מסמך',
       hint: 'רק לסקר הזה: חוות דעת לכריתה, הנחיות וכל קובץ. נפתח בתוך האפליקציה, גם בלי קליטה',
       empty: 'אין עדיין מסמכים לסקר הזה. אפשר להוסיף PDF, וורד, אקסל, תמונות וכל קובץ אחר, או לגרור קבצים לכאן.',
-      dir: x => x.odFolderId ? OD.folder(x.odFolderId, 'מסמכים') : null });
+      dir: surveyDocsDir });
     sec.el.classList.add('survey-own-docs');
     return sec.el;
   }
