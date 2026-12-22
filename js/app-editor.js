@@ -27,8 +27,8 @@
     // מספר שכבר קיים בעץ אחר: אזהרה מיד מתחת לשדה (לא חוסם, כמו בבדיקת השלמות בסיום הסקר)
     const dupHint = h('div', { class: 'small', style: 'color:var(--danger);font-weight:700', role: 'status' });
     const showDup = () => {
-      const mine = new Set(Core.expandNum(t.num) || []);
-      const hit = mine.size ? cur.trees.find(o => o !== t && !o.ref && (Core.expandNum(o.num) || []).some(n => mine.has(n))) : null;
+      const mine = new Set(Core.numKeys(t.num));
+      const hit = mine.size ? cur.trees.find(o => o !== t && !o.ref && Core.numKeys(o.num).some(n => mine.has(n))) : null;
       dupHint.textContent = hit ? `המספר כבר קיים: עץ ${hit.num}${(hit.species || '').trim() ? ' · ' + hit.species.trim() : ''}` : '';
     };
     showSplit(); showDup();

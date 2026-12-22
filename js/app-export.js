@@ -30,10 +30,10 @@
     const groups = [];
     const add = (icn, one, many, list) => { if (list.length) groups.push({ icn, title: list.length === 1 ? one : many.replace('#', list.length), list }); };
     add('camera', 'עץ אחד בלי תמונה:', '# עצים בלי תמונה:', treesWithoutPhoto(s).filter(x => !x.t.ref));
-    // מספר שמופיע ביותר מעץ אחד (גם בתוך טווח כמו 7-9)
+    // מספר שמופיע ביותר מעץ אחד (גם בתוך טווח כמו 7-9); 4.1 אינו כפול של 4
     const byNum = new Map();
-    for (const t of trees) for (const n of new Set(Core.expandNum(t.num) || [])) { if (!byNum.has(n)) byNum.set(n, []); byNum.get(n).push(t); }
-    const dupNums = [...byNum.entries()].filter(([, ts]) => ts.length > 1).sort((a, b) => a[0] - b[0]);
+    for (const t of trees) for (const n of new Set(Core.numKeys(t.num))) { if (!byNum.has(n)) byNum.set(n, []); byNum.get(n).push(t); }
+    const dupNums = [...byNum.entries()].filter(([, ts]) => ts.length > 1).sort((a, b) => parseFloat(a[0]) - parseFloat(b[0]));
     const dup = [];
     for (const [n, ts] of dupNums) for (const t of ts) dup.push({ t, label: String(t.num).trim() === String(n) ? treeLabel(t) : [`${n} (מתוך ${t.num})`, (t.species || '').trim()].filter(Boolean).join(' · ') });
     add('copy', 'מספר כפול:', 'מספרים כפולים:', dup);

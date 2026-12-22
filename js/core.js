@@ -43,6 +43,19 @@
     return out;
   }
 
+  // מפתחות לבדיקת מספרים כפולים: כמו expandNum, אבל מספר עם נקודה (4.1) הוא עץ נפרד ולא 4
+  function numKeys(s) {
+    const z = normNum(s);
+    if (!z) return [];
+    const out = [];
+    for (const p of z.split(',').map(p => p.trim()).filter(Boolean).slice(0, 6)) {
+      const d = /^(\d+\.\d+)$/.exec(p);
+      if (d) out.push(String(+d[1] === Math.trunc(+d[1]) ? +d[1] : d[1]));
+      else for (const n of expandNum(p) || []) out.push(String(n));
+    }
+    return out;
+  }
+
   function firstNum(s) {
     const m = /^\s*(\d+)/.exec(normNum(s));
     return m ? +m[1] : null;
@@ -335,7 +348,7 @@
     return [s.project, s.city, s.street, s.siteName, s.site].some(x => /ירושלי?ים|jerusalem/i.test(x || ''));
   }
 
-  const api = { placeOf, oneLine, codesOf, pinesOn, pineRef, isJerusalem, TREE_ROWS, MAX_TREES, MAX_SLOTS, MAX_PRINTED, BASE_PRINTED, PER_EXTRA_PAGE, normNum, expandNum, firstNum, isPine, pinePlural, pineCount, pineMissing, jValue, hasContent,
+  const api = { placeOf, oneLine, codesOf, pinesOn, pineRef, isJerusalem, TREE_ROWS, MAX_TREES, MAX_SLOTS, MAX_PRINTED, BASE_PRINTED, PER_EXTRA_PAGE, normNum, expandNum, numKeys, firstNum, isPine, pinePlural, pineCount, pineMissing, jValue, hasContent,
     sortTrees, sortByNum, manualOrder, splitActive, slotsOf, photoForSlot, groupKey, photoSub, normalizePhotos, ensureReportPhoto, reportSlots, photoLabel,
     nextNum, freeNum, usedNums, renumber, warnings, OK, DEFAULT_URGENCY, isOk, urgencyCell, notesCell, setUrgency };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Core = api;
