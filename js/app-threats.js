@@ -51,17 +51,17 @@
     draw();
   }
 
-  // טופס חדש: מה שידוע מהסקר ומהעץ, ומה שנכתב בטופס הקודם (סוקר, בעל העץ, מיקום הנטיעה)
+  // טופס חדש: מה שידוע מהסקר ומהעץ, ומה שנכתב בטופס הקודם (סוקר, בעל העץ, מיקום הנטיעה). מיקום העץ שייך לעץ, לא עובר (1.275.2)
   async function thrNew(s, t) {
     const last = await DB.getKV('thrLast', {}) || {};
-    const jlm = thrIsJlm(s), notes = String(t.notes || '');
+    const jlm = thrIsJlm(s), notes = isGhost(t, 'notes') ? '' : String(t.notes || ''); // הערה אפורה מסקר קודם לא קובעת טיפול
     const sp = Threats.matchSpecies(t.species);
     const photos = (t.photos || []).filter(p => p.inReport).map((p, i) => ({ id: p.id, t: t.id, p: p.id, cap: i ? (p.note || '') : thrCap(t, p) }));
     return {
       id: uid(), tree: t.id, created: Date.now(), region: jlm ? 'jlm' : 'il',
       surveyor: last.surveyor || 'אורי אייגנר', reqPlace: [s.siteName, Core.oneLine(s.street)].filter(Boolean).join('\n'), reqDate: '',
       surveyDate: s.date || today(), surveyTime: '', weather: '', climate: '', notes1: '',
-      owner: jlm ? (last.ownerJlm || 'עיריית ירושלים') : (last.owner || ''), treeNum: String(t.num || ''), treePlace: last.treePlace || '',
+      owner: jlm ? (last.ownerJlm || 'עיריית ירושלים') : (last.owner || ''), treeNum: String(t.num || ''), treePlace: '',
       species: t.species || '', age: '', size: '', notes2: '',
       fails: [], otherText: '', pfail: null, env: null, envUp: false, hit: null,
       treat: /כריתה|עקירה/.test(notes) ? [6] : /הפחתת משקל/.test(notes) ? [3] : [], treatNote: '',
@@ -95,7 +95,7 @@
     const chip = (label, on, onclick, title) => h('button', { class: 'chip' + (on ? ' on' : ''), title: title || null, onclick }, label);
     const card = (title, ...kids) => h('div', { class: 'card stack' }, h('h3', { style: 'margin:0;font-size:18px' }, title), ...kids);
     // הערות שנשמרות לטופס הבא
-    const remember = () => DB.getKV('thrLast', {}).then(o => DB.setKV('thrLast', Object.assign(o || {}, { surveyor: f.surveyor, treePlace: f.treePlace, jPlant: f.jPlant },
+    const remember = () => DB.getKV('thrLast', {}).then(o => DB.setKV('thrLast', Object.assign(o || {}, { surveyor: f.surveyor, jPlant: f.jPlant },
       f.region === 'jlm' ? { ownerJlm: f.owner } : { owner: f.owner }))).catch(() => {});
 
     // סיכום חי: ציון ורמת סיכון
@@ -161,7 +161,7 @@
       h('div', {}, h('label', { class: 'f' }, 'סיווג הגיל'), opt(Threats.AGES, 'age')),
       h('div', {}, h('label', { class: 'f' }, 'סיווג הגודל'), opt(Threats.SIZES, 'size')),
       fld('הערות נוספות', area('notes2')),
-      (t.notes || '').trim() ? h('div', { class: 'muted small' }, 'בסקר: ' + Core.notesCell(t)) : null);
+      (t.notes || '').trim() && !isGhost(t, 'notes') ? h('div', { class: 'muted small' }, 'בסקר: ' + Core.notesCell(t)) : null);
 
     // שלב ב'
     const fails = new Set(f.fails || []);
