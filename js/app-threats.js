@@ -55,7 +55,7 @@
   async function thrNew(s, t) {
     const last = await DB.getKV('thrLast', {}) || {};
     const jlm = thrIsJlm(s), notes = String(t.notes || '');
-    const sp = Construction.canonSpecies(t.species);
+    const sp = Threats.matchSpecies(t.species);
     const photos = (t.photos || []).filter(p => p.inReport).map((p, i) => ({ id: p.id, t: t.id, p: p.id, cap: i ? (p.note || '') : thrCap(t, p) }));
     return {
       id: uid(), tree: t.id, created: Date.now(), region: jlm ? 'jlm' : 'il',
@@ -65,7 +65,7 @@
       species: t.species || '', age: '', size: '', notes2: '',
       fails: [], otherText: '', pfail: null, env: null, envUp: false, hit: null,
       treat: /כריתה|עקירה/.test(notes) ? [6] : /הפחתת משקל/.test(notes) ? [3] : [], treatNote: '',
-      val: { species: Construction.SPECIES.has(sp) ? sp : '', qty: '', height: '', f1: '', f2: '', f3: '', health: '', loc: '', canopy: '' }, valRow: jlm,
+      val: { species: sp || '', qty: '', height: '', f1: '', f2: '', f3: '', health: '', loc: '', canopy: '' }, valRow: jlm,
       jDate: today(), jReq: '', jPublic: true, jAddr: Core.oneLine(s.street) || '', jSpecies: t.species || '', jRepl: '', jComp: '', jPlant: last.jPlant || 'בסמוך לעץ', jPlantBy: '',
       photos, per: 2, sig: true,
     };
@@ -209,7 +209,7 @@
       [0, 1, 2, 3, 4, 5].map(n => chip(String(n), String(v[key]) === String(n), () => { v[key] = String(v[key]) === String(n) ? '' : String(n); saveSoon(); rr(); }))));
     const valCard = card('ערך העץ (ערך חליפי)',
       h('div', { class: 'muted small' }, 'כמו בסקר לבנייה: מין מהרשימה, גובה, גזעים וציונים. נכנס לעמוד ירושלים ("ערך חליפי") ואפשר לצרף את השורה לטופס.'),
-      fld('מין (מרשימת סקר לבנייה)', inp('species', { list: 'thrSpecies', placeholder: t.species || '' }, v)), spList,
+      fld('מין (מרשימת סקר לבנייה)', inp('species', { list: 'thrSpecies', placeholder: Threats.matchSpecies(t.species) ? 'לפי הסקר: ' + Threats.matchSpecies(t.species) : 'לא נמצא ברשימה: ' + (t.species || '') }, v)), spList,
       h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' }, num('qty', 'כמות'), num('height', 'גובה (מ\')'), num('f1', 'גזע 1 (ס"מ)'), num('f2', 'גזע 2'), num('f3', 'גזע 3')),
       score('health', 'מצב בריאותי'), score('loc', 'מקום העץ'), score('canopy', 'חופת העץ'),
       valOut,
