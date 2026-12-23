@@ -111,10 +111,29 @@
     return { a, b, c, score, level, text: `${fmtNum(a)}×${fmtNum(b)}×${fmtNum(c)}=${fmtNum(score)}` };
   }
   // ערך חליפי: כמו בסקר לבנייה (Construction.compute), עם הגדרות ברירת המחדל של התבנית
+  // (1.275.1, ori) ערך המין מרשימת סקר לבנייה: שם המין מהסקר מותאם לשם ברשימה (מדויק, ואחרת לפי תחילת המילים:
+  // "אולמוס אמריקאי" → "בוקיצה אמריקנית"). רק התאמה אחת ודאית, אחרת ריק (בוחרים ידנית במסך)
+  const GENUS = { 'אולמוס': 'בוקיצה' };
+  function matchSpecies(name) {
+    const C = root.Construction, n = C.canonSpecies(name || '');
+    if (!n || C.SPECIES.has(n)) return n;
+    const words = x => String(x).replace(/[-\u05be]/g, ' ').trim().split(/\s+/).filter(Boolean);
+    const w = words(n); if (!w.length) return '';
+    w[0] = GENUS[w[0]] || w[0];
+    const pre = (a, b) => a.slice(0, 3) === b.slice(0, 3);
+    let best = [], top = 0;
+    for (const k of C.SPECIES.keys()) {
+      const kw = words(k);
+      if (kw[0] !== w[0]) continue;
+      const sc = 1 + w.slice(1).filter((x, i) => kw[i + 1] && pre(x, kw[i + 1])).length + (kw.length === w.length ? 0.5 : 0);
+      if (sc > top) { top = sc; best = [k]; } else if (sc === top) best.push(k);
+    }
+    return best.length === 1 && (w.length === 1 || top > 1.5) ? best[0] : '';
+  }
   function value(f, t) {
     const v = f.val || {};
     const C = root.Construction;
-    const tt = Object.assign({}, v, { species: v.species || (t && t.species) || '' });
+    const tt = Object.assign({}, v, { species: v.species || matchSpecies(t && t.species) || (t && t.species) || '' });
     const c = C.compute(tt, C.settingsOf(null));
     return Object.assign({ v: tt }, c);
   }
@@ -168,7 +187,7 @@
 #thrRoot .j h1{margin-top:70pt;margin-bottom:46pt;font-size:13pt}
 #thrRoot .j .r{display:flex;align-items:flex-end;gap:6pt;margin:0 0 26pt}
 #thrRoot .j .r b{font-weight:700;white-space:nowrap}
-#thrRoot .j .r span{border-bottom:0.6pt solid #000;--pdf-bw:0.6pt;min-width:200pt;padding:0 4pt 1pt}
+#thrRoot .j .r span{border-bottom:0.6pt solid #000;--pdf-bw:0.6pt;min-width:200pt;padding:0 4pt 1pt;text-align:center}
 #thrRoot .lh{position:absolute;left:0;top:0;width:${QW}pt;height:${QH}pt}
 #thrRoot .ft{position:absolute;left:${(QW - 552.75) / 2}pt;top:${QH - 34}pt;width:552.75pt;height:17.25pt}
 #thrRoot .tph{position:absolute;text-align:center}
@@ -278,7 +297,8 @@
       TREAT.map((r, i) => ({ mark: tr.has(i), cells: [[String(i + 1), 'c'], [esc(r[0]), 'c'], [esc(r[1])]] })));
     if ((f.treatNote || '').trim()) P(`<p style="margin-top:6pt"><b>הערות:</b> ${br(f.treatNote)}</p>`);
     if (f.valRow) P('<div style="margin-top:10pt">' + valueTable(f, t) + '</div>');
-    if (opts.sig) P(`<div class="sig"><img src="${opts.sig}"></div>`);
+    // (1.275.1, ori) החתימה תמיד באותו עמוד של סוף שלב ה' (מתחת לטבלה): כשאין מקום היא מוקטנת, לא עוברת לעמוד חדש
+    if (opts.sig) B.push({ html: `<div class="sig"><img src="${opts.sig}"></div>`, sig: opts.sig });
     return B;
   }
 
@@ -287,23 +307,25 @@
     const c = value(f, t), v = c.v;
     const n = x => x == null || x === '' ? '' : esc(x);
     const CAT_BG = { 'גבוה מאוד': '#FF0000', 'גבוה': '#92D050', 'בינונית': '#A6A6A6', 'נמוכה': '#FFFF00' };
-    const heads = ['מספר עץ', 'מין העץ', 'כמות עצים', 'גובה עץ (מ\')', 'גזע 1', 'גזע 2', 'גזע 3', 'קוטר גזע (ס"מ)', 'מצב בריאותי (0-5)', 'מקום העץ (0-5)', 'ערך מין (0-5)', 'חופת העץ (0-5)', 'סך ערך (0-20)', 'אזור שורשים מוגן (מ\')', 'שווי עץ (₪)'];
-    const ws = [5, 14, 5, 5, 4.5, 4.5, 4.5, 6, 7, 6, 6, 6, 6, 8, 12.5];
-    const cells = [n(t && t.num || f.treeNum), n(c.name), n(v.qty), n(v.height), n(v.f1), n(v.f2), n(v.f3), c.I ? fmtNum(c.I) : '', n(v.health), n(v.loc), c.L == null ? '' : c.L, n(v.canopy),
-      c.N == null ? '' : c.N, c.O == null ? '' : fmtNum(c.O), c.P == null ? '' : money(c.P) + ' ₪'];
+    // (1.275.1, ori) בלי "קוטר גזע" ו"אזור שורשים מוגן"; שווי עץ 0 כשאין שווי
+    const heads = ['מספר עץ', 'מין העץ', 'כמות עצים', 'גובה עץ (מ\')', 'גזע 1', 'גזע 2', 'גזע 3', 'מצב בריאותי (0-5)', 'מקום העץ (0-5)', 'ערך מין (0-5)', 'חופת העץ (0-5)', 'סך ערך (0-20)', 'שווי עץ (₪)'];
+    const ws = [6, 17, 6, 6, 5, 5, 5, 8, 7.5, 7.5, 7.5, 7.5, 12];
+    const cells = [n(t && t.num || f.treeNum), n(c.name), n(v.qty), n(v.height), n(v.f1), n(v.f2), n(v.f3), n(v.health), n(v.loc), c.L == null ? '' : c.L, n(v.canopy),
+      c.N == null ? '' : c.N, money(c.P || 0) + ' ₪'];
     return '<table class="val">' + colgroup(ws) + '<tr>' + heads.map((x, i) => `<th${i >= 4 && i <= 6 ? ' class="y"' : ''}>${x}</th>`).join('') + '</tr><tr>' +
-      cells.map((x, i) => `<td${i === 1 ? ' style="text-align:right"' : ''}${i === 12 && c.cat ? ` style="background:${CAT_BG[c.cat]};color:#9C0006"` : ''}>${x}</td>`).join('') + '</tr></table>';
+      cells.map((x, i) => `<td${i === 1 ? ' style="text-align:right"' : ''}${i === 11 && c.cat ? ` style="background:${CAT_BG[c.cat]};color:#9C0006"` : ''}>${x}</td>`).join('') + '</tr></table>';
   }
 
   // עמוד ירושלים: תנאים למתן היתר כריתה (A4 לאורך, בלי סמלים)
   function jlmPage(f, t) {
     const repl = (f.jRepl || '').trim() || (() => { const P = value(f, t).P; return P ? money(P) : ''; })();
     const row = (label, v) => `<div class="r"><b>${label}:</b><span>${br(v)}</span></div>`;
+    const dash = v => String(v || '').trim() || '-'; // (1.275.1, ori) שדה ריק = מקף
     return `<div class="pg P"><div class="j"><div class="dt"><b>תאריך:</b> <span style="border-bottom:0.6pt solid #000;--pdf-bw:0.6pt;padding:0 6pt">${esc(fmtDate(f.jDate))}</span></div>` +
       '<h1>תנאים למתן היתר כריתה בשטח פרטי/ציבורי</h1>' +
       row('מס\' בקשה מקוונת', f.jReq) + row('עץ בשטח ציבורי/פרטי', f.jPublic === false ? 'פרטי' : 'ציבורי') + row('כתובת העקירה', f.jAddr) +
-      row('סוג העץ / עצים', f.jSpecies) + row('ערך חליפי', repl) + row('פיצוי נופי', f.jComp) + row('מיקום הנטיעה החילופית', f.jPlant) +
-      row('הנטיעה תבוצע עד לתאריך', fmtDate(f.jPlantBy)) + '</div></div>';
+      row('סוג העץ / עצים', f.jSpecies) + row('ערך חליפי', dash(repl)) + row('פיצוי נופי', dash(f.jComp)) + row('מיקום הנטיעה החילופית', dash(f.jPlant)) +
+      row('הנטיעה תבוצע עד לתאריך', dash(fmtDate(f.jPlantBy))) + '</div></div>';
   }
 
   // ---------- חלוקה לעמודים: מודדים כל בלוק ושורה בדפדפן, וממלאים עמוד אחרי עמוד ----------
@@ -356,6 +378,12 @@
               if (!n.keep && B[j + 1] && !B[j + 1].table) break;
             }
             if (need > avail) need = b.h + 70 * PX;
+          }
+          if (b.sig && used + b.h > avail && used > 0) {
+            const hpt = Math.max((avail - used) / PX - 10, 48);
+            cur.push(`<div class="sig" style="margin-top:4pt"><img src="${b.sig}" style="width:auto;height:${hpt}pt"></div>`);
+            used = avail;
+            continue;
           }
           if (used + need > avail && used > 0) flush();
           cur.push(`<div style="display:flow-root">${b.html}</div>`); used += b.h;
@@ -437,5 +465,5 @@
   }
   const view = pages => PdfVec.view(pages, { rootId: 'thrRoot', css: CSS });
 
-  root.Threats = { FAILS, OTHER, PFAIL, ENV, HIT, RISK, TREAT, AGES, SIZES, envIdx, risk, value, money, treeTitle, build, pdf, view, CSS };
+  root.Threats = { matchSpecies, FAILS, OTHER, PFAIL, ENV, HIT, RISK, TREAT, AGES, SIZES, envIdx, risk, value, money, treeTitle, build, pdf, view, CSS };
 })(typeof window !== 'undefined' ? window : globalThis);
