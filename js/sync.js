@@ -1246,34 +1246,69 @@
     await DB.putSurvey(s, false);
   }
   // "סיום סקר" בסקר לבנייה: רק קובץ הסימונים על המדידה (DXF, עם מזהה הסקר) לתיקיית הסקר, והקובץ ש-TREES קורא (סקרי עצים/bricscad_data)
+  // (1.276, ori) בכל סיום (וגם בכפתור "עדכן רק את קובץ הסימונים") הקובץ מתעדכן במקום שבו הוא נמצא: לפי המזהה שלו
+  // (גם אחרי שהועבר), וגם עותקים באותו שם בדיוק בשאר גוגל דרייב. עותק ששמרו ב-BricsCAD (כבר לא הקובץ שהאפליקציה כתבה) לא נדרס.
+  // רק כשאין אף עותק (סיום ראשון, או שנמחק) נוצר קובץ חדש בתיקיית הסקר
+  const OUR_DXF = /^0\r?\nSECTION\r?\n2\r?\nHEADER\r?\n9\r?\n\$ACADVER\r?\n1\r?\nAC1009\r?\n9\r?\n\$INSUNITS/;
+  async function ourDxf(id) {
+    const m = await OD.api('GET', `/files/${id}?fields=id,trashed&supportsAllDrives=true`).catch(() => null);
+    if (!m || m.trashed) return null; // נמחק
+    const b = await OD.download(id).catch(() => null);
+    if (!b) return null; // נמחק
+    return OUR_DXF.test(await b.slice(0, 200).text());
+  }
   async function uploadMarks(s) {
     await syncFolders(s);
-    // ori (1.112.4): ה-DXF עולה רק בסיום הראשון. אם הועבר למקום אחר הוא לא נוצר שוב (השינויים מגיעים לשרטוט דרך קובץ הנתונים).
-    // קובץ חדש: "הורד קובץ סימונים (DXF)" בלשונית ההפקה
-    const files = s.odMarksAt ? [] : (await root.App.planFiles(s)).filter(f => /\.dxf$/i.test(f.name));
-    if (files.length) {
-      // ori (1.112.3): תמיד בתיקיית הסקר ב"סקרי עצים" שבגוגל דרייב שלי (G: במחשב), גם כשקבצי הסקר הועברו לשולחן העבודה:
-      // תיקייה של המחשב (גיבוי שולחן העבודה) לא תמיד מורידה למחשב קובץ שנכתב בענן
-      const marksDir = async () => {
-        const d = await reportFolder(s);
-        if (!s.odReportOwn) return d;
-        const name = buildDirName(s);
-        return OD.folder(await projDir(s, s.project), name);
+    const files = (await root.App.planFiles(s)).filter(f => /\.dxf$/i.test(f.name));
+    const res = { updated: 0, created: 0, kept: 0 };
+    for (const f of files) {
+      const name = OD.clean(f.name), seen = new Set();
+      let found = 0;
+      const put = async id => {
+        if (seen.has(id)) return;
+        seen.add(id);
+        const ok = await ourDxf(id);
+        if (ok == null) return;
+        found++;
+        if (!ok) { res.kept++; return; }
+        await OD.replaceContent(id, f.blob);
+        res.updated++;
       };
-      for (const f of files) {
+      if (s.odMarksId) await put(s.odMarksId);
+      // סקרים מלפני 1.276 (בלי מזהה) ועותקים שהועתקו לתיקייה אחרת: לפי השם המדויק
+      if (s.odMarksAt || s.odMarksId) {
+        for (const x of await OD.searchName(name).catch(() => [])) if (x.file && x.name === name) await put(x.id);
+      }
+      if (!found) {
+        // ori (1.112.3): תמיד בתיקיית הסקר ב"סקרי עצים" שבגוגל דרייב שלי (G: במחשב), גם כשקבצי הסקר הועברו לשולחן העבודה:
+        // תיקייה של המחשב (גיבוי שולחן העבודה) לא תמיד מורידה למחשב קובץ שנכתב בענן
+        const marksDir = async () => {
+          const d = await reportFolder(s);
+          if (!s.odReportOwn) return d;
+          return OD.folder(await projDir(s, s.project), buildDirName(s));
+        };
         for (let attempt = 0; attempt < 2; attempt++) {
-          if (await OD.upload(await marksDir(), f.name, f.blob, true)) break;
+          const item = await OD.upload(await marksDir(), f.name, f.blob, true);
+          if (item) { if (item.id) s.odMarksId = item.id; res.created++; break; }
           s.odReportDir = null; // תיקיית הסקר נמחקה: יוצרים מחדש
           if (attempt) throw new Error('לא ניתן לשמור בתיקיית הסקר');
         }
-      }
+      } else if (!s.odMarksId) s.odMarksId = [...seen][0];
       s.odMarksAt = Date.now();
-      log('ok', 'קובץ הסימונים (DXF) נשמר בגוגל דרייב', s);
     }
+    if (files.length) log('ok', `קובץ הסימונים (DXF) ${res.created ? 'נשמר' : 'עודכן'} בגוגל דרייב` + (res.kept ? ` (${res.kept} עותקים ששונו ב-BricsCAD לא נדרסו)` : ''), s);
     if (root.CadLink && root.CadLink.toDrive) {
       try { await root.CadLink.toDrive(s); } catch (e) { log('error', 'הקובץ ל-BricsCAD לא עלה: ' + e.message, s); }
     }
     await DB.putSurvey(s, false);
+    return res;
+  }
+  // (1.276, ori) "עדכן רק את קובץ הסימונים": בלי לחכות לתמונות ובלי לסיים את הסקר שוב
+  async function updateMarks(id) {
+    if (!(await OD.connected())) throw new Error('צריך לחבר את גוגל דרייב בהגדרות');
+    const s = (root.App && root.App.live(id)) || holding.get(id) || await DB.getSurvey(id);
+    if (!s) throw new Error('הסקר לא נמצא');
+    return locked(id, () => uploadMarks(s));
   }
   async function uploadPdf(s, pdf) {
     await syncFolders(s);
@@ -1498,7 +1533,7 @@
     reportPath, splitRoot, projDir, projNames, legacyProjects, TYPE_DIRS, _reportFolder: reportFolder,
     // (1.155) אחרי שינוי שכונה / רשימה / פרויקט: מעבירים עכשיו את הקבצים שכבר עלו (בלי להעלות מחדש)
     async relocate(s) { if (!navigator.onLine || !(await OD.connected()) || isBuild(s) || !s.odReportDir) return 0; return relocate(s); },
-    cloudIndex, findLost, allInCloud, freeLocal, log, hashSurvey, loadSurvey, mergeSurvey,
+    cloudIndex, findLost, allInCloud, freeLocal, updateMarks, log, hashSurvey, loadSurvey, mergeSurvey,
     // לפני פתיחת סקר: מושכים את הגרסה האחרונה מהענן (עד כמה שניות), על אותו עותק שהגיבוי מחזיק
     async refresh(id) {
       if (!navigator.onLine || running || !(await OD.connected())) return null;

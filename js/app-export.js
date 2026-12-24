@@ -298,6 +298,10 @@
     const byCat = k => calc.filter(c => c.cat === k).length;
     const totalP = calc.reduce((a, c) => a + (c.P || 0), 0);
     const busy = async (btn, fn, out) => { btn.disabled = true; try { await fn(); } catch (err) { console.error(err); (out || status).textContent = 'נכשל: ' + err.message; } finally { btn.disabled = false; } };
+    // (1.276) מה עוד יעלה בסיום: רק תמונות שעוד לא בגוגל דרייב או שצוירו מחדש
+    const photosLeft = cur.trees.reduce((a, t) => a + (t.photos || []).filter(p => !p.odLost && !p.odShared && (!p.odId || (p.ver || 0) !== (p.odVer || 0))).length, 0);
+    const hasMarks = cur.trees.some(t => t.px != null) || (cur.planPolys || []).length > 0 || !!cur.planBound;
+    const marksStatus = h('div', { class: 'small muted', role: 'status' });
     // אפשרות 2: אקסל הטבלאות או PDF התמונות, כל אחד בנפרד, להורדה או לגוגל דרייב
     const splitAction = (e, kind, drive) => busy(e.currentTarget, async () => {
       if (drive && !odOn) { toast('צריך לחבר את גוגל דרייב בהגדרות', 4000); return; }
@@ -363,9 +367,10 @@
         h('h2', { style: 'margin:0;font-size:20px' }, 'סיום סקר'),
         noPhotoBox(cur),
         // ori (1.112.0): בלי אקסל ו-PDF בסיום, רק הסימונים על המדידה. אקסל או PDF: "הורדת קבצים" למטה
-        cur.finished ? h('div', { class: 'okbox' }, `✓ הסקר הסתיים ב-${hm(cur.finishedAt)}.` + (cur.odMarksAt ? ' קובץ הסימונים (DXF) בתיקיית הסקר בגוגל דרייב.' : ''))
-          : cur.finishPending ? h('div', { class: 'small' }, '⟳ מעלה את התמונות ואת קובץ הסימונים…')
-          : h('div', { class: 'muted small' }, 'מעלה את כל התמונות, ושומר בתיקיית הסקר בגוגל דרייב (פעם אחת, בסיום הראשון) רק את הסימונים על המדידה (DXF, להעתקה לשרטוט ב-BricsCAD), ומפנה את התמונות מהטאבלט. אקסל או PDF: מ"הורדת קבצים" למטה.'),
+        cur.finished ? h('div', { class: 'okbox' }, `✓ הסקר הסתיים ב-${hm(cur.finishedAt)}.` + (cur.odMarksAt ? ' קובץ הסימונים (DXF) בגוגל דרייב.' : ''))
+          : cur.finishPending ? h('div', { class: 'small' }, photosLeft ? `⟳ מעלה ${photosLeft} תמונות חדשות או שצוירו מחדש, ואז את קובץ הסימונים…` : '⟳ מעדכן את קובץ הסימונים…')
+          : h('div', { class: 'muted small' }, 'מעלה רק מה שהשתנה: תמונה עולה פעם אחת, ובסיום נוסף עולות רק תמונות חדשות או שצוירו מחדש. מעדכן את הסימונים על המדידה (DXF, להעתקה לשרטוט ב-BricsCAD) במקום שבו הקובץ נמצא בגוגל דרייב (בסיום הראשון נוצר בתיקיית הסקר), ומפנה את התמונות מהטאבלט. אקסל או PDF: מ"הורדת קבצים" למטה.'),
+        h('div', { class: 'small' }, photosLeft ? `📷 ${photosLeft} תמונות עוד לא בגוגל דרייב (חדשות או שצוירו מחדש). שאר התמונות לא יעלו שוב.` : '📷 כל התמונות כבר בגוגל דרייב: בסיום לא תעלה אף תמונה.'),
         h('div', { class: 'row' },
           h('button', { class: 'btn primary big', onclick: async () => {
             if (!odOn) { toast('צריך לחבר את גוגל דרייב בהגדרות', 4000); return; }
@@ -373,7 +378,17 @@
             cur.finishPending = true; cur.finished = false;
             await saveNow(); Sync.finishNow(cur.id); go(`#/s/${cur.id}/export`);
             toast(Sync.state.offline ? 'אין קליטה. יעלה לבד כשהקליטה תחזור' : 'מעלה לגוגל דרייב…', 3000);
-          } }, cur.finished ? '✔ סיים שוב (אחרי עריכה)' : '✔ סיום סקר'))),
+          } }, cur.finished ? '✔ סיים שוב (אחרי עריכה)' : '✔ סיום סקר'),
+          // (1.276, ori) אחרי שינוי פרטים (ייעוד וכו'): רק קובץ הסימונים, בלי תמונות ובלי לסיים שוב
+          hasMarks ? h('button', { class: 'btn big', onclick: e => busy(e.currentTarget, async () => {
+            if (!odOn) throw new Error('צריך לחבר את גוגל דרייב בהגדרות');
+            await saveNow();
+            marksStatus.textContent = 'מעדכן את קובץ הסימונים בגוגל דרייב…';
+            const r = await Sync.updateMarks(cur.id);
+            marksStatus.textContent = (r.created ? '✓ קובץ הסימונים נשמר בתיקיית הסקר בגוגל דרייב.' : `✓ קובץ הסימונים עודכן בגוגל דרייב${r.updated > 1 ? ` (${r.updated} עותקים)` : ''}.`)
+              + (r.kept ? ` ${r.kept} עותקים ששונו ב-BricsCAD לא נדרסו.` : '') + ' גם TREES ב-BricsCAD יצייר לפי השינויים.';
+          }, marksStatus) }, '🔄 עדכן רק את קובץ הסימונים') : null),
+        marksStatus),
       h('div', { class: 'card stack' },
         h('h2', { style: 'margin:0;font-size:20px' }, 'הורדת קבצים'),
         h('div', { class: 'muted small' }, 'התבנית "סקר עצים להיתר בניה" עם כל העצים וההגדרות, והנוסחאות שלה מחשבות את השאר. אפשר לבחור באחת משתי הדרכים:'),
@@ -430,7 +445,7 @@
         h('div', { class: 'small' }, `${cur.trees.filter(t => t.px != null).length} עצים סומנו על המדידה${(cur.planPolys || []).length ? `, ${cur.planPolys.length} תחומים` : ''}.`),
         // ori (1.112.4): בלי אקסל. ה-DXF צריך רק פעם אחת, ואחר כך TREES מתעדכן מקובץ הנתונים (סקרי עצים/bricscad_data)
         h('ol', { class: 'small', style: 'margin:0;padding-inline-start:20px;line-height:1.7' },
-          h('li', {}, '"סיום סקר" שומר פעם אחת בתיקיית הסקר ב"סקרי עצים" את "סימונים במדידה.dxf" (אפשר להעביר אותו אחר כך לכל מקום, והוא לא ייווצר שוב).'),
+          h('li', {}, '"סיום סקר" שומר בתיקיית הסקר ב"סקרי עצים" את "סימונים במדידה.dxf". אפשר להעביר אותו לכל מקום: כל סיום נוסף, או "🔄 עדכן רק את קובץ הסימונים", מעדכן אותו במקום שבו הוא נמצא (גם עותקים באותו שם), ולא נוגע בעותק ששמרת ב-BricsCAD.'),
           h('li', {}, 'מעתיקים את הסימונים מה-DXF לשרטוט ב-BricsCAD ומקלידים TREES.'),
           h('li', {}, 'מאז כל שינוי באפליקציה (גם מהטאבלט) מגיע לשרטוט: TREES מצייר מחדש לפי האפליקציה.')),
         h('div', { class: 'row' },
