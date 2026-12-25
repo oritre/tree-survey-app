@@ -177,10 +177,10 @@
         ...(cur.odPdfAt ? [h('div', {}, `PDF הועלה לגוגל דרייב: ${hm(cur.odPdfAt)}`)] : []),
         ...(Sync.state.error ? [h('div', { style: 'color:var(--danger)' }, Sync.state.error)] : []));
       finishBox.replaceChildren(cur.finished
-        ? h('div', { class: 'okbox' }, `✓ הסקר הסתיים ב-${hm(cur.finishedAt)}. האקסל וה-PDF בתיקיית הפרויקט בגוגל דרייב, והתמונות פונו מהטאבלט (הן נטענות מהענן כשצריך).`)
+        ? h('div', { class: 'okbox' }, `✓ הסקר הסתיים ב-${hm(cur.finishedAt)}. ה-PDF בתיקיית הפרויקט בגוגל דרייב, והתמונות פונו מהטאבלט (הן נטענות מהענן כשצריך).`)
         : cur.finishPending
-          ? h('div', { class: 'small' }, Sync.state.offline ? '⏸ אין קליטה. הסקר יעלה לבד (אקסל + PDF) כשהקליטה תחזור.' : '⟳ מעלה את התמונות, ואז את האקסל וה-PDF…')
-          : h('div', { class: 'muted small' }, 'מעלה את כל התמונות, ואז שומר אקסל ו-PDF באותה תיקייה בגוגל דרייב ומפנה את התמונות מהטאבלט. בלי קליטה זה יקרה לבד כשהקליטה תחזור.'));
+          ? h('div', { class: 'small' }, Sync.state.offline ? '⏸ אין קליטה. הסקר יעלה לבד (PDF) כשהקליטה תחזור.' : '⟳ מעלה את התמונות, ואז את ה-PDF…')
+          : h('div', { class: 'muted small' }, 'מעלה את כל התמונות, ואז שומר PDF בתיקיית הפרויקט בגוגל דרייב (בלי אקסל) ומפנה את התמונות מהטאבלט. בלי קליטה זה יקרה לבד כשהקליטה תחזור.'));
     };
     drawSync();
     const busy = async (btn, fn) => { btn.disabled = true; try { await fn(); } catch (err) { console.error(err); status.textContent = 'נכשל: ' + err.message; } finally { btn.disabled = false; drawSync(); } };
@@ -201,17 +201,14 @@
             cur.finishPending = true; cur.finished = false;
             const sid = cur.id; Sync.preparing.add(sid);
             await saveNow(); Sync.now(); drawSync();
-            // האקסל וה-PDF מוכנים כבר עכשיו בטאבלט, בזמן שהתמונות עולות. ה-PDF נפתח מיד לצפייה ולשליחה
+            // ה-PDF מוכן כבר עכשיו בטאבלט, בזמן שהתמונות עולות, ונפתח מיד לצפייה ולשליחה
             btn.disabled = true;
             try {
               const s = refSets(cur)[0][0];
-              // קודם ה-PDF, שנפתח מיד לצפייה ולשליחה, והאקסל נבנה אחריו (בזמן שמסתכלים על ה-PDF)
               const pdf = await buildPdf(s, (i, n) => { status.textContent = `מכין PDF… עמוד ${i} מתוך ${n}`; });
               if (pdf) viewPdf(s, pdf);
-              status.textContent = 'מכין אקסל…';
-              const x = await buildReport(s);
-              await DB.setKV('xlsm:' + s.id, { hash: Sync.hashSurvey(s), blob: x.blob, name: x.name });
-              status.textContent = Sync.state.offline ? '✓ האקסל וה-PDF מוכנים. יעלו לגוגל דרייב כשהקליטה תחזור.' : '✓ האקסל וה-PDF מוכנים, ועולים עכשיו לגוגל דרייב יחד עם התמונות.';
+              // (1.279, ori) לגוגל דרייב עולה רק ה-PDF, בלי אקסל
+              status.textContent = Sync.state.offline ? '✓ ה-PDF מוכן. יעלה לגוגל דרייב כשהקליטה תחזור.' : '✓ ה-PDF מוכן, ועולה עכשיו לגוגל דרייב יחד עם התמונות.';
             } catch (err) { console.error(err); status.textContent = 'הכנת הקבצים נכשלה, הם יוכנו בזמן ההעלאה: ' + err.message; }
             finally { Sync.preparing.delete(sid); Sync.finishNow(sid); btn.disabled = false; drawSync(); }
           } }, cur.finished ? '✔ סיים שוב (אחרי עריכה)' : '✔ סיום סקר'),

@@ -190,13 +190,13 @@
           tgStatus),
         h('div', { class: 'card stack' },
           h('h2', { style: 'margin:0;font-size:20px' }, 'גוגל דרייב'),
-          h('div', { class: 'muted small' }, `אקסל ו-PDF נשמרים בתיקיית הדוחות, בשתי תיקיות ראשיות: "${Sync.TYPE_DIRS.safety}" (תיקייה לכל פרויקט, ובתוכה קב"ט ושכונה לפי הרשימה) ו"${Sync.TYPE_DIRS.build}" (תיקייה לכל פרויקט, ובתוכה תיקייה לכל סקר). הנתונים, התמונות וההגדרות המשותפות נשמרים בתיקייה "גיבוי אפליקציית סקרי עצים".`),
+          h('div', { class: 'muted small' }, `ה-PDF של סקר בטיחות (וקובצי סקר לבנייה) נשמרים בתיקיית הדוחות, בשתי תיקיות ראשיות: "${Sync.TYPE_DIRS.safety}" (תיקייה לכל פרויקט, ובתוכה קב"ט ושכונה לפי הרשימה) ו"${Sync.TYPE_DIRS.build}" (תיקייה לכל פרויקט, ובתוכה תיקייה לכל סקר). הנתונים, התמונות וההגדרות המשותפות נשמרים בתיקייה "גיבוי אפליקציית סקרי עצים".`),
           odConnected ? splitLine() : null,
           odConnected ? kabatStrayLine() : null,
           odStatus,
           credLine, credBox,
           archLine, moreBox,
-          field('תיקיית הדוחות בגוגל דרייב (אקסל ו-PDF; הגיבוי נשמר בנפרד ב"גיבוי אפליקציית סקרי עצים")', odRootIn),
+          field('תיקיית הדוחות בגוגל דרייב (PDF; הגיבוי נשמר בנפרד ב"גיבוי אפליקציית סקרי עצים")', odRootIn),
           h('div', { class: 'row' },
             h('button', { class: 'btn primary', onclick: async () => {
               await DB.setKV('gdClientId', odClientIn.value.trim()); await DB.setKV('gdClientSecret', odSecretIn.value.trim());
