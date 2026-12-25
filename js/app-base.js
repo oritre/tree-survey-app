@@ -313,6 +313,7 @@
         for (const t of cur.trees) { delete t._gpsBusy; delete t._gpsRefine; delete t._gpsAcc; Core.normalizePhotos(t); }
         refreshSuggestions();
       }
+      WinLock.opened(cur.id);
       tab = m[2] || 'trees';
       gpsWarm(true);
       if (m[3]) curTreeId = decodeURIComponent(m[3]);
@@ -324,6 +325,7 @@
     // יציאה מסקר: נתוני הסקר עולים לענן מיד
     if (cur) Sync.now();
     cur = null;
+    WinLock.opened(null);
     if (hash.startsWith('#/cloud')) return renderCloud();
     if (hash.startsWith('#/health')) return renderHealth();
     if (hash.startsWith('#/summary')) return renderSummary(decodeURIComponent(hash.slice('#/summary/'.length)));

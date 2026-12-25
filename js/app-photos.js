@@ -325,7 +325,7 @@
           h('img', { src: url, alt: 'תמונה של עץ ' + Core.photoLabel(t, p), onclick: () => picking ? togglePh() : editPhoto(t, p) }), // לחיצה על התמונה: מסך מלא עם סימון ובהירות (ori), גם אחרי שנשמרה. במצב בחירה: מסמנת להורדה
           picking ? h('button', { class: 'ph-pick', 'aria-pressed': String(picked), 'aria-label': 'סמן להורדה', onclick: togglePh }, picked ? icon('check') : null) : null,
           h('span', { class: 'sync' },
-            p.fromOld ? null : p.tgMsgId ? h('span', { class: 'tg', title: 'גובתה בטלגרם' }, 'TG ✓') : h('span', { class: 'tg pending', title: 'ממתינה לשליחה לטלגרם' }, 'TG …'),
+            p.fromOld && !Sync.tgMissing(p) && !p.tgMsgId ? null : p.tgMsgId ? h('span', { class: 'tg', title: 'גובתה בטלגרם' }, 'TG ✓') : h('span', { class: 'tg pending', title: 'ממתינה לשליחה לטלגרם' }, 'TG …'),
             p.odId ? h('span', { class: 'od', title: 'נשמרה בגוגל דרייב' }, 'GD ✓') : null),
           picking ? null : h('button', { class: 'pen', title: 'סימון ובהירות', 'aria-label': 'סימון ובהירות', onclick: () => editPhoto(t, p) }, '✏️'),
           picking ? null : h('button', { class: 'del', title: 'מחק', 'aria-label': 'מחק תמונה', onclick: async () => {
