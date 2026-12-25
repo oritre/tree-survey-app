@@ -169,7 +169,7 @@
     const hm = t => new Date(t).toLocaleString('he-IL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
     const drawSync = () => {
       const all = cur.trees.flatMap(t => t.photos || []);
-      const tgLeft = all.filter(p => !p.fromOld && !p.tgSrc && !p.tgMsgId).length, odLeft = all.filter(p => !p.odId && !p.odLost && !Sync.onlyTg(p)).length;
+      const tgLeft = all.filter(Sync.tgMissing).length, odLeft = all.filter(p => !p.odId && !p.odLost && !Sync.onlyTg(p)).length;
       syncBox.replaceChildren(
         h('div', {}, tgOn ? (tgLeft ? `טלגרם: ${tgLeft} מתוך ${all.length} תמונות ממתינות לגיבוי.` : `טלגרם: כל ${all.length} התמונות מגובות.`) : 'טלגרם לא מחובר.'),
         h('div', {}, odOn ? (odLeft ? `גוגל דרייב: ${odLeft} תמונות ממתינות.` : 'גוגל דרייב: התמונות ונתוני הסקר שמורים.') : 'גוגל דרייב לא מחובר.'),

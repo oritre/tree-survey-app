@@ -65,12 +65,16 @@
     return String(h >>> 0) + ':' + strip.length;
   }
 
+  // תמונה שעוד צריכה להישלח לטלגרם. (1.285) גם תמונה שהגיעה מאקסל או PDF ישן (fromOld), פעם אחת: בלי הודעה משלה ובלי קישור
+  // להודעה של המקור (TGRead.ref). תמונה ששייכת לקובץ של סקר אחר (odShared) נשלחת משם
+  const tgMissing = p => p.tgMsgId ? (p.ver || 0) !== (p.tgVer || 0) : !root.TGRead.ref(p) && !(p.fromOld && (p.odShared || p.odLost));
   async function syncTelegram(s, cfg) {
     let dirty = false;
     for (const t of Core.sortTrees(s.trees)) {
       for (const p of t.photos || []) {
         if (!t.photos.includes(p)) continue; // נמחקה בינתיים
-        if (p.fromOld || p.tgSrc) continue; // תמונה מהסקר הקודם: כבר לא חדשה, לא שולחים לטלגרם
+        if (!p.tgMsgId && !tgMissing(p)) continue; // כבר בטלגרם (הועתקה מסקר שנשלח, או הועלתה בבת אחת)
+        if (p.fromOld && !p.tgMsgId && !tgLinksRead) continue; // רשימת הקישורים עוד לא נקראה מהדרייב: אולי היא כבר בבוט
         const cap = caption(s, t, p);
         if (!p.tgMsgId) {
           const d = await DB.getPhoto(p.id);
@@ -917,7 +921,7 @@
     const tgOn = !!(await DB.getKV('tgChat', ''));
     for (const t of s.trees) for (const p of t.photos || []) {
       if (!p.odId || (p.ver || 0) !== (p.odVer || 0)) continue;
-      if (tgOn && !p.fromOld && !p.tgSrc && (!p.tgMsgId || (p.ver || 0) !== (p.tgVer || 0))) continue;
+      if (tgOn && tgMissing(p)) continue;
       const d = await DB.getPhoto(p.id);
       if (d && d.blob) await DB.putPhoto({ id: d.id, thumb: d.thumb, w: d.w, h: d.h, strokes: d.strokes, cloud: true });
     }
@@ -1377,7 +1381,7 @@
       const s = live(s0);
       if (s.deleted) { if (odOn) od++; continue; }
       for (const t of s.trees) for (const p of t.photos || []) {
-        if (tgOn && !p.fromOld && !p.tgSrc && (!p.tgMsgId || (p.ver || 0) !== (p.tgVer || 0))) tg++;
+        if (tgOn && tgMissing(p)) tg++;
         if (odOn && !p.odLost && !onlyTg(p) && (!p.odId || (p.ver || 0) !== (p.odVer || 0))) od++;
       }
       if (odOn && s.trees.length && (s.odDataHash !== hashSurvey(s) || (s.odSyncHash !== syncHash(s) && s.odDataId))) od++;
@@ -1586,7 +1590,7 @@
     reportPath, splitRoot, kabatStrays, placePending, projDir, projNames, legacyProjects, TYPE_DIRS, _reportFolder: reportFolder,
     // (1.155) אחרי שינוי שכונה / רשימה / פרויקט: מעבירים עכשיו את הקבצים שכבר עלו (בלי להעלות מחדש)
     async relocate(s) { if (!navigator.onLine || !(await OD.connected()) || isBuild(s) || !s.odReportDir) return 0; return relocate(s); },
-    cloudIndex, findLost, allInCloud, freeLocal, updateMarks, log, onlyTg, hashSurvey, loadSurvey, mergeSurvey,
+    cloudIndex, findLost, allInCloud, freeLocal, updateMarks, log, onlyTg, tgMissing, hashSurvey, loadSurvey, mergeSurvey,
     // לפני פתיחת סקר: מושכים את הגרסה האחרונה מהענן (עד כמה שניות), על אותו עותק שהגיבוי מחזיק
     async refresh(id) {
       if (!navigator.onLine || running || !(await OD.connected())) return null;
@@ -1607,7 +1611,7 @@
       const ph = s.trees.flatMap(t => t.photos || []);
       return {
         photos: ph.length,
-        tg: tgOn ? ph.filter(p => !p.tgSrc && !p.fromOld && !p.tgMsgId || (p.ver || 0) !== (p.tgVer || 0)).length : null,
+        tg: tgOn ? ph.filter(tgMissing).length : null,
         od: odOn ? ph.filter(p => !onlyTg(p) && !p.odId || (p.ver || 0) !== (p.odVer || 0)).length : null,
         data: odOn ? s.odDataHash === hashSurvey(s) : null,
       };
