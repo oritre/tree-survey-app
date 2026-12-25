@@ -129,7 +129,8 @@
   async function cleanupOld(list) {
     if (cleaning) return; cleaning = true;
     try {
-      for (const s of list) if (!freedIds.has(s.id)) {
+      const kept = await prevIndex(); // (1.282) סקר שהורד מראש כסקר קודם לשורה ברשימה: התמונות נשארות עד ש-prevCleanup מפנה אותו
+      for (const s of list) if (!freedIds.has(s.id) && !kept['app:' + s.id]) {
         await Sync.freeLocal(s); freedIds.add(s.id);
         // ה-PDF השמור לצפייה ושליחה נמחק מהטאבלט אחרי שבוע (עותק שלו נמצא בגוגל דרייב)
         if (Date.now() - (s.updated || 0) > 7 * 864e5) await DB.delKV('pdf:' + s.id);

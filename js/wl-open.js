@@ -69,14 +69,42 @@
   // סקרים באפליקציה (בטאבלט ובאינדקס בענן) ובארכיון (קובצי אקסל, מכל השנים) שמתאימים לשורה
   // כל הסקרים באפליקציה (בטאבלט ובאינדקס בענן) מסוג הרשימה
   async function appEntries(l) {
+    replSets = [[], ...(await live().catch(() => [])).map(x => x.repl || []).filter(x => x.length)];
     const local = await DB.allSurveys();
     let cloud = [];
     const odOn = navigator.onLine !== false && await OD.connected();
     if (odOn) cloud = await Sync.cloudIndex().catch(() => []);
     const ents = new Map(cloud.filter(e => !e.deleted).map(e => [e.id, Object.assign({ kind: 'app' }, e)]));
-    for (const s of local) if (!s.deleted) ents.set(s.id, Object.assign({}, ents.get(s.id) || {}, { kind: 'app', id: s.id, local: true, type: s.type, code: s.code, siteName: s.siteName || s.site, street: s.street, city: s.city, site: s.site, manager: s.manager, date: s.date, finished: s.finished, dataId: (ents.get(s.id) || {}).dataId || s.odDataId }));
+    for (const s of local) if (!s.deleted) ents.set(s.id, Object.assign({}, ents.get(s.id) || {}, { kind: 'app', id: s.id, local: true, type: s.type, code: s.code, siteName: s.siteName || s.site, street: s.street, city: s.city, site: s.site, manager: s.manager, date: s.date, finished: s.finished, project: s.project, nameRule: s.nameRule, trees: (s.trees || []).filter(Core.hasContent).length, files: s.odRepNames, dataId: (ents.get(s.id) || {}).dataId || s.odDataId }));
     const type = l.type === 'construction' ? 'construction' : 'safety';
     return { odOn, list: [...ents.values()].filter(e => (e.type === 'construction' ? 'construction' : 'safety') === type) };
+  }
+  // ---------- סקר מהאפליקציה מול הקבצים שלו בדרייב (1.282) ----------
+  // מ-1.279 "סיום סקר" מעלה רק PDF: סקר כזה נמצא לפי נתוני הסקר (באפליקציה / באינדקס בענן), לא לפי קובץ אקסל
+  // שמות הקבצים (בלי סיומת) שסקר מהאפליקציה מעלה. באינדקס אין כלל שם (nameRule) והחלפות (nameRepl), לכן מנסים את כולם
+  let replSets = [[]]; // החלפות בשם הקובץ של כל הרשימות (l.repl), מתמלא ב-appEntries
+  function appNames(e) {
+    const out = new Set(), add = s => { try { out.add(OD.clean(root.App.fileBase(s))); } catch (_) { /* חסרים פרטים: בלי השם הזה */ } };
+    for (const nameRule of [e.nameRule || '', 'jlm', 'wizo']) for (const nameRepl of replSets) add(Object.assign({}, e, { nameRule, nameRepl }));
+    for (const n of e.files || []) out.add(n.replace(/\.(pdf|xls[xm]?)$/i, ''));
+    return out;
+  }
+  const bareName = n => OD.clean(String(n || '').replace(/\.(pdf|xls[xm]?)$/i, '')).replace(/ \((\d+)\)$/, '');
+  // שם קובץ -> הסקרים מהאפליקציה שהעלו אותו, החדש קודם
+  function appByName(list) {
+    const m = new Map();
+    for (const e of list) for (const n of appNames(e)) { if (!m.has(n)) m.set(n, []); m.get(n).push(e); }
+    for (const a of m.values()) a.sort((x, y) => (y.date || '').localeCompare(x.date || ''));
+    return name => m.get(bareName(name)) || m.get(bareName(name).replace(/ - \d+$/, '')) || [];
+  }
+  // אקסל שהאפליקציה עצמה העלתה (לפני 1.279) הוא אותו סקר: מוצג רק הסקר מהאפליקציה, עם התמונות המקוריות.
+  // אותו שם משנה אחרת = סקר אחר, נשאר
+  function dropCopies(files, list) {
+    const find = appByName(list), DAY = 864e5;
+    return files.filter(x => !find(x.f.name).some(e => {
+      const y = (e.date || '').slice(0, 4), gap = Date.parse(x.f.lastModifiedDateTime || '') - Date.parse(e.date || '');
+      return x.year === y || (gap >= -DAY && gap < 120 * DAY);
+    }));
   }
   async function candidates(l, r, v, onArchive) {
     const words = rowWords(l, r, v);
@@ -93,7 +121,7 @@
       const extra = words.filter(w => !/^\d+$/.test(w) && w.length >= 3).sort((a, b) => b.length - a.length);
       const codeTerms = String(v.code || '').split(/[^\d]+/).filter(x => x.length >= 3);
       const terms = [...new Set([...(codeTerms.length > 1 ? codeTerms : [v.code || '']), word && word.length >= 2 ? word : '', ...streetWords(v.street), clean(v.city), ...extra].filter(Boolean))].slice(0, 7);
-      arch = (await archiveFiles(terms))
+      arch = dropCopies(await archiveFiles(terms), list)
         .map(x => Object.assign(x, scoreAll(v, words, x.f.name.replace(/\.xls[xm]$/i, '') + ' ' + x.path.slice(-2).join(' '), '')))
         .filter(x => x.cityHit || x.numHit || x.hits >= 2)
         .sort((a, b) => b.sc - a.sc || (b.year || '').localeCompare(a.year || '') || (b.f.lastModifiedDateTime || '').localeCompare(a.f.lastModifiedDateTime || '')).slice(0, 15);
