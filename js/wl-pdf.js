@@ -37,11 +37,25 @@
     const blob = await zip.generateAsync({ type: 'blob', compression: 'STORE' });
     return { share: keep, zip: new File([blob], 'דוחות לפי סקר.zip', { type: 'application/zip' }) };
   }
-  function combinedPdfDialog(l, shownRows, stateOf, mode) {
+  // opt (1.277, ori: "שאוכל למיין גם לפי הקב"ט וגם לפי השכונה וכל האפשרויות, וגם לבחור את הכל"):
+  // all = כל שורות הרשימה במיון של הטבלה, filt = הסינון שעל הטבלה (נקודת התחלה), only = 'mgr' (כפתור דוח מנהלים: מסומן רק דוח מנהלים), hide = עמודות מוסתרות
+  function combinedPdfDialog(l, shownRows, stateOf, mode, opt) {
     const ui = U(), { h } = ui;
+    opt = opt || {};
     const seen = new Set();
-    const rows = shownRows.filter(r => r.sid && !r.deleted && stateOf(r).k !== 'todo' && !seen.has(r.sid) && seen.add(r.sid));
-    const sel = new Set(rows.map(r => r.id));
+    const base = (opt.all || shownRows).filter(r => r.sid && !r.deleted && stateOf(r).k !== 'todo' && !seen.has(r.sid) && seen.add(r.sid));
+    const sel = new Set(base.map(r => r.id));
+    // סינון ומיון בתוך החלון: לפי כל עמודה של הרשימה (קב"ט, שכונה, סוג מוסד…). סינון שעל הטבלה עובר לכאן בפתיחה
+    const cols = l.cols.filter(c => base.some(r => clean(r.cells[c.id])));
+    const colsOrd = [...cols.filter(c => !(opt.hide || []).includes(c.id)), ...cols.filter(c => (opt.hide || []).includes(c.id))];
+    const vOf = (r, cid) => clean(r.cells[cid]);
+    const cmpV = (a, b) => (a === '') - (b === '') || a.localeCompare(b, 'he', { numeric: true, sensitivity: 'base' });
+    const dfilt = {};
+    for (const [cid, set] of Object.entries(opt.filt || {})) if (cols.some(c => c.id === cid)) dfilt[cid] = new Set(set);
+    let dsort = null; // {col, dir}; null = הסדר של הטבלה
+    let rows = base;
+    const filtBox = h('div', { class: 'stack', style: 'gap:6px' });
+    const listEl = h('div', { class: 'stack', style: 'overflow:auto;flex:1;min-height:0' });
     const nameOf = r => { const t = labelOf(l, r); return t !== 'שורה' ? t : (Object.values(r.cells || {}).map(clean).find(Boolean) || t); };
     const status = h('div', { class: 'small', role: 'status' });
     const count = h('b');
@@ -49,7 +63,7 @@
     const btnPdf = h('button', { class: 'btn' + (mode === 'mail' ? '' : ' primary big') }, '⬇ הורדת קבצים');
     const btnMail = h('button', { class: 'btn' + (mode === 'mail' ? ' primary big' : '') }, '✉ שליחה במייל');
     // (1.180, ori) בחירה מרובה: ריכוז דוחות, PDF לכל סקר, דוח מנהלים — אפשר כמה ביחד
-    const cbOne = h('input', { type: 'checkbox', checked: true, style: 'width:20px;height:20px' });
+    const cbOne = h('input', { type: 'checkbox', checked: opt.only !== 'mgr', style: 'width:20px;height:20px' });
     const cbEach = h('input', { type: 'checkbox', style: 'width:20px;height:20px' });
     const cbRow = (cb, t) => h('label', { class: 'row small', style: 'gap:6px;cursor:pointer' }, cb, t);
     // (1.188, ori) הקבצים של כל סקר: אחד אחד או בתוך ZIP אחד (בטאבלט מעל 10 קבצים תמיד ZIP — מגבלה של אנדרואיד)
@@ -58,19 +72,67 @@
     const syncHow = () => { eachHow.style.display = cbEach.checked ? '' : 'none'; };
     cbEach.addEventListener('change', syncHow); syncHow();
     const kindBox = h('div', { class: 'stack', style: 'gap:4px' }, cbRow(cbOne, `PDF אחד לכל הסקרים ("${COMBINED_NAME}")`), cbRow(cbEach, 'קובץ PDF נפרד לכל סקר'), eachHow);
-    const mgr = h('input', { type: 'checkbox', style: 'width:20px;height:20px' });
+    const mgr = h('input', { type: 'checkbox', checked: opt.only === 'mgr' || null, style: 'width:20px;height:20px' });
     const mailOpts = h('div', { class: 'stack', style: 'gap:6px;border-top:1px solid var(--line, #ddd);padding-top:8px' },
       h('b', { class: 'small' }, mode === 'mail' ? 'לצרף למייל (אפשר לסמן כמה):' : 'מה להוריד (אפשר לסמן כמה):'), kindBox,
       h('label', { class: 'row small', style: 'gap:6px;cursor:pointer' }, mgr, mode === 'mail' ? 'דוח מנהלים (אקסל) של הסקרים שסימנת: יורד לטאבלט, ומצרפים אותו ב-Gmail' : 'דוח מנהלים (אקסל) של הסקרים שסימנת'));
-    const boxes = rows.map(r => h('input', { type: 'checkbox', checked: true, style: 'width:22px;height:22px;flex:none', onchange: e => { e.target.checked ? sel.add(r.id) : sel.delete(r.id); upd(); } }));
+    const boxes = new Map(base.map(r => [r.id, h('input', { type: 'checkbox', checked: true, style: 'width:22px;height:22px;flex:none', onchange: e => { e.target.checked ? sel.add(r.id) : sel.delete(r.id); upd(); } })]));
     let busy = false;
-    const upd = () => { count.textContent = `נבחרו ${sel.size} מתוך ${rows.length}`; btnPdf.disabled = btnMail.disabled = !sel.size || busy; };
-    const setAll = on => { rows.forEach((r, i) => { boxes[i].checked = on; on ? sel.add(r.id) : sel.delete(r.id); }); upd(); };
+    // מה שנבחר בפועל = מסומן וגם מוצג אחרי הסינון, לפי הסדר שבחלון
+    const chosen = () => rows.filter(r => sel.has(r.id));
+    const upd = () => { const n = chosen().length; count.textContent = `נבחרו ${n} מתוך ${rows.length}` + (rows.length < base.length ? ` (מוצגים ${rows.length} מתוך ${base.length})` : ''); btnPdf.disabled = btnMail.disabled = !n || busy; };
+    const setAll = on => { rows.forEach(r => { boxes.get(r.id).checked = on; on ? sel.add(r.id) : sel.delete(r.id); }); upd(); };
+    const colName = cid => (l.cols.find(c => c.id === cid) || {}).name || '';
+    // הערכים של עמודה, עם מספר השורות לכל ערך (בתוך שאר הסינונים)
+    function valuesPanel(cid) {
+      const others = base.filter(r => Object.entries(dfilt).every(([k, set]) => k === cid || set.has(vOf(r, k))));
+      const cnt = new Map();
+      for (const r of others) { const v = vOf(r, cid); cnt.set(v, (cnt.get(v) || 0) + 1); }
+      const vals = [...cnt.keys()].sort(cmpV);
+      const pick = new Set(dfilt[cid] ? vals.filter(v => dfilt[cid].has(v)) : vals);
+      const apply = () => { if (vals.every(v => pick.has(v))) delete dfilt[cid]; else dfilt[cid] = new Set(pick); refresh(); };
+      const all = h('input', { type: 'checkbox', checked: vals.every(v => pick.has(v)), onchange: e => { vals.forEach(v => e.target.checked ? pick.add(v) : pick.delete(v)); panel.querySelectorAll('input[data-v]').forEach(x => { x.checked = e.target.checked; }); } });
+      const panel = h('div', { class: 'card stack', style: 'gap:2px;padding:8px;max-height:38vh;overflow:auto' },
+        h('b', { class: 'small' }, 'סינון לפי "' + colName(cid) + '"'),
+        h('label', { class: 'row small', style: 'gap:6px;cursor:pointer;font-weight:700' }, all, '(בחר הכל)'),
+        ...vals.map(v => h('label', { class: 'row small', style: 'gap:6px;cursor:pointer' },
+          h('input', { type: 'checkbox', 'data-v': '1', checked: pick.has(v), onchange: e => { e.target.checked ? pick.add(v) : pick.delete(v); all.checked = vals.every(x => pick.has(x)); } }), `${v || '(ריקים)'} (${cnt.get(v)})`)),
+        h('div', { class: 'row', style: 'gap:6px;margin-top:4px' },
+          h('button', { class: 'btn primary', onclick: apply }, 'אישור'),
+          h('button', { class: 'btn', onclick: () => { delete dfilt[cid]; refresh(); } }, 'נקה'),
+          h('button', { class: 'btn', onclick: () => refresh() }, 'ביטול')));
+      return panel;
+    }
+    function drawFilters(openCid) {
+      const colSel = h('select', { class: 'in', style: 'flex:1;min-width:150px', 'aria-label': 'סינון לפי עמודה', onchange: e => { if (e.target.value) drawFilters(e.target.value); } },
+        h('option', { value: '' }, '🔽 סינון לפי עמודה (קב"ט, שכונה…)'), ...colsOrd.map(c => h('option', { value: c.id }, c.name + (dfilt[c.id] ? ' ⧩' : ''))));
+      const sortSel = h('select', { class: 'in', style: 'flex:1;min-width:150px', 'aria-label': 'מיון', onchange: e => {
+        const [cid, dir] = e.target.value.split('|'); dsort = cid ? { col: cid, dir: +dir } : null; refresh(); } },
+        h('option', { value: '', selected: !dsort || null }, '↕ מיון: כמו בטבלה'),
+        ...colsOrd.flatMap(c => [1, -1].map(d => h('option', { value: c.id + '|' + d, selected: dsort && dsort.col === c.id && dsort.dir === d ? '' : null }, `↕ מיון: ${c.name} ${d === 1 ? '(א→ת)' : '(ת→א)'}`))));
+      const chips = Object.entries(dfilt).map(([cid, set]) => h('span', { class: 'chip on', style: 'gap:4px' },
+        h('button', { style: 'background:none;border:0;color:inherit;cursor:pointer;padding:0', onclick: () => drawFilters(cid) }, `${colName(cid)}: ${[...set].map(v => v || '(ריקים)').join(', ')}`),
+        h('button', { 'aria-label': 'הסר סינון', style: 'background:none;border:0;color:inherit;cursor:pointer;padding:0 2px', onclick: () => { delete dfilt[cid]; refresh(); } }, '✕')));
+      filtBox.replaceChildren(...[h('div', { class: 'row', style: 'gap:6px;flex-wrap:wrap' }, colSel, sortSel),
+        chips.length ? h('div', { class: 'row', style: 'gap:6px;flex-wrap:wrap' }, ...chips, h('button', { class: 'btn', onclick: () => { for (const k in dfilt) delete dfilt[k]; refresh(); } }, 'נקה סינון')) : null,
+        openCid ? valuesPanel(openCid) : null].filter(Boolean));
+    }
+    function refresh() {
+      rows = base.filter(r => Object.entries(dfilt).every(([cid, set]) => set.has(vOf(r, cid))));
+      if (dsort) { const { col, dir } = dsort; rows = rows.slice().sort((a, b) => { const x = vOf(a, col), y = vOf(b, col); return (x === '') - (y === '') || dir * cmpV(x, y); }); }
+      drawFilters();
+      listEl.replaceChildren(...(rows.length ? rows.map(r => {
+        const st = stateOf(r);
+        return h('label', { class: 'row', style: 'gap:10px;align-items:flex-start;cursor:pointer;padding:4px 0' }, boxes.get(r.id),
+          h('span', {}, h('b', {}, nameOf(r)), h('br'), h('span', { class: 'muted small' }, [st.t, st.d].filter(Boolean).join(' · '))));
+      }) : [h('div', { class: 'muted small' }, base.length ? 'אין סקרים שמתאימים לסינון.' : 'אין ברשימה סקרים שנפתחו.')]));
+      upd();
+    }
     const close = () => { if (!busy) ov.remove(); };
     const say = t => { status.replaceChildren(t); };
     // הסקרים שנבחרו, מהטאבלט או מגוגל דרייב, לפי הסדר שבטבלה
     async function loadSel() {
-      const want = rows.filter(r => sel.has(r.id));
+      const want = chosen();
       let idx = null;
       const surveys = [], missing = [];
       for (let i = 0; i < want.length; i++) {
@@ -109,8 +171,10 @@
     // הקבצים שנבחרו (ריכוז דוחות, PDF לכל סקר, דוח מנהלים) — למייל ולהורדה
     async function collect(what) {
       if (!cbOne.checked && !cbEach.checked && !mgr.checked) { say(what); return null; }
-      const { surveys, missing } = await loadSel();
-      if (!surveys.length) { say('לא נמצאו סקרים' + (missing.length ? ': ' + missing.join(', ') : '')); return null; }
+      // דוח מנהלים לבד: לא טוענים את הסקרים פעמיים (הדוח טוען אותם בעצמו)
+      const pdfs = cbOne.checked || cbEach.checked;
+      const { surveys, missing } = pdfs ? await loadSel() : { surveys: [], missing: [] };
+      if (pdfs && !surveys.length) { say('לא נמצאו סקרים' + (missing.length ? ': ' + missing.join(', ') : '')); return null; }
       const files = [], bad = missing.slice(), sentIds = new Set();
       const asFile = (b, n, type) => new File([b], ui.shareName(n), { type });
       const badOf = (s, e) => (s.siteName || s.site || 'סקר') + ' (' + e + ')';
@@ -132,7 +196,7 @@
       const sent = surveys.filter(s => sentIds.has(s.id) || (!cbOne.checked && !cbEach.checked));
       let mgrFile = null;
       if (mgr.checked) {
-        const r = await buildManagersReport(l, say, new Set(rows.filter(x => sel.has(x.id)).map(x => x.id))).catch(e => { bad.push('דוח מנהלים (' + e.message + ')'); return null; });
+        const r = await buildManagersReport(l, say, chosen().map(x => x.id)).catch(e => { bad.push('דוח מנהלים (' + e.message + ')'); return null; });
         // (1.186, ori) דוח המנהלים נשאר אקסל ויורד לטאבלט (אנדרואיד לא משתף אקסל); מצרפים אותו ב-Gmail מ"הורדות"
         if (r) mgrFile = new File([r.blob], ui.shareName(r.name), { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
       }
@@ -189,34 +253,20 @@
     });
     const ov = h('div', { class: 'modal', onclick: e => { if (e.target === ov) close(); } },
       h('div', { class: 'card stack', style: 'max-width:620px;width:96%;max-height:92vh;display:flex;flex-direction:column' },
-        h('h2', { style: 'margin:0;font-size:20px' }, mode === 'mail' ? 'שליחת כמה סקרים במייל' : 'הורדת קבצים של כמה סקרים'),
-        h('div', { class: 'muted small' }, 'סמן את הסקרים (לפי הסדר שבטבלה, עם המיון והסינון שעל המסך). נכללים גם סקרים שעוד לא נעשה להם "סיום סקר".'),
-        rows.length ? h('div', { class: 'row' }, h('button', { class: 'btn', onclick: () => setAll(true) }, '☑ סמן הכל'), h('button', { class: 'btn', onclick: () => setAll(false) }, '☐ נקה הכל'), count) : h('div', { class: 'small' }, 'אין בשורות שעל המסך סקרים שנפתחו.'),
-        h('div', { class: 'stack', style: 'overflow:auto;flex:1;min-height:0' }, rows.map((r, i) => {
-          const st = stateOf(r);
-          return h('label', { class: 'row', style: 'gap:10px;align-items:flex-start;cursor:pointer;padding:4px 0' }, boxes[i],
-            h('span', {}, h('b', {}, nameOf(r)), h('br'), h('span', { class: 'muted small' }, [st.t, st.d].filter(Boolean).join(' · '))));
-        })),
+        h('h2', { style: 'margin:0;font-size:20px' }, mode === 'mail' ? 'שליחת כמה סקרים במייל' : opt.only === 'mgr' ? 'דוח מנהלים' : 'הורדת קבצים של כמה סקרים'),
+        h('div', { class: 'muted small' }, 'סמן את הסקרים. אפשר לסנן ולמיין לפי כל עמודה (קב"ט, שכונה…); הסינון שעל הטבלה כבר מופעל כאן. הקבצים נוצרים לפי הסדר שבחלון. נכללים גם סקרים שעוד לא נעשה להם "סיום סקר".'),
+        base.length ? filtBox : null,
+        base.length ? h('div', { class: 'row' }, h('button', { class: 'btn', onclick: () => setAll(true) }, '☑ סמן הכל'), h('button', { class: 'btn', onclick: () => setAll(false) }, '☐ נקה הכל'), count) : null,
+        listEl,
         mailOpts,
         h('div', { class: 'row' }, ...(mode === 'mail' ? [btnMail, btnPdf] : [btnPdf, btnMail]), h('button', { class: 'btn', onclick: close }, 'סגור')),
         status));
     document.body.append(ov);
-    upd();
+    refresh();
   }
 
-  async function managersReport(l, btn) {
-    const ui = U();
-    const label0 = btn.textContent; btn.disabled = true;
-    try {
-      const r = await buildManagersReport(l, t => { btn.textContent = t; });
-      if (!r) { ui.toast('אין עדיין סקרים שנפתחו מהרשימה', 3500); return; }
-      ui.downloadFile(r.blob, r.name);
-      ui.toast(`✓ דוח מנהלים: ${r.inst} מוסדות, ${r.trees} עצים לטיפול` + (r.missing ? `. ${r.missing} מוסדות עוד בלי סקר ולא נכללו` : ''), 6000);
-    } catch (e) { ui.toast('הדוח נכשל: ' + e.message, 5000); }
-    finally { btn.disabled = false; btn.textContent = label0; }
-  }
   // דוח מנהלים (אקסל) של הרשימה: null כשאין עדיין סקרים
-  // only: קבוצת מזהי שורות — רק הסקרים שנבחרו (שליחה במייל של חלק מהסקרים)
+  // only: מערך מזהי שורות — רק הסקרים שנבחרו, בסדר שלהם (בלי only: כל הרשימה)
   async function buildManagersReport(l, say, only) {
     const ui = U();
     {
@@ -224,7 +274,8 @@
       let idx = null;
       const rows = [], missing = [];
       let inst = 0, trees = 0, i = 0;
-      const rs = l.rows.filter(r => !r.deleted && (!only || only.has(r.id)));
+      // only = מזהי השורות שנבחרו, לפי הסדר שבחלון הבחירה (1.277)
+      const rs = only ? only.map(id => l.rows.find(r => r.id === id && !r.deleted)).filter(Boolean) : l.rows.filter(r => !r.deleted);
       for (const r of rs) {
         say(`דוח מנהלים: טוען סקרים… ${++i}/${rs.length}`);
         if (!r.sid) { missing.push(r); continue; }
