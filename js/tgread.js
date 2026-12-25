@@ -91,6 +91,13 @@
         return get();
       }
     },
+    // התמונה נמצאת עכשיו בבוט? (בלי להוריד אותה). תקלת רשת נזרקת, כדי שלא תיחשב "לא נמצאת" או "נמצאת"
+    async exists(p) {
+      const id = TGRead.ref(p), c = id && await creds();
+      if (!c) return false;
+      const { m } = await message(c, id);
+      return !!m && fits(m, p, c);
+    },
     // בדיקת החיבור מההגדרות
     async test(c) { drop(); await within(client(c), LIMIT.connect); },
     close: drop,
