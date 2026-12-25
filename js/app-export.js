@@ -196,6 +196,8 @@
             if (!odOn) { toast('צריך לחבר את גוגל דרייב בהגדרות', 4000); return; }
             if ((warns.length || completenessGroups(cur).length) && !confirm('יש פרטים חסרים (ראה בתיבה האדומה וב"בדיקה לפני הפקה" למטה). לסיים בכל זאת?')) return;
             if (!confirmPineGaps(cur)) return;
+            // (1.278) הקב"ט מהרשימות לפני ההעלאה (סקר מרשימת האורנים שמקושר גם ל"כללי ירושלים")
+            if (window.WorkLists && WorkLists.kabatSync) await WorkLists.kabatSync(cur).catch(e => console.warn('kabat', e));
             cur.finishPending = true; cur.finished = false;
             const sid = cur.id; Sync.preparing.add(sid);
             await saveNow(); Sync.now(); drawSync();

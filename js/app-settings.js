@@ -192,6 +192,7 @@
           h('h2', { style: 'margin:0;font-size:20px' }, 'גוגל דרייב'),
           h('div', { class: 'muted small' }, `אקסל ו-PDF נשמרים בתיקיית הדוחות, בשתי תיקיות ראשיות: "${Sync.TYPE_DIRS.safety}" (תיקייה לכל פרויקט, ובתוכה קב"ט ושכונה לפי הרשימה) ו"${Sync.TYPE_DIRS.build}" (תיקייה לכל פרויקט, ובתוכה תיקייה לכל סקר). הנתונים, התמונות וההגדרות המשותפות נשמרים בתיקייה "גיבוי אפליקציית סקרי עצים".`),
           odConnected ? splitLine() : null,
+          odConnected ? kabatStrayLine() : null,
           odStatus,
           credLine, credBox,
           archLine, moreBox,
@@ -315,3 +316,29 @@
       toast(`שוחזרו ${added} סקרים` + (skipped ? `, ${skipped} דולגו` : ''), 4000);
     } catch (err) { toast('השחזור נכשל: ' + err.message, 4000); }
   });
+
+// (1.278, ori: "השכונות אמורות להיות בתוך הקבטים") קבצים של סקר שעלו ל"פרויקט / שכונה" לפני שהסקר קיבל קב"ט:
+// קודם בדיקה (בלי לשנות כלום) ורשימה, ורק בלחיצה שנייה הם עוברים ל"פרויקט / קב"ט / שכונה" (עותק כפול באותו שם לפח, תיקיית שכונה שהתרוקנה לפח)
+function kabatStrayLine() {
+  const box = h('div', { class: 'stack', style: 'gap:6px' }), msg = h('div', { class: 'small' }), list = h('div', { class: 'small' });
+  const check = h('button', { class: 'btn', onclick: async () => {
+    check.disabled = true; msg.textContent = 'בודק…'; list.replaceChildren();
+    try {
+      const r = await Sync.kabatStrays(true);
+      if (!r.surveys.length) { msg.textContent = '✓ כל הקבצים בתוך תיקיות הקב"ט'; return; }
+      msg.textContent = `${r.surveys.length} סקרים עם קבצים מחוץ לתיקיית הקב"ט:`;
+      list.append(...r.surveys.map(x => h('div', {}, `• ${x.name} → ${x.to} (${x.files.length} קבצים)`)));
+      const go = h('button', { class: 'btn primary', onclick: async () => {
+        go.disabled = true; msg.textContent = 'מעביר…';
+        try {
+          const m = await Sync.kabatStrays(false);
+          msg.textContent = `✓ ${m.moved} קבצים הועברו לתיקיות הקב"ט (עותק כפול באותו שם עבר לפח)`; list.replaceChildren();
+        } catch (e) { msg.textContent = 'ההעברה נכשלה: ' + e.message; go.disabled = false; }
+      } }, '📁 העבר לתיקיות הקב"ט');
+      list.append(h('div', { class: 'row' }, go));
+    } catch (e) { msg.textContent = 'הבדיקה נכשלה: ' + e.message; }
+    finally { check.disabled = false; }
+  } }, '🔍 קבצים מחוץ לתיקיות הקב"ט');
+  box.append(h('div', { class: 'row' }, check), msg, list);
+  return box;
+}

@@ -64,6 +64,9 @@
       if (tw.move) delete tw.move;
       if (x.sid !== s.id) continue;
       if (clean(L.project) && clean(L.project) !== clean(s.project)) projs.add(clean(L.project));
+      // (1.278, ori: "השכונות אמורות להיות בתוך הקבטים") סקר שנפתח מרשימת האורנים / החדשים ומקושר לשורה ברשימה עם קב"ט:
+      // הקב"ט נקבע כבר עכשיו, ולא רק בהפעלה הבאה, כדי שהעותק בפרויקט של הרשימה ההיא לא יעלה ל"פרויקט / שכונה" בלי הקב"ט
+      if (kabatOn(L) && clean(L.project) && s.kabatProj == null) { s.kabatProj = clean(L.project); s.kabat = kabatOfRow(L, x); }
       // השורה השנייה היא שורת אורנים: גם הסקר המשותף הוא סקר אורנים
       if (pinesRow(L, x)) { s.pinesMode = true; delete s.pinesHold; }
     }
@@ -74,7 +77,7 @@
     const s = await DB.getSurvey(sid);
     if (!s || s.deleted) return;
     // (1.272) גם pinesMode/pinesHold שהשתנו נשמרים, וסקר שהסתיים מעדכן מיד את ריכוז האורנים של כל רשימה שלו
-    const sig = () => JSON.stringify([s.extraProjects || [], !!s.pinesMode, !!s.pinesHold]);
+    const sig = () => JSON.stringify([s.extraProjects || [], !!s.pinesMode, !!s.pinesHold, s.kabatProj, s.kabat]);
     const before = sig();
     const n = linkTwinsNow(r, s, l);
     if (sig() !== before) await DB.putSurvey(s, false);
