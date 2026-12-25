@@ -350,12 +350,14 @@
             if (v.startsWith('k:')) { host.numKabat = v.slice(2); delete host.numList; }
             else { delete host.numKabat; if (v === host.id) delete host.numList; else host.numList = v; }
             await save(host); renderRoute(host); } },
-          h('option', { value: host.id, selected: curV === host.id ? '' : null }, (ks.length ? 'כל הרשימה: ' : 'הרשימה הראשית: ') + (host.name || 'רשימה') + (ks.length ? ` (${(host.route || []).length})` : '')),
+          h('option', { value: host.id, selected: curV === host.id ? '' : null }, ks.length ? `כל המפקחים (${(host.route || []).length})` : 'הרשימה הראשית: ' + (host.name || 'רשימה')),
           ks.length ? h('optgroup', { label: kabatSubsOn(host) ? 'רשימות משנה לפי מפקח עבודה' : 'מפקח עבודה' },
             ...ks.map(k => h('option', { value: 'k:' + k, selected: curV === 'k:' + k ? '' : null }, `${k === NO_KAB ? 'ללא מפקח עבודה' : 'מפקח עבודה ' + (kix.names.get(k) || k)} (${kcnt.get(k) || 0})`))) : null,
           lists.length > 1 ? h('optgroup', { label: 'רשימות משניות' }, ...lists.slice(1).map(L => h('option', { value: L.id, selected: curV === L.id ? '' : null }, 'משנית: ' + (L.name || 'רשימה')))) : null);
         const kc = fk != null && fk !== NO_KAB && kabCol(fk);
-        parts.push(h('label', { class: 'row small', style: 'gap:6px;align-items:center;flex-wrap:wrap' + (kc ? `;border-inline-start:6px solid ${kc};padding-inline-start:6px` : '') }, h('b', {}, '🔢 מספרי סדר על:'), sel));
+        parts.push(h('label', { class: 'row small', style: 'gap:6px;align-items:center;flex-wrap:wrap' + (kc ? `;border-inline-start:6px solid ${kc};padding-inline-start:6px` : '') }, h('b', {}, ks.length ? '👷 עובדים על מפקח עבודה:' : '🔢 מספרי סדר על:'), sel));
+        // (1.280.1, ori לא מצא את הבחירה: כשהיא על כל הרשימה לא היה כתוב שבוחרים כאן מפקח)
+        if (ks.length && curV === host.id) parts.push(h('div', { class: 'muted small' }, 'בחר מפקח: רק התחנות שלו ימוספרו ויסודרו, וכל השאר יופיעו כמו רשימות משניות בצבעים שלהם.'));
       }
       if (l !== host) parts.push(h('div', { class: 'muted small' }, `המספרים והסידור האוטומטי עכשיו על "${l.name || 'רשימה'}". "${host.name || 'הרשימה הראשית'}" מופיעה במפה בנקודות + כמו רשימה משנית.`));
       if (fk != null) parts.push(h('div', { class: 'muted small' }, `ממוספרות ומסודרות רק ${seq().length} התחנות של ${kabName(fk)}. שאר מפקחי העבודה מופיעים כמו רשימות משניות: בצבע שלהם, בנקודות + בלי מספר, ותחנה שיש לידה כזו מקבלת טבעת בצבע שלהם.`));
