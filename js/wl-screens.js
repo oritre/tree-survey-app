@@ -466,6 +466,16 @@
     const counts = h('div', { class: 'muted small', role: 'status' });
     const chipsBox = h('div', { class: 'project-chips' });
     const saveSoon = ui.debounce(() => save(l), 600);
+    // המיון שנבחר בטבלה (גם לחלון הורדת הקבצים, שמקבל את כל השורות)
+    const sortView = arr => {
+      if (!view.sort || !(view.sort.col === '_st' || view.sort.col === '_route' || l.cols.some(c => c.id === view.sort.col))) return arr;
+      const { col, dir } = view.sort;
+      const rn = r => +routeNo(r.id) || 1e9;
+      return arr.sort((a, b) => { const x = valOf(a, col), y = valOf(b, col); return (x === '') - (y === '') || dir * cmp(x, y) || (col === '_st' ? rn(a) - rn(b) : 0); });
+    };
+    // (1.277, ori) חלון הורדת הקבצים / המייל / דוח המנהלים: כל השורות של הרשימה, עם הסינון שעל הטבלה כנקודת התחלה, וסינון ומיון לפי כל עמודה בתוך החלון
+    const filesDialog = (mode, only) => combinedPdfDialog(l, lastShown, stateOf, mode, {
+      all: sortView(liveRows().filter(r => !(r.closedAuto && r.flag === 'gone'))), filt: view.filt, only, hide: l.hide || [] });
     const draw = () => {
       const rs = liveRows();
       const n = { all: rs.filter(r => !(r.closedAuto && r.flag === 'gone')).length, todo: 0, open: 0, done: 0, check: 0, gone: 0 };
@@ -477,11 +487,7 @@
       // (1.231, ori: "גן סגור" בכללי ירושלים) שורות "גן סגור" מוסתרות מ"הכל" (עברו ל"לא קיים"), אבל חיפוש מוצא גם אותן
       const shown = rs.filter(r => (filter === 'all' ? words.length || !(r.closedAuto && r.flag === 'gone') : stateOf(r).k === filter) && (!words.length || ((t) => words.every(w => t.includes(w)))(hay(r)))
         && Object.entries(view.filt).every(([cid, set]) => (cid !== '_st' && !l.cols.some(c => c.id === cid)) || set.has(valOf(r, cid))));
-      if (view.sort && (view.sort.col === '_st' || view.sort.col === '_route' || l.cols.some(c => c.id === view.sort.col))) {
-        const { col, dir } = view.sort;
-        const rn = r => +routeNo(r.id) || 1e9;
-        shown.sort((a, b) => { const x = valOf(a, col), y = valOf(b, col); return (x === '') - (y === '') || dir * cmp(x, y) || (col === '_st' ? rn(a) - rn(b) : 0); });
-      }
+      sortView(shown);
       lastShown = shown;
       const dc = dayCol(l), days = daysOf(l);
       const byDay = !!(dc && days.length && view.sort && (view.sort.col === '_route' || view.sort.col === dc.id));
@@ -568,9 +574,9 @@
           h('button', { class: 'btn route', onclick: () => ui.go('#/lists/' + encodeURIComponent(l.id) + '/route') }, '🗺 מסלול ומפה'),
           h('button', { class: 'btn', title: 'הרשימה שהעלית, עם עמודת סטטוס בסוף: בוצע / בתהליך / לא בוצע', onclick: exportXlsx }, '⬇ הורד לאקסל עם סטטוס'),
           h('button', { class: 'btn', title: 'שיוך סקרים משנים קודמות לשורות, הצגת הקבצים והורדה מראש', onclick: () => prevManager(l, draw) }, '📎 שיוך והורדת סקרים קודמים'),
-          h('button', { class: 'btn', onclick: ev => managersReport(l, ev.currentTarget) }, '📊 דוח מנהלים'),
-          h('button', { class: 'btn', title: 'בוחרים שורות (או את כולן) ומורידים: ריכוז דוחות (PDF אחד), PDF לכל סקר (נפרד או ZIP), דוח מנהלים', onclick: () => combinedPdfDialog(l, lastShown, stateOf) }, '⬇ הורדת קבצים של כמה סקרים'),
-          h('button', { class: 'btn', title: 'בוחרים סקרים מהרשימה ושולחים אותם במייל אחד: PDF אחד "ריכוז דוחות" או קובץ לכל סקר, ואפשר לצרף את דוח המנהלים', onclick: () => combinedPdfDialog(l, lastShown, stateOf, 'mail') }, '✉ שליחת כמה סקרים במייל'),
+          h('button', { class: 'btn', title: 'בוחרים מוסדות (סינון ומיון לפי כל עמודה: קב"ט, שכונה…) ומורידים דוח מנהלים', onclick: () => filesDialog(null, 'mgr') }, '📊 דוח מנהלים'),
+          h('button', { class: 'btn', title: 'בוחרים שורות (או את כולן, עם סינון ומיון לפי כל עמודה) ומורידים: ריכוז דוחות (PDF אחד), PDF לכל סקר (נפרד או ZIP), דוח מנהלים', onclick: () => filesDialog() }, '⬇ הורדת קבצים של כמה סקרים'),
+          h('button', { class: 'btn', title: 'בוחרים סקרים מהרשימה ושולחים אותם במייל אחד: PDF אחד "ריכוז דוחות" או קובץ לכל סקר, ואפשר לצרף את דוח המנהלים', onclick: () => filesDialog('mail') }, '✉ שליחת כמה סקרים במייל'),
           pinesList ? h('button', { class: 'btn', title: 'סיכום אורנים ומפת עצים לשיתוף מהסקרים של הרשימה (ירושלים)', onclick: () => ui.go('#/summary/' + encodeURIComponent(l.id)) }, '🌲 אורנים ומפות') : null,
           l.finished ? null : h('button', { class: 'btn', onclick: async () => { l.finished = Date.now(); await save(l); ui.toast('הרשימה הסתיימה ועברה ל"רשימות שהסתיימו"', 3500); ui.go('#/lists'); } }, '✓ סיום רשימה'), clearBox, hideBox),
         l.finished ? h('div', { class: 'card row', style: 'gap:10px;align-items:center;background:var(--accent-soft)' }, h('b', { style: 'flex:1' }, '✓ הרשימה הסתיימה ' + new Date(l.finished).toLocaleDateString('he-IL')),
