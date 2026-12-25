@@ -1,6 +1,6 @@
 // אפליקציית סקר בטיחות עצים לטאבלט: גרסה, window.App והפעלה. נטען אחרון (אחרי app-*.js). מפת הקוד: CLAUDE.md
 'use strict';
-  const APP_VERSION = '1.282.0';
+  const APP_VERSION = '1.284.0';
 
   Sync.onChange(() => { const el = $('#syncPill'); if (el) { $('.txt', el).textContent = syncText(); el.className = 'sync-pill icon-btn ' + syncClass(); } });
 
@@ -211,6 +211,7 @@
     const used = (await OD.connected()) || !!(await OD.clientSecret()) || !!(await DB.getKV('tgToken', '')) || (await DB.allSurveys(true)).length > 0;
     if (used) await DB.setKV('appUnlocked', true); else appLocked = true;
   }
+  TGRead.init().catch(() => {});
   addTopSafetyNotes().catch(() => {}).then(() => lockCheck()).catch(() => {}).then(() => OD.handleRedirect()).then(async r => {
     if (r && r.ok && appLocked) {
       appLocked = false; await DB.setKV('appUnlocked', true);

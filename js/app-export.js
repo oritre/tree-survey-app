@@ -169,11 +169,10 @@
     const hm = t => new Date(t).toLocaleString('he-IL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
     const drawSync = () => {
       const all = cur.trees.flatMap(t => t.photos || []);
-      const tgLeft = all.filter(p => !p.fromOld && !p.tgMsgId).length, odLeft = all.filter(p => !p.odId && !p.odLost).length;
+      const tgLeft = all.filter(p => !p.fromOld && !p.tgSrc && !p.tgMsgId).length, odLeft = all.filter(p => !p.odId && !p.odLost && !Sync.onlyTg(p)).length;
       syncBox.replaceChildren(
         h('div', {}, tgOn ? (tgLeft ? `טלגרם: ${tgLeft} מתוך ${all.length} תמונות ממתינות לגיבוי.` : `טלגרם: כל ${all.length} התמונות מגובות.`) : 'טלגרם לא מחובר.'),
         h('div', {}, odOn ? (odLeft ? `גוגל דרייב: ${odLeft} תמונות ממתינות.` : 'גוגל דרייב: התמונות ונתוני הסקר שמורים.') : 'גוגל דרייב לא מחובר.'),
-        ...(cur.odReportAt ? [h('div', {}, `אקסל הועלה לגוגל דרייב: ${hm(cur.odReportAt)}`)] : []),
         ...(cur.odPdfAt ? [h('div', {}, `PDF הועלה לגוגל דרייב: ${hm(cur.odPdfAt)}`)] : []),
         ...(Sync.state.error ? [h('div', { style: 'color:var(--danger)' }, Sync.state.error)] : []));
       finishBox.replaceChildren(cur.finished
@@ -211,14 +210,7 @@
               status.textContent = Sync.state.offline ? '✓ ה-PDF מוכן. יעלה לגוגל דרייב כשהקליטה תחזור.' : '✓ ה-PDF מוכן, ועולה עכשיו לגוגל דרייב יחד עם התמונות.';
             } catch (err) { console.error(err); status.textContent = 'הכנת הקבצים נכשלה, הם יוכנו בזמן ההעלאה: ' + err.message; }
             finally { Sync.preparing.delete(sid); Sync.finishNow(sid); btn.disabled = false; drawSync(); }
-          } }, cur.finished ? '✔ סיים שוב (אחרי עריכה)' : '✔ סיום סקר'),
-          h('button', { class: 'btn big', onclick: e => busy(e.currentTarget, async () => {
-            if (!odOn) throw new Error('גוגל דרייב לא מחובר');
-            await saveNow();
-            status.textContent = 'מעלה אקסל לגוגל דרייב…';
-            await Sync.uploadReport(cur);
-            status.textContent = `✓ האקסל הועלה לגוגל דרייב (${await Sync.reportPath(cur)}).`;
-          }) }, '⬆ העלה אקסל לענן'))),
+          } }, cur.finished ? '✔ סיים שוב (אחרי עריכה)' : '✔ סיום סקר'))),
       h('div', { class: 'card stack' },
         h('h2', { style: 'margin:0;font-size:20px' }, 'דוח PDF'),
         h('div', { class: 'muted small' }, cur.trees.some(Core.hasContent)

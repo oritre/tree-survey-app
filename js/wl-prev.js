@@ -133,13 +133,17 @@
     }
     const nPh = (old.trees || []).reduce((a, t) => a + (t.photos || []).length, 0);
     let iPh = 0;
-    for (const t of old.trees || []) for (const p of t.photos || []) {
-      step(`מוריד תמונות… ${++iPh} מתוך ${nPh}`);
+    const list = (old.trees || []).flatMap(t => t.photos || []);
+    const one = async p => {
       const d = await DB.getPhoto(p.id);
-      if ((d && d.blob) || !p.odId) continue;
-      const b = await OD.download(p.odId);
-      if (b) { const n = Object.assign({}, d || {}, { id: p.id, blob: b, w: p.w, h: p.h }); delete n.cloud; await DB.putPhoto(n); }
-    }
+      if (!(d && d.blob) && cloudHas(p)) {
+        const b = await cloudPhoto(p);
+        if (b) { const n = Object.assign({}, d || {}, { id: p.id, blob: b, w: p.w, h: p.h }); delete n.cloud; await DB.putPhoto(n); }
+      }
+      step(`מוריד תמונות… ${++iPh} מתוך ${nPh}`);
+    };
+    // 4 במקביל. שגיאה עוצרת את כולם, והניסיון הבא ממשיך ממה שחסר
+    await Promise.all([0, 1, 2, 3].map(async () => { try { while (list.length) await one(list.shift()); } catch (e) { list.length = 0; throw e; } }));
     // (1.222) סקר שיובא מאקסל ישן: התמונות רק בתוך האקסל המקורי בדרייב. גם הוא נקרא ומוכן עכשיו, ולא בלחיצה על "פתח סקר"
     if (old.imported && old.odFolderId && old.odSrcName && !(old.trees || []).some(t => (t.photos || []).length) && !(await DB.getKV('wlPrevKit:src:' + old.id, null))) {
       const f = await OD.findFile(old.odFolderId, old.odSrcName).catch(() => null);
