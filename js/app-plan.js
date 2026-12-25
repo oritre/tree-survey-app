@@ -195,6 +195,7 @@
     });
     window.addEventListener('dragover', e => { if (hasFiles(e) && planDropOk()) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } });
     window.addEventListener('dragleave', e => { if (mark && --depth <= 0) hide(); });
+    window.addEventListener('drop', hide, true); // גם כשכרטיס המסמכים קלט את השחרור ועצר אותו
     window.addEventListener('drop', async e => {
       if (!hasFiles(e)) return;
       e.preventDefault(); hide();

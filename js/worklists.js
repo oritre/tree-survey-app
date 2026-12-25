@@ -7,19 +7,21 @@
     let depth = 0, mark = null;
     const on = () => (location.hash || '').startsWith('#/lists');
     const hasFiles = e => e.dataTransfer && [...(e.dataTransfer.types || [])].includes('Files');
+    // קישור (גוגל שיטס מהדרייב בדפדפן) מתקבל רק בתוך רשימה, כמסמך
+    const takes = e => on() && (docsTarget() ? GDocLink.accepts(e) : hasFiles(e));
     const hide = () => { depth = 0; if (mark) { mark.remove(); mark = null; } };
     window.addEventListener('dragenter', e => {
-      if (!hasFiles(e) || !on()) return;
+      if (!takes(e)) return;
       e.preventDefault(); depth++;
       if (!mark) { mark = document.createElement('div'); mark.className = 'drop-plan'; mark.innerHTML = docsTarget() ? '<div>📁 שחרר כדי להוסיף מסמכים לרשימה</div>' : '<div>📥 שחרר כדי לייבא את הרשימה</div>'; document.body.append(mark); }
     });
-    window.addEventListener('dragover', e => { if (hasFiles(e) && on()) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } });
+    window.addEventListener('dragover', e => { if (takes(e)) GDocLink.allow(e); });
     window.addEventListener('dragleave', () => { if (mark && --depth <= 0) hide(); });
     window.addEventListener('drop', async e => {
-      if (!hasFiles(e) || !on()) return;
+      if (!takes(e)) return;
       e.preventDefault(); hide();
       const dt = docsTarget();
-      if (dt) { if (e.dataTransfer.files.length) dt.add([...e.dataTransfer.files]); return; }
+      if (dt) { dt.drop(e.dataTransfer); return; }
       const f = [...e.dataTransfer.files].find(x => /\.(xlsx|xlsm|csv|xls)$/i.test(x.name));
       if (!f) { U().toast('אפשר לגרור קובץ אקסל (xlsx) או CSV', 3500); return; }
       await importFile(f);
