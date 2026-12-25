@@ -239,8 +239,21 @@
       return parent;
     },
 
-    // העלאת קובץ. replace=true מחליף קובץ קיים באותו שם. מחזיר {id, name}, או null אם התיקייה לא קיימת
-    async upload(parentId, name, blob, replace) {
+    // העלאת קובץ. replace=true מחליף קובץ קיים באותו שם. מחזיר {id, name}, או null אם התיקייה לא קיימת.
+    // שתי העלאות באותו שם לאותה תיקייה בו-זמנית (למשל PDF ואז מייל בהצעת מחיר) רצות אחת אחרי השנייה:
+    // אחרת שתיהן לא מוצאות קובץ קיים ונוצרים שני קבצים באותו שם (1.279.1)
+    _upQ: new Map(),
+    upload(parentId, name, blob, replace) {
+      if (!replace) return OD._upload(parentId, name, blob, false);
+      const key = OD._key(parentId, OD.clean(name), false);
+      const prev = OD._upQ.get(key) || Promise.resolve();
+      const run = prev.catch(() => {}).then(() => OD._upload(parentId, name, blob, true));
+      const tail = run.catch(() => {});
+      OD._upQ.set(key, tail);
+      tail.then(() => { if (OD._upQ.get(key) === tail) OD._upQ.delete(key); });
+      return run;
+    },
+    async _upload(parentId, name, blob, replace) {
       name = OD.clean(name);
       const type = blob.type || 'application/octet-stream';
       const key = OD._key(parentId, name, false);
