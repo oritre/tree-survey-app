@@ -296,14 +296,18 @@
       have[projName(s.project) + ' / '] = s.odReportDir;
       for (const p of extraProjects(s)) if (!have[projName(p) + ' / ']) have[projName(p) + ' / '] = await projDir(s, p);
     }
+    // (1.278, ori: "השכונות אמורות להיות בתוך הקבטים") עותק שעלה ל"פרויקט / שכונה" לפני שהסקר קיבל קב"ט (או במכשיר אחר)
+    // ונשכח מ-odPlaces: מחפשים אותו גם שם (בלי ליצור תיקייה), והוא עובר לתיקיית הקב"ט
+    for (const k of await strayKeys(s, want, have)) have[k.k] = k.fid;
     const wantKeys = new Set(want.map(w => w.k));
     let moved = 0;
     for (const [k, fid] of Object.entries(have)) {
       if (wantKeys.has(k) || !fid) continue;
       const to = want.find(w => w.p === projOfKey(k)) || want[0];
       const dest = await placeFolder(s, to.p);
+      let failed = false;
       if (dest !== fid) {
-        const items = await OD.children(fid).catch(() => []);
+        const items = await OD.children(fid).catch(() => { failed = true; return []; });
         const there = new Set((await OD.children(dest).catch(() => [])).map(x => x.name));
         for (const it of mineIn(s, items)) {
           try {
@@ -311,12 +315,13 @@
             if (there.has(it.name)) await OD.api('PATCH', `/files/${it.id}?supportsAllDrives=true`, { trashed: true });
             else { await moveFile(it.id, fid, dest); there.add(it.name); }
             moved++;
-          } catch (e) { log('error', `העברת "${it.name}" לתיקייה ${[to.p, ...subOf(s, to.p)].join(' / ')} נכשלה: ${e.message}`, s); }
+          } catch (e) { failed = true; log('error', `העברת "${it.name}" לתיקייה ${[to.p, ...subOf(s, to.p)].join(' / ')} נכשלה: ${e.message}`, s); }
         }
         // (1.163) תיקיית שכונה / קב"ט שנשארה ריקה (כל הסקרים שלה עברו): לפח, כדי שלא יהיו שתי תיקיות לאותה שכונה
-        if (k.split(' / ').length > 1 && k.split(' / ')[1]) await trashIfEmpty(s, fid, projOfKey(k)).catch(() => {});
+        if (!failed && k.split(' / ').length > 1 && k.split(' / ')[1]) await trashIfEmpty(s, fid, projOfKey(k)).catch(() => {});
       }
-      delete have[k];
+      // (1.278) העברה שנכשלה: המקום הישן נשאר רשום, וננסה שוב בפעם הבאה (קודם נמחק, והקבצים נשארו שם בלי שאף אחד יחפש)
+      if (!failed) delete have[k];
       have[to.k] = dest;
     }
     const main = want[0];
@@ -326,6 +331,37 @@
     await DB.putSurvey(s, false);
     if (moved) log('ok', `${moved} קבצים של הסקר הועברו לתיקייה ${[main.p, ...subOf(s, main.p)].join(' / ')}`, s);
     return moved;
+  }
+  // (1.278) פרויקט שהסקר בו בתיקיית קב"ט: התיקייה "פרויקט / שכונה" (או תיקיית הפרויקט עצמה כשאין שכונה), אם קיימת ויש בה קבצים של הסקר.
+  // רק כשהמקום הזה לא רשום כבר ב-have. מחזיר [{k, fid, names}]
+  async function strayKeys(s, want, have) {
+    const out = [];
+    for (const w of want) {
+      if (!(s.kabatProj != null && projName(s.kabatProj) === w.p)) continue;
+      const hood = hoodOf(s), k = w.p + ' / ' + hood;
+      if (have[k] || k === w.k) continue;
+      try {
+        const proj = await projDir(s, w.p);
+        const fid = hood ? (await OD.findFolder(proj, hood) || {}).id : proj;
+        if (!fid || Object.values(have).includes(fid)) continue;
+        const names = mineIn(s, await OD.children(fid)).map(it => it.name);
+        if (names.length) out.push({ k, fid, names });
+      } catch (e) { console.warn('stray', e); }
+    }
+    return out;
+  }
+  // (1.278) כפתור בהגדרות: סקרי בטיחות שיש להם עותק מחוץ לתיקיית הקב"ט. dry=true רק מחזיר את הרשימה, בלי להעביר
+  async function kabatStrays(dry) {
+    const out = { surveys: [], moved: 0 };
+    for (const s of await DB.allSurveys()) {
+      if (!s || s.deleted || isBuild(s) || s.odReportOwn || !s.odReportDir || s.kabatProj == null) continue;
+      const want = [s.project, ...extraProjects(s)].map(p => ({ p: projName(p), k: placeKey(s, p) }));
+      const st = await strayKeys(s, want, Object.assign({}, s.odPlaces || {}));
+      if (!st.length) continue;
+      out.surveys.push({ id: s.id, name: (root.App && root.App.fileBase ? root.App.fileBase(s) : s.site) || s.id, to: [projName(s.kabatProj), ...subOf(s, s.kabatProj)].join(' / '), files: st.flatMap(x => x.names) });
+      if (!dry) out.moved += await relocate(s).catch(e => { log('error', 'העברה לתיקיית הקב"ט נכשלה: ' + e.message, s); return 0; }) || 0;
+    }
+    return out;
   }
   // תיקייה ריקה בתוך תיקיית פרויקט (ואם גם זו שמעליה התרוקנה, למשל קב"ט, גם אותה), אף פעם לא תיקיית הפרויקט עצמה
   async function trashIfEmpty(s, fid, proj) {
@@ -1530,7 +1566,7 @@
       const folderId = await reportFolder(s);
       return { folderId, path: await reportPath(s) };
     },
-    reportPath, splitRoot, projDir, projNames, legacyProjects, TYPE_DIRS, _reportFolder: reportFolder,
+    reportPath, splitRoot, kabatStrays, projDir, projNames, legacyProjects, TYPE_DIRS, _reportFolder: reportFolder,
     // (1.155) אחרי שינוי שכונה / רשימה / פרויקט: מעבירים עכשיו את הקבצים שכבר עלו (בלי להעלות מחדש)
     async relocate(s) { if (!navigator.onLine || !(await OD.connected()) || isBuild(s) || !s.odReportDir) return 0; return relocate(s); },
     cloudIndex, findLost, allInCloud, freeLocal, updateMarks, log, hashSurvey, loadSurvey, mergeSurvey,
