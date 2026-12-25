@@ -222,9 +222,9 @@
   const tidy = v => String(v || '').replace(/\s+/g, ' ').trim();
   const hoodOf = s => isBuild(s) ? '' : tidy(s.hood);
   const projName = p => tidy(p) || 'ללא פרויקט';
-  // (1.163, ori) התיקיות בתוך תיקיית הפרויקט: [קב"ט (או "ללא שיוך"), רק בפרויקט של רשימה עם קב"ט (s.kabatProj)] / [שכונה]
+  // (1.163, ori) התיקיות בתוך תיקיית הפרויקט: [מפקח עבודה (או "ללא שיוך"), רק בפרויקט של רשימה עם מפקח עבודה (s.kabatProj)] / [שכונה]
   const subOf = (s, p) => isBuild(s) ? [] : [...(s.kabatProj != null && projName(s.kabatProj) === projName(p) ? [tidy(s.kabat) || 'ללא שיוך'] : []), ...(hoodOf(s) ? [hoodOf(s)] : [])];
-  // "פרויקט / שכונה" (כמו לפני 1.163 כשאין קב"ט), "פרויקט / קב"ט / שכונה", "פרויקט / " = ישר בתיקיית הפרויקט
+  // "פרויקט / שכונה" (כמו לפני 1.163 כשאין מפקח עבודה), "פרויקט / מפקח עבודה / שכונה", "פרויקט / " = ישר בתיקיית הפרויקט
   const placeKey = (s, p) => projName(p) + ' / ' + subOf(s, p).join(' / ');
   const projOfKey = k => k.split(' / ')[0];
   async function placeFolder(s, p) {
@@ -249,6 +249,7 @@
           try {
             // אותו קובץ בשתי התיקיות: נשאר החדש יותר, הישן לפח
             const o = it.file && there.get(it.name);
+            if (o && o.id === it.id) continue; // כבר עבר לשם (מכשיר אחר)
             if (o && o.file) {
               const older = (Date.parse(it.lastModifiedDateTime) || 0) > (Date.parse(o.lastModifiedDateTime) || 0) ? o : it;
               await OD.api('PATCH', `/files/${older.id}?supportsAllDrives=true`, { trashed: true });
@@ -278,7 +279,7 @@
     return OD.api('PATCH', `/files/${id}?addParents=${encodeURIComponent(to)}&removeParents=${encodeURIComponent(from)}&fields=id&supportsAllDrives=true`, {});
   }
   // מעביר את הקבצים מכל מקום שכבר לא רלוונטי למקום החדש של אותו פרויקט (או לתיקייה הראשית של הסקר)
-  // (1.163) אותו סקר לא עובר בשתי העברות במקביל (שכונה וקב"ט שהשתנו יחד): אחת אחרי השנייה
+  // (1.163) אותו סקר לא עובר בשתי העברות במקביל (שכונה ומפקח עבודה שהשתנו יחד): אחת אחרי השנייה
   const relocBusy = new Map();
   function relocate(s) {
     const prev = relocBusy.get(s.id) || Promise.resolve();
@@ -297,7 +298,7 @@
       for (const p of extraProjects(s)) if (!have[projName(p) + ' / ']) have[projName(p) + ' / '] = await projDir(s, p);
     }
     // (1.278, ori: "השכונות אמורות להיות בתוך הקבטים") עותק שעלה ל"פרויקט / שכונה" לפני שהסקר קיבל קב"ט (או במכשיר אחר)
-    // ונשכח מ-odPlaces: מחפשים אותו גם שם (בלי ליצור תיקייה), והוא עובר לתיקיית הקב"ט
+    // ונשכח מ-odPlaces: מחפשים אותו גם שם (בלי ליצור תיקייה), והוא עובר לתיקיית מפקח העבודה
     for (const k of await strayKeys(s, want, have)) have[k.k] = k.fid;
     const wantKeys = new Set(want.map(w => w.k));
     let moved = 0;
@@ -308,16 +309,18 @@
       let failed = false;
       if (dest !== fid) {
         const items = await OD.children(fid).catch(() => { failed = true; return []; });
-        const there = new Set((await OD.children(dest).catch(() => [])).map(x => x.name));
+        const there = new Map((await OD.children(dest).catch(() => [])).map(x => [x.name, x.id]));
         for (const it of mineIn(s, items)) {
           try {
             // באותו שם כבר יש שם קובץ של הסקר (עותק): הישן עובר לפח, כדי שלא יהיו שני קבצים באותו שם
+            // (1.280) אותו קובץ עצמו שכבר עבר לשם (מכשיר אחר העביר אותו בדיוק עכשיו): לא נוגעים, אחרת היחיד היה עובר לפח
+            if (there.get(it.name) === it.id) continue;
             if (there.has(it.name)) await OD.api('PATCH', `/files/${it.id}?supportsAllDrives=true`, { trashed: true });
-            else { await moveFile(it.id, fid, dest); there.add(it.name); }
+            else { await moveFile(it.id, fid, dest); there.set(it.name, it.id); }
             moved++;
           } catch (e) { failed = true; log('error', `העברת "${it.name}" לתיקייה ${[to.p, ...subOf(s, to.p)].join(' / ')} נכשלה: ${e.message}`, s); }
         }
-        // (1.163) תיקיית שכונה / קב"ט שנשארה ריקה (כל הסקרים שלה עברו): לפח, כדי שלא יהיו שתי תיקיות לאותה שכונה
+        // (1.163) תיקיית שכונה / מפקח עבודה שנשארה ריקה (כל הסקרים שלה עברו): לפח, כדי שלא יהיו שתי תיקיות לאותה שכונה
         if (!failed && k.split(' / ').length > 1 && k.split(' / ')[1]) await trashIfEmpty(s, fid, projOfKey(k)).catch(() => {});
       }
       // (1.278) העברה שנכשלה: המקום הישן נשאר רשום, וננסה שוב בפעם הבאה (קודם נמחק, והקבצים נשארו שם בלי שאף אחד יחפש)
@@ -332,7 +335,7 @@
     if (moved) log('ok', `${moved} קבצים של הסקר הועברו לתיקייה ${[main.p, ...subOf(s, main.p)].join(' / ')}`, s);
     return moved;
   }
-  // (1.278) פרויקט שהסקר בו בתיקיית קב"ט: התיקייה "פרויקט / שכונה" (או תיקיית הפרויקט עצמה כשאין שכונה), אם קיימת ויש בה קבצים של הסקר.
+  // (1.278) פרויקט שהסקר בו בתיקיית מפקח עבודה: התיקייה "פרויקט / שכונה" (או תיקיית הפרויקט עצמה כשאין שכונה), אם קיימת ויש בה קבצים של הסקר.
   // רק כשהמקום הזה לא רשום כבר ב-have. מחזיר [{k, fid, names}]
   async function strayKeys(s, want, have) {
     const out = [];
@@ -350,7 +353,7 @@
     }
     return out;
   }
-  // (1.278) כפתור בהגדרות: סקרי בטיחות שיש להם עותק מחוץ לתיקיית הקב"ט. dry=true רק מחזיר את הרשימה, בלי להעביר
+  // (1.278) כפתור בהגדרות: סקרי בטיחות שיש להם עותק מחוץ לתיקיית מפקח העבודה. dry=true רק מחזיר את הרשימה, בלי להעביר
   async function kabatStrays(dry) {
     const out = { surveys: [], moved: 0 };
     for (const s of await DB.allSurveys()) {
@@ -359,11 +362,11 @@
       const st = await strayKeys(s, want, Object.assign({}, s.odPlaces || {}));
       if (!st.length) continue;
       out.surveys.push({ id: s.id, name: (root.App && root.App.fileBase ? root.App.fileBase(s) : s.site) || s.id, to: [projName(s.kabatProj), ...subOf(s, s.kabatProj)].join(' / '), files: st.flatMap(x => x.names) });
-      if (!dry) out.moved += await relocate(s).catch(e => { log('error', 'העברה לתיקיית הקב"ט נכשלה: ' + e.message, s); return 0; }) || 0;
+      if (!dry) out.moved += await relocate(s).catch(e => { log('error', 'העברה לתיקיית מפקח העבודה נכשלה: ' + e.message, s); return 0; }) || 0;
     }
     return out;
   }
-  // תיקייה ריקה בתוך תיקיית פרויקט (ואם גם זו שמעליה התרוקנה, למשל קב"ט, גם אותה), אף פעם לא תיקיית הפרויקט עצמה
+  // תיקייה ריקה בתוך תיקיית פרויקט (ואם גם זו שמעליה התרוקנה, למשל מפקח עבודה, גם אותה), אף פעם לא תיקיית הפרויקט עצמה
   async function trashIfEmpty(s, fid, proj) {
     const projId = await projDir(s, proj);
     for (let i = 0; i < 2 && fid && fid !== projId; i++) {
@@ -383,7 +386,7 @@
   }
 
   // ---------- (1.191, ori) שתי תיקיות ראשיות בתוך "סקרי עצים": סקר בטיחות עצים / סקר עצים להיתר בנייה ----------
-  // סקרי בטיחות (מהטאבלט) ב"סקר בטיחות עצים" / פרויקט / [קב"ט] / [שכונה]; סקרים לבנייה ב"סקר עצים להיתר בנייה" / פרויקט / סקר.
+  // סקרי בטיחות (מהטאבלט) ב"סקר בטיחות עצים" / פרויקט / [מפקח עבודה] / [שכונה]; סקרים לבנייה ב"סקר עצים להיתר בנייה" / פרויקט / סקר.
   // bricscad_data נשאר ישר ב"סקרי עצים" (TREES ב-BricsCAD קורא משם).
   // תיקיית פרויקט שעוד נמצאת ישר ב"סקרי עצים" (מלפני השינוי, עד "סדר תיקיות קיימות" בהגדרות): ממשיכים לשמור בה, כדי שסקר לא יתפצל לשני מקומות
   const TYPE_DIRS = { safety: 'סקר בטיחות עצים', build: 'סקר עצים להיתר בנייה' };
@@ -428,7 +431,7 @@
   }
   // "סדר תיקיות קיימות" (בהגדרות, רק בלחיצה): תיקיות הפרויקטים שישר ב"סקרי עצים" עוברות לתיקייה הראשית של הסוג שלהן.
   // תיקייה של סקר לבנייה (בשם "כתובת - תאריך", או תיקייה שסקר לבנייה באפליקציה שומר בה) עוברת ל"סקר עצים להיתר בנייה" / פרויקט,
-  // וכל השאר (קבצי בטיחות, שכונות, קב"ט, ריכוזים) ל"סקר בטיחות עצים" / פרויקט. המזהים של התיקיות נשמרים, אז הסקרים ממשיכים לשמור בהן.
+  // וכל השאר (קבצי בטיחות, שכונות, מפקח עבודה, ריכוזים) ל"סקר בטיחות עצים" / פרויקט. המזהים של התיקיות נשמרים, אז הסקרים ממשיכים לשמור בהן.
   async function splitRoot() {
     const top = await reportRoot();
     const roots = { safety: await OD.folder(top, TYPE_DIRS.safety), build: await OD.folder(top, TYPE_DIRS.build) };
@@ -471,10 +474,13 @@
       catch (e) { log('error', `"${name}" לא נשמר בתיקיית הפרויקט ${p}: ${e.message}`, s); }
     }
   }
+  // הקבצים של סקר בטיחות עוד לא (כולם) בתיקיות שלפי הפרויקט / מפקח העבודה / השכונה של עכשיו
+  const placePending = s => !isBuild(s) && !!s.odReportDir && !s.odReportOwn && (s.odReportPlace !== placeKey(s, s.project) || extraProjects(s).some(p => !(s.odPlaces || {})[placeKey(s, p)]) ||
+    Object.keys(s.odPlaces || {}).some(k => ![s.project, ...extraProjects(s)].some(p => placeKey(s, p) === k)));
   // קובץ דוח: נשמר בתיקיית הגיבוי, ועותק שלו (העתקה בתוך גוגל דרייב, בלי גלישה נוספת) בתיקיית הדוחות
   async function putReportFile(s, name, blob) {
     // פרויקט נוסף שנוסף/הוסר או שכונה שהשתנתה: קודם מעבירים את הקבצים הקיימים
-    if (!isBuild(s) && s.odReportDir && !s.odReportOwn && (s.odReportPlace !== placeKey(s, s.project) || extraProjects(s).some(p => !(s.odPlaces || {})[placeKey(s, p)]) || Object.keys(s.odPlaces || {}).some(k => ![s.project, ...extraProjects(s)].some(p => placeKey(s, p) === k)))) await relocate(s).catch(e => log('error', 'העברת הקבצים לתיקייה החדשה נכשלה: ' + e.message, s));
+    if (placePending(s)) await relocate(s).catch(e => log('error', 'העברת הקבצים לתיקייה החדשה נכשלה: ' + e.message, s));
     noteName(s, name);
     await putReportFile0(s, name, blob);
     await putExtra(s, name, blob);
@@ -1568,7 +1574,7 @@
       const folderId = await reportFolder(s);
       return { folderId, path: await reportPath(s) };
     },
-    reportPath, splitRoot, kabatStrays, projDir, projNames, legacyProjects, TYPE_DIRS, _reportFolder: reportFolder,
+    reportPath, splitRoot, kabatStrays, placePending, projDir, projNames, legacyProjects, TYPE_DIRS, _reportFolder: reportFolder,
     // (1.155) אחרי שינוי שכונה / רשימה / פרויקט: מעבירים עכשיו את הקבצים שכבר עלו (בלי להעלות מחדש)
     async relocate(s) { if (!navigator.onLine || !(await OD.connected()) || isBuild(s) || !s.odReportDir) return 0; return relocate(s); },
     cloudIndex, findLost, allInCloud, freeLocal, updateMarks, log, hashSurvey, loadSurvey, mergeSurvey,

@@ -66,7 +66,7 @@
     for (const S of SIDES) if (!S.home && !okC(S.L.mapColor) && okC(S.c.color)) { S.L.mapColor = S.c.color; save(S.L); }
     const mainCol = () => okC(l.mapColor) || MAIN_DEF;
     const colOf = S => S.self || S.other ? okC(S.c.color) : S.home ? okC(S.L.mapColor) || MAIN_DEF : okC(S.L.mapColor) || okC(S.c.color) || SIDE_COLORS[0];
-    // (1.174, ori) צבע לפי קב"ט (L.kabatPins), הצבעים משותפים לכל הרשימות
+    // (1.174, ori) צבע לפי מפקח עבודה (L.kabatPins), הצבעים משותפים לכל הרשימות
     let kix = kabatIndex(allLists);
     const kabCol = k => kix.colors.get(k) || null;
     // (1.184) בלי בחירה ברשימה: לפי הכישור (ירושלים כללי: דולק). כיבוי ברשימה נשמר כ-false וגובר על הכישור
@@ -74,27 +74,28 @@
     const kabOn = L => pinsWanted(L) && kabatCapable(L, kix);
     const pinKab = (L, r) => kabOn(L) ? rowKabatKey(L, r, kix) : '';
     const sideDone = r => doneSid(r.sid);
-    // (1.194, ori) "מספרים על" קב"ט אחד (l.numKabat): רק התחנות שלו ממוספרות ומסודרות, שאר תחנות המסלול כנקודות + רגילות (OTH)
+    // (1.194, ori) "מספרים על" מפקח עבודה אחד (l.numKabat): רק התחנות שלו ממוספרות ומסודרות, שאר תחנות המסלול כנקודות + רגילות (OTH)
     const NO_KAB = '∅';
     const kabKeyOf = new Map();
     const keyOfId = id => { if (!kabKeyOf.has(id)) { const r = l.rows.find(x => x.id === id); kabKeyOf.set(id, r ? rowKabatKey(l, r, kix) || NO_KAB : NO_KAB); } return kabKeyOf.get(id); };
     // רק ברשימה שהכישור שלה מפעיל את זה (ירושלים כללי)
-    // (1.269) גם ברשימה עם רשימות משנה לפי קב"ט (kabatSubs): הקב"ט שנבחר הוא "הרשימה שעובדים עליה"
+    // (1.269) גם ברשימה עם רשימות משנה לפי מפקח עבודה (kabatSubs): מפקח העבודה שנבחר הוא "הרשימה שעובדים עליה"
     const kabFocusOk = (kabatRule(l, 'kabatNum') || kabatSubsOn(l)) && kabatCapable(l, kix);
-    if (l.numKabat != null && !kabFocusOk) delete l.numKabat;
+    // (1.280) גם שם שכבר לא ברשימה (קב"ט מלפני המעבר למפקחי עבודה): חוזרים לכל הרשימה
+    if (l.numKabat != null && (!kabFocusOk || (l.numKabat !== NO_KAB && !kix.names.has(l.numKabat)))) delete l.numKabat;
     const fk = kabFocusOk && l.numKabat != null ? l.numKabat : null;
     const inFocus = id => fk == null || keyOfId(id) === fk;
     const seq = () => fk == null ? l.route : l.route.filter(inFocus);
     const ix = id => seq().indexOf(id);
-    // הזזה במספרים של הקב"ט: התחנות שלו מתחלפות רק במקומות שלהן במסלול המלא (moveInRoute עם inSeq, wl-pdf.js)
+    // הזזה במספרים של מפקח העבודה: התחנות שלו מתחלפות רק במקומות שלהן במסלול המלא (moveInRoute עם inSeq, wl-pdf.js)
     const moveInSeq = (id, pos) => moveInRoute(l, id, pos, fk == null ? null : inFocus);
     const rnumHere = (id, onMove) => rnumInput(l, id, onMove, fk == null ? null : inFocus, fk == null ? null : 'המקום בסדר הנסיעה של ' + kabName(fk) + ': הקלד מספר אחר כדי להזיז');
-    // (1.269, ori: "שלא יופיעו בתור אפורים") כל קב"ט אחר = קבוצה משלו, כמו רשימה משנית: בצבע הקב"ט, עם התגית והקרובים שלו
+    // (1.269, ori: "שלא יופיעו בתור אפורים") כל מפקח עבודה אחר = קבוצה משלו, כמו רשימה משנית: בצבע מפקח העבודה, עם התגית והקרובים שלו
     const OTHS = fk == null ? [] : [...new Set(l.route.filter(id => !inFocus(id)).map(keyOfId))]
       .sort((a, b) => (a === NO_KAB) - (b === NO_KAB) || (kix.names.get(a) || a).localeCompare(kix.names.get(b) || b, 'he'))
       .map(k => ({ other: true, k, c: { color: (k !== NO_KAB && kabCol(k)) || mainCol() }, L: l, geo, pins: new Map() }));
     const othOf = id => OTHS.find(S => S.k === keyOfId(id)) || null;
-    const kabName = k => k === NO_KAB ? 'ללא קב"ט' : 'קב"ט ' + (kix.names.get(k) || k);
+    const kabName = k => k === NO_KAB ? 'ללא מפקח עבודה' : 'מפקח עבודה ' + (kix.names.get(k) || k);
     const rowsOf = S => S.other ? l.route.filter(id => !inFocus(id) && keyOfId(id) === S.k).map(id => l.rows.find(r => r.id === id)).filter(r => r && !r.deleted && !done(r) && !gone(r))
       : S.L.rows.filter(r => !r.deleted && !sideDone(r) && !gone(r));
     const PLAIN = () => [...OTHS, ...SIDES];
@@ -132,13 +133,13 @@
       onclick: e => { e.stopPropagation(); if (after) after(); showNear(id, S); } }, nearTxt(rs.length) + (S.self ? ' · מאותה רשימה' : S.other ? ' · ' + kabName(S.k) : SIDES.length > 1 || after ? ' · ' + (S.L.name || 'רשימה') : '')));
     // (1.144, ori) מעבר ל-50/150/300: "מרחק אחר…" = כל מספר מטרים. (1.145) לכל רשימה משנית בנפרד
     const PRESET_M = [50, 150, 300];
-    // (1.174, ori) "צבע לפי קב"ט" לרשימה (נשמר ברשימה עצמה, אז גם כשהיא משנית במפה אחרת)
+    // (1.174, ori) "צבע לפי מפקח עבודה" לרשימה (נשמר ברשימה עצמה, אז גם כשהיא משנית במפה אחרת)
     function kabToggle(L) {
       if (!kabatCapable(L, kix)) return null;
-      return h('label', { class: 'row small', style: 'gap:4px;align-items:center', title: 'כל קב"ט בצבע משלו. רשימה בלי עמודת קב"ט: לפי סמל המוסד ברשימה שיש בה קב"ט' },
-        h('input', { type: 'checkbox', checked: pinsWanted(L), onchange: e => { setF(L, 'kabatPins', e.target.checked); save(L); drawSideCtl(); redraw(); } }), 'צבע לפי קב"ט');
+      return h('label', { class: 'row small', style: 'gap:4px;align-items:center', title: 'כל מפקח עבודה בצבע משלו. רשימה בלי עמודת מפקח עבודה: לפי סמל המוסד ברשימה שיש בה מפקח עבודה' },
+        h('input', { type: 'checkbox', checked: pinsWanted(L), onchange: e => { setF(L, 'kabatPins', e.target.checked); save(L); drawSideCtl(); redraw(); } }), 'צבע לפי מפקח עבודה');
     }
-    // מקרא הקב"טים שבמפה, עם אפשרות לשנות צבע (משותף לכל הרשימות)
+    // מקרא מפקחי העבודה שבמפה, עם אפשרות לשנות צבע (משותף לכל הרשימות)
     function kabLegend() {
       const shown = [l, ...SIDES.map(S => S.L)].filter(kabOn);
       if (!shown.length) return null;
@@ -147,13 +148,13 @@
       let noK = 0; for (const L of shown) noK += L.rows.filter(r => !r.deleted && !rowKabatKey(L, r, kix)).length;
       const ks = [...keys.keys()].sort((a, b) => (kix.names.get(a) || a).localeCompare(kix.names.get(b) || b, 'he'));
       return h('div', { class: 'stack wl-kab-legend', style: 'gap:6px' },
-        h('div', { class: 'small' }, 'צבעים לפי קב"ט (לחיצה על הצבע משנה אותו בכל הרשימות):'),
+        h('div', { class: 'small' }, 'צבעים לפי מפקח עבודה (לחיצה על הצבע משנה אותו בכל הרשימות):'),
         h('div', { class: 'row', style: 'gap:6px;flex-wrap:wrap' }, ...ks.map(k => {
-          const inp = h('input', { type: 'color', class: 'wl-color', value: kabCol(k), 'aria-label': 'צבע הקב"ט ' + (kix.names.get(k) || k),
+          const inp = h('input', { type: 'color', class: 'wl-color', value: kabCol(k), 'aria-label': 'צבע מפקח העבודה ' + (kix.names.get(k) || k),
             onchange: async () => { if (!okC(inp.value)) return; await setKabatColor(k, inp.value, allLists, kix); drawSideCtl(); redraw(); } });
           return h('label', { class: 'row wl-kab', style: `gap:4px;align-items:center;border-inline-start:6px solid ${kabCol(k)}` }, inp, h('span', { class: 'small' }, `${kix.names.get(k) || k} (${keys.get(k)})`));
         })),
-        noK ? h('div', { class: 'muted small' }, `${noK} מוסדות בלי קב"ט מופיעים בצבע של הרשימה שלהם`) : null);
+        noK ? h('div', { class: 'muted small' }, `${noK} מוסדות בלי מפקח עבודה מופיעים בצבע של הרשימה שלהם`) : null);
     }
     // (1.174, ori) שתי רשימות באותו צבע במפה: הערה, ובחירה למי לשנות ולאיזה צבע
     function clashBox() {
@@ -207,7 +208,7 @@
         [[0, 'בלי'], ...PRESET_M.map(m => [m, `עד ${m} מ'`])].concat(PRESET_M.includes(+l.selfM) || !+l.selfM ? [] : [[+l.selfM, `עד ${+l.selfM} מ'`]])
           .map(([v, t]) => h('option', { value: v, selected: +l.selfM === v ? '' : null }, t)));
       const selfRow = h('div', { class: 'row wl-side-ctl', style: 'gap:6px;align-items:center;flex-wrap:wrap;border-inline-start:6px solid #222' }, h('b', { class: 'small' }, 'קרובים מאותה רשימה:'), selfSel);
-      // (1.174) צבע הרשימה הראשית עצמה + צבע לפי קב"ט
+      // (1.174) צבע הרשימה הראשית עצמה + צבע לפי מפקח עבודה
       const mc = h('input', { type: 'color', class: 'wl-color', value: mainCol(), title: 'צבע הסמנים של הרשימה הזו במפה', 'aria-label': 'צבע הסמנים של ' + (l.name || 'הרשימה'),
         onchange: () => { if (!okC(mc.value)) return; setF(l, 'mapColor', mc.value); persist(); drawSideCtl(); redraw(); } });
       const mainRow = h('div', { class: 'row wl-side-ctl', style: `gap:6px;align-items:center;flex-wrap:wrap;border-inline-start:6px solid ${mainCol()}` },
@@ -245,7 +246,7 @@
     }
     function drawSide() {
       const opened = new Set([...sideBox.querySelectorAll('details[open]')].map(d => d.dataset.sid));
-      // (1.269.1) גם הקב"טים האחרים (OTHS) מקבלים כאן קבוצה כמו רשימה משנית: הקרובים, הלא מאותרים וכל המוסדות שלהם
+      // (1.269.1) גם מפקחי העבודה האחרים (OTHS) מקבלים כאן קבוצה כמו רשימה משנית: הקרובים, הלא מאותרים וכל המוסדות שלהם
       const GS = [...OTHS, ...SIDES], keyS = S => S.other ? 'k:' + S.k : S.L.id;
       const nearIds = new Map(GS.map(S => [S, new Set()]));
       vis().forEach(id => nearOf(id).forEach(({ S, rs }) => { const ns = nearIds.get(S); if (ns) rs.forEach(r => ns.add(r.id)); }));
@@ -274,13 +275,13 @@
       mk._one = (mk._all || []).find(m => m.side === S && m.r.id === id) || null;
       mk.openPopup();
     }
-    // (1.197, ori) כמה מוסדות באותה כתובת (עד SAME_M מטר זה מזה): סיכה אחת, ולחיצה עליה מציגה את כולם, מכל הרשימות והקב"טים
+    // (1.197, ori) כמה מוסדות באותה כתובת (עד SAME_M מטר זה מזה): סיכה אחת, ולחיצה עליה מציגה את כולם, מכל הרשימות ומפקחי העבודה
     const sideTag = m => m.side.other ? kabName(keyOfId(m.r.id)) : (m.side.home ? 'ראשית: ' : 'משנית: ') + (m.side.L.name || 'רשימה');
-    // חלון של מוסד אחד מרשימה משנית / מקב"ט אחר
+    // חלון של מוסד אחד מרשימה משנית / ממפקח עבודה אחר
     function sidePop(m, mk) {
       const { side: S, r, g } = m, lb = labelIn(S.L, r), C0 = colOf(S), kk = pinKab(S.L, r);
       return h('div', { class: 'wl-popup', dir: 'rtl' },
-        h('b', {}, lb.name), h('div', {}, lb.addr), h('div', { class: 'small', style: `color:${C0};font-weight:700` }, S.other ? 'רשימת משנה: ' + kabName(S.k) + ' · בלי מספר עכשיו (המספרים על ' + kabName(fk) + ')' : (S.home ? 'הרשימה הראשית: ' : 'רשימה משנית: ') + S.L.name + (kk ? ' · קב"ט ' + (kix.names.get(kk) || kk) : '')), flagBadge(r, h), linkBadge(r, h), g.approx ? h('i', {}, approxTxt(g)) : null,
+        h('b', {}, lb.name), h('div', {}, lb.addr), h('div', { class: 'small', style: `color:${C0};font-weight:700` }, S.other ? 'רשימת משנה: ' + kabName(S.k) + ' · בלי מספר עכשיו (המספרים על ' + kabName(fk) + ')' : (S.home ? 'הרשימה הראשית: ' : 'רשימה משנית: ') + S.L.name + (kk ? ' · מפקח עבודה ' + (kix.names.get(kk) || kk) : '')), flagBadge(r, h), linkBadge(r, h), g.approx ? h('i', {}, approxTxt(g)) : null,
         h('div', { class: 'row', style: 'gap:8px;align-items:center;margin-top:6px;flex-wrap:wrap' },
           h('button', { class: 'btn primary', onclick: () => { map.closePopup(); openIn(S, r); } }, 'פתח סקר'),
           flagBtn(S.L, r, () => map.closePopup()), assignBtn(r, () => map.closePopup()),
@@ -291,7 +292,7 @@
     }
     // כפתור חזרה מחלון של מוסד אחד לרשימת כל המוסדות בנקודה
     const backAll = mk => mk && mk._all && mk._all.length > 1 ? h('button', { class: 'btn', style: 'margin-top:6px', onclick: e => { e.stopPropagation(); setTimeout(() => { mk._one = null; mk.setPopupContent(mk._pop()); }, 0); } }, `↩ כל ${mk._all.length} המוסדות בכתובת הזו`) : null;
-    // שורה של מוסד מרשימה משנית / קב"ט אחר בחלון "N מוסדות באותה כתובת"
+    // שורה של מוסד מרשימה משנית / מפקח עבודה אחר בחלון "N מוסדות באותה כתובת"
     function sideItem(m, mk) {
       const { side: S, r } = m, lb = labelIn(S.L, r), mt = metaIn(S.L, r), C = colOf(S);
       const one = e => { e.stopPropagation(); setTimeout(() => { mk._one = m; mk.setPopupContent(mk._pop()); }, 0); };
@@ -303,15 +304,15 @@
           flagBtn(S.L, r, () => map.closePopup()),
           h('button', { class: 'btn', title: 'תיקון מיקום, ניווט ועוד', onclick: one }, 'עוד…')));
     }
-    // מוסדות הרשימות המשניות / הקב"טים האחרים שיש להם מיקום: [{ side, r, g, id }]
+    // מוסדות הרשימות המשניות / מפקחי העבודה האחרים שיש להם מיקום: [{ side, r, g, id }]
     const sideItems = () => map ? PLAIN().flatMap(S => rowsOf(S).map(r => ({ side: S, r, g: S.geo.get(r.id), id: r.id })).filter(m => m.g)) : [];
     function drawSidePins(cls) {
       for (const S of PLAIN()) S.pins.clear();
       if (!map) return;
       for (const all of cls) {
         const m0 = all[0], { side: S, r, g } = m0, C0 = colOf(S);
-        // (1.174) צבע לפי קב"ט: המילוי בצבע הקב"ט והמסגרת בצבע הרשימה
-        // (1.269) תחנה מקב"ט אחר: כמו רשימה משנית, בצבע הקב"ט שלה
+        // (1.174) צבע לפי מפקח עבודה: המילוי בצבע מפקח העבודה והמסגרת בצבע הרשימה
+        // (1.269) תחנה ממפקח עבודה אחר: כמו רשימה משנית, בצבע מפקח העבודה שלה
         const kk = pinKab(S.L, r), C = (kk && kabCol(kk)) || C0, bord = kk || S.other ? `border:2.5px solid ${C0};` : '';
         // מיקום משוער: מסגרת מקווקוות וסימן שאלה (הצבע נשאר של הרשימה)
         const ck = all.some(m => isCheck(m.r)), n = all.length;
@@ -330,12 +331,12 @@
         all.forEach(m => m.side.pins.set(m.r.id, mk));
       }
     }
-    // (1.194, ori) "מספרים על": איזו רשימה (ראשית / משנית) ואיזה קב"ט מקבלים עכשיו את מספרי הסדר
+    // (1.194, ori) "מספרים על": איזו רשימה (ראשית / משנית) ואיזה מפקח עבודה מקבלים עכשיו את מספרי הסדר
     function focusCtl() {
       const parts = [];
       const lists = [host, ...host.sides.map(c => allLists.find(x => x.id === c.id)).filter(Boolean)];
-      // (1.269, ori) בחירה אחת "מספרי סדר על": הרשימה הראשית כולה, כל קב"ט שלה (רשימות משנה, kabatSubs / kabatNum) או רשימה משנית.
-      // קב"ט = host.numKabat, רשימה משנית = host.numList. המספרים, הסידור האוטומטי ו"לא במסלול" הולכים רק לפי מה שנבחר
+      // (1.269, ori) בחירה אחת "מספרי סדר על": הרשימה הראשית כולה, כל מפקח עבודה שלה (רשימות משנה, kabatSubs / kabatNum) או רשימה משנית.
+      // מפקח עבודה = host.numKabat, רשימה משנית = host.numList. המספרים, הסידור האוטומטי ו"לא במסלול" הולכים רק לפי מה שנבחר
       const hostKab = (kabatRule(host, 'kabatNum') || kabatSubsOn(host)) && kabatCapable(host, kix);
       const kcnt = new Map();
       if (hostKab) for (const id of host.route || []) { const r = host.rows.find(x => x.id === id); if (!r || r.deleted || gone(r)) continue; const k = rowKabatKey(host, r, kix) || NO_KAB; kcnt.set(k, (kcnt.get(k) || 0) + 1); }
@@ -350,14 +351,14 @@
             else { delete host.numKabat; if (v === host.id) delete host.numList; else host.numList = v; }
             await save(host); renderRoute(host); } },
           h('option', { value: host.id, selected: curV === host.id ? '' : null }, (ks.length ? 'כל הרשימה: ' : 'הרשימה הראשית: ') + (host.name || 'רשימה') + (ks.length ? ` (${(host.route || []).length})` : '')),
-          ks.length ? h('optgroup', { label: kabatSubsOn(host) ? 'רשימות משנה לפי קב"ט' : 'קב"ט' },
-            ...ks.map(k => h('option', { value: 'k:' + k, selected: curV === 'k:' + k ? '' : null }, `${k === NO_KAB ? 'ללא קב"ט' : 'קב"ט ' + (kix.names.get(k) || k)} (${kcnt.get(k) || 0})`))) : null,
+          ks.length ? h('optgroup', { label: kabatSubsOn(host) ? 'רשימות משנה לפי מפקח עבודה' : 'מפקח עבודה' },
+            ...ks.map(k => h('option', { value: 'k:' + k, selected: curV === 'k:' + k ? '' : null }, `${k === NO_KAB ? 'ללא מפקח עבודה' : 'מפקח עבודה ' + (kix.names.get(k) || k)} (${kcnt.get(k) || 0})`))) : null,
           lists.length > 1 ? h('optgroup', { label: 'רשימות משניות' }, ...lists.slice(1).map(L => h('option', { value: L.id, selected: curV === L.id ? '' : null }, 'משנית: ' + (L.name || 'רשימה')))) : null);
         const kc = fk != null && fk !== NO_KAB && kabCol(fk);
         parts.push(h('label', { class: 'row small', style: 'gap:6px;align-items:center;flex-wrap:wrap' + (kc ? `;border-inline-start:6px solid ${kc};padding-inline-start:6px` : '') }, h('b', {}, '🔢 מספרי סדר על:'), sel));
       }
       if (l !== host) parts.push(h('div', { class: 'muted small' }, `המספרים והסידור האוטומטי עכשיו על "${l.name || 'רשימה'}". "${host.name || 'הרשימה הראשית'}" מופיעה במפה בנקודות + כמו רשימה משנית.`));
-      if (fk != null) parts.push(h('div', { class: 'muted small' }, `ממוספרות ומסודרות רק ${seq().length} התחנות של ${kabName(fk)}. שאר הקב"טים מופיעים כמו רשימות משניות: בצבע שלהם, בנקודות + בלי מספר, ותחנה שיש לידה כזו מקבלת טבעת בצבע שלהם.`));
+      if (fk != null) parts.push(h('div', { class: 'muted small' }, `ממוספרות ומסודרות רק ${seq().length} התחנות של ${kabName(fk)}. שאר מפקחי העבודה מופיעים כמו רשימות משניות: בצבע שלהם, בנקודות + בלי מספר, ותחנה שיש לידה כזו מקבלת טבעת בצבע שלהם.`));
       return parts.length ? h('div', { class: 'stack wl-focus', style: 'gap:6px;padding:8px 10px;border-radius:10px;border:1px solid var(--line, #ccc)' }, ...parts) : null;
     }
     const status = h('div', { class: 'muted small', role: 'status' });
@@ -424,7 +425,7 @@
         if (!words.length) { res.replaceChildren(); return; }
         const hit = (L, r) => { const t = hay(L, r); return words.every(w => t.includes(w)); };
         const out = [], seen = new Set();
-        // תחנות המסלול (גם של קב"ט אחר כשהמספרים על קב"ט אחד)
+        // תחנות המסלול (גם של מפקח עבודה אחר כשהמספרים על מפקח עבודה אחד)
         for (const id of l.route) {
           const r = l.rows.find(x => x.id === id);
           if (!r || r.deleted || seen.has(r.id) || !hit(l, r)) continue;
@@ -571,7 +572,7 @@
           .bindPopup('התחלה: ' + l.start.addr.replace(/</g, '&lt;') + '<br><i>לחיצה ארוכה ואז גרירה כדי לדייק</i>')
           .on('dragend', e => { const p = e.target.getLatLng(); l.start.geo = { lat: p.lat, lon: p.lng, key: l.start.addr, manual: true }; persist(); redraw(); });
       // כמה מוסדות באותה כתובת: סיכה אחת. מרחוק המספר הראשון (ונקודה קטנה שמסמנת שיש עוד), ובקירוב כל המספרים (1-2)
-      // (1.197) אותה נקודה = עד SAME_M מטר (גאוקודר אחר / תיקון ביד של אחד הזיזו מעט), ומוסדות של רשימות משניות / קב"טים אחרים שם נכנסים לאותה סיכה
+      // (1.197) אותה נקודה = עד SAME_M מטר (גאוקודר אחר / תיקון ביד של אחד הזיזו מעט), ומוסדות של רשימות משניות / מפקחי עבודה אחרים שם נכנסים לאותה סיכה
       const groups = [];
       vis().forEach(id => {
         const r = l.rows.find(x => x.id === id), g = geo.get(id);
@@ -628,7 +629,7 @@
         // טבעת בצבע של כל רשימה משנית שיש בה מוסד קרוב (כמה רשימות = כמה טבעות)
         const rings = [...new Set(ms.flatMap(m => nearOf(m.id).map(x => colOf(x.S))))];
         const ringHtml = rings.length ? `<b class="wl-ring" style="box-shadow:${rings.map((c, k) => `0 0 0 ${3 * (k + 1)}px ${c}`).join(',')}"></b>` : '';
-        // (1.174) צבע הרשימה / צבע הקב"ט (לא במיקום משוער / לבדיקה, שיש להם צבע משלהם)
+        // (1.174) צבע הרשימה / צבע מפקח העבודה (לא במיקום משוער / לבדיקה, שיש להם צבע משלהם)
         const mk0 = pinKab(l, ms[0].r), pc = (mk0 && kabCol(mk0)) || mainCol();
         const bgHtml = pc !== MAIN_DEF && !g.approx && !ms.some(m => isCheck(m.r)) ? `<b class="wl-bg" style="background:${pc}"></b>` : '';
         const txtCss = bgHtml ? ` style="color:${textOn(pc)}"` : '';
@@ -706,7 +707,7 @@
           h('button', { class: 'icon-btn', title: 'לא קיים / לבדיקה', 'aria-label': 'סמן לא קיים או לבדיקה', onclick: () => flagIt(l, r) }, '⚑'),
           h('button', { class: 'icon-btn', title: 'הוצא מהמסלול', 'aria-label': 'הוצא מהמסלול', onclick: () => { l.route.splice(i, 1); persist(); redraw(); } }, '✕'));
       }));
-      // עובדים על קב"ט אחד: רק המוסדות שלו
+      // עובדים על מפקח עבודה אחד: רק המוסדות שלו
       const mine = live().filter(r => fk == null || inFocus(r.id));
       const out = mine.filter(r => !idx.has(r.id) && !gone(r)), gn = mine.filter(gone);
       outBox.replaceChildren(...(out.length ? [h('b', {}, `לא במסלול (${out.length})`), ...out.map(r => h('div', { class: 'wl-stop out' + (isCheck(r) ? ' check' : '') },

@@ -71,6 +71,8 @@
     box.addEventListener('contextmenu', e => { if (st || (e.target.closest && e.target.closest('.leaflet-marker-icon'))) e.preventDefault(); }, true);
   }
 
+  // "מפקח/ת עבודה", "מפקחי עבודה", "מפקח העבודה" (לא "מפקח חשמל" / "מפקח בדק בית")
+  const SUP_RE = /מפקח\S*\s*ה?עבודה/, OLD_KABAT_RE = /^\s*ה?קב["״'׳]?ט(ים)?\s*$/;
   // שדות הסקר שאפשר לשייך להם עמודה. prev: כשפותחים על בסיס סקר קודם, הערך מהסקר הקודם נשאר (כבוי כברירת מחדל: הפרטים מהרשימה)
   const FIELDS = [
     { key: 'siteName', label: 'שם המוסד / האתר', re: /שם\s*ה?(מוסד|מעון|גן|אתר|בית\s*ספר|בי"ס)|^שם$|^מוסד|^מעון/, safetyOnly: true },
@@ -80,8 +82,9 @@
     { key: 'manager', label: 'מנהל/ת', re: /מנהל|אחראי|איש\s*קשר|גננ/, safetyOnly: true },
     // (1.155, ori) שכונה: תיקייה בתוך תיקיית הפרויקט בדרייב (סקרי עצים / ירושלים / גונן)
     { key: 'hood', label: 'שכונה (תיקייה בדרייב)', re: /שכונ/, safetyOnly: true },
-    // (1.163, ori) קב"ט: בירושלים כללי תיקייה לכל קב"ט (הראשון, לפני /) בתוך תיקיית הפרויקט, ובתוכה השכונות
-    { key: 'kabat', label: 'קב"ט (תיקייה בדרייב, מעל השכונה)', re: /קב["״'׳]?ט/, safetyOnly: true },
+    // (1.163, ori) מפקח עבודה: בירושלים כללי תיקייה לכל מפקח עבודה (הראשון, לפני /) בתוך תיקיית הפרויקט, ובתוכה השכונות
+    // (1.280, ori: "במקום הקב"טים, שזה יהיה מפקחי עבודה") השם הפנימי נשאר kabat (שדות שמורים ברשימות ובסקרים), העמודה היא "מפקח/ת עבודה"
+    { key: 'kabat', label: 'מפקח עבודה (תיקייה בדרייב, מעל השכונה)', re: SUP_RE, safetyOnly: true },
     { key: 'gush', label: 'גוש', re: /^גוש/, buildOnly: true },
     { key: 'helka', label: 'חלקה', re: /^חלק/, buildOnly: true },
   ];
@@ -136,7 +139,7 @@
     // מסמכים (1.116.0): מתמזגים לפי מסמך, כמו השורות
     const docs = root.ListDocs ? ListDocs.merge(n.docs, o.docs) : n.docs;
     if (docs) out.docs = docs;
-    // (1.211, ori) צבע הרשימה במפה וצבעי הקב"ט: לפי זמן השינוי של ההגדרה עצמה, לא של הרשימה כולה.
+    // (1.211, ori) צבע הרשימה במפה וצבעי מפקח העבודה: לפי זמן השינוי של ההגדרה עצמה, לא של הרשימה כולה.
     // אחרת שמירה של הרשימה במכשיר אחר (למשל עדכון שורה) שעוד לא קיבל את הצבע החדש מחזירה את הצבע הישן
     const fu = Object.assign({}, o.fu, n.fu);
     for (const k of OWN_F) {
@@ -146,6 +149,16 @@
       if (!fu[k]) delete fu[k];
     }
     if (Object.keys(fu).length) out.fu = fu;
+    if (out.supCol) {
+      // (1.280) מפקח העבודה נקבע במכשיר אחר אחרי שהעותק הזה נשמר: העמודות והשיוך משם, והערך לשורה שנערכה כאן בלי לדעת עליו
+      if (((o.fu && o.fu.supCol) || 0) > ((n.fu && n.fu.supCol) || 0)) { fixSup(out); delete out.numKabat; }
+      const id = out.supCol.id, old = [new Map(n.rows.map(r => [r.id, r])), new Map(o.rows.map(r => [r.id, r]))];
+      out.rows = out.rows.map(r => {
+        if (!r.cells || r.cells[id] !== undefined) return r;
+        const x = old.map(m => m.get(r.id)).find(x => x && x.cells && x.cells[id] !== undefined);
+        return x ? Object.assign({}, r, { cells: Object.assign({}, r.cells, { [id]: x.cells[id] }) }) : r;
+      });
+    }
     return out;
   }
   // (1.217, ori: מוסד 405530 חזר כ"טרם בוצע") השורה החדשה יותר (w) מנצחת כולה, אבל אם אין בה סקר משויך ובשורה הישנה (x) יש,
@@ -158,7 +171,22 @@
     return out;
   }
   // הגדרות של רשימה שנשמרות עם זמן שינוי משלהן (L.fu), כדי שמיזוג בין מכשירים לא יחזיר ערך ישן
-  const OWN_F = ['mapColor', 'kabatPins', 'kabatColors'];
+  const OWN_F = ['mapColor', 'kabatPins', 'kabatColors', 'supCol'];
+  // (1.280, ori) העמודה id היא מפקח העבודה של הרשימה: היא נכנסת לשדה kabat, ועמודת הקב"ט הישנה יורדת מהרשימה (הערכים נשארים בשורות,
+  // l.supCol.old = העמודה שירדה). supCol עם זמן משלו (OWN_F): מכשיר ששמר עותק ישן של הרשימה לא מחזיר את הקב"טים (fixSup במיזוג)
+  function setSupCol(l, id) {
+    const c = l.cols.find(x => x.id === id), old = l.cols.filter(x => x.id !== id && OLD_KABAT_RE.test(x.name || ''));
+    setF(l, 'supCol', { id, name: c.name, old: old.map(x => ({ id: x.id, name: x.name })) });
+    fixSup(l);
+    delete l.numKabat; // המספרים במפה היו על קב"ט אחד
+    if (l.kabatColors) setF(l, 'kabatColors', undefined);
+  }
+  function fixSup(l) {
+    const S = l.supCol, gone = new Set((S.old || []).map(x => x.id));
+    l.cols = (l.cols || []).filter(x => !gone.has(x.id));
+    if (!l.cols.some(x => x.id === S.id)) l.cols.push({ id: S.id, name: S.name });
+    l.map = Object.assign({}, l.map, { kabat: { col: S.id, pre: '', prev: false } });
+  }
   // (1.223) ביטול/חזרה של שינוי ברשימה: שורה שהשתנתה מקבלת זמן עדכון חדש, ושורה שבוטלה נשארת מסומנת "נמחקה",
   // כדי שהמיזוג עם הענן (mergeList) לא יחזיר את מה שבוטל
   if (root.Undo) Undo.handler('wl', {

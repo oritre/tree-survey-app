@@ -1,4 +1,4 @@
-// רשימות עבודה: אותו מוסד בכמה רשימות, שכונה, תיקייה וצבע לפי קב"ט, סטטוס מוסד, כמה סמלי מוסד בתא אחד
+// רשימות עבודה: אותו מוסד בכמה רשימות, שכונה, תיקייה וצבע לפי מפקח עבודה, סטטוס מוסד, כמה סמלי מוסד בתא אחד
 'use strict';
   // ---------- אותו מוסד בכמה רשימות (1.150, ori) ----------
   // סמל מוסד ששייך גם לשורה ברשימה אחרת: שואלים, ואם מאשרים יש סקר אחד לשתי השורות,
@@ -65,7 +65,7 @@
       if (x.sid !== s.id) continue;
       if (clean(L.project) && clean(L.project) !== clean(s.project)) projs.add(clean(L.project));
       // (1.278, ori: "השכונות אמורות להיות בתוך הקבטים") סקר שנפתח מרשימת האורנים / החדשים ומקושר לשורה ברשימה עם קב"ט:
-      // הקב"ט נקבע כבר עכשיו, ולא רק בהפעלה הבאה, כדי שהעותק בפרויקט של הרשימה ההיא לא יעלה ל"פרויקט / שכונה" בלי הקב"ט
+      // מפקח העבודה נקבע כבר עכשיו, ולא רק בהפעלה הבאה, כדי שהעותק בפרויקט של הרשימה ההיא לא יעלה ל"פרויקט / שכונה" בלי מפקח העבודה
       if (kabatOn(L) && clean(L.project) && s.kabatProj == null) { s.kabatProj = clean(L.project); s.kabat = kabatOfRow(L, x); }
       // השורה השנייה היא שורת אורנים: גם הסקר המשותף הוא סקר אורנים
       if (pinesRow(L, x)) { s.pinesMode = true; delete s.pinesHold; }
@@ -334,10 +334,10 @@
   }
   setTimeout(() => { sync(false).catch(() => {}).then(async () => { try { const local = new Map((await DB.allSurveys()).map(s => [s.id, s])); await cloudIdx(true); if (await healLost(await live(), local)) await cloudIdx(true); await relinkRefs(await live(), local); } catch (e) { console.warn('relink', e); } }).then(() => splitAll().catch(e => console.warn('split', e))).then(() => mirrorGeoAll().catch(e => console.warn('mirror', e))).then(() => mirrorPrevAll().catch(e => console.warn('mirror prev', e))).then(autoHoods).catch(() => {}).then(srcAll); }, 6000);
 
-  // ---------- תיקייה לפי קב"ט (1.163, ori) ----------
-  // ירושלים כללי: סקרי עצים / ירושלים / <קב"ט ראשון> / <שכונה>. שורה בלי קב"ט ודאי: "ללא שיוך" / <שכונה>.
-  // רק ברשימה שיש בה עמודת קב"ט (l.map.kabat), ואפשר לכבות (l.kabatOn). לא ברשימות האורנים / החדשים
-  const NO_KABAT = 'ללא שיוך', KABAT_RE = /קב["״'׳]?ט/;
+  // ---------- תיקייה לפי מפקח עבודה (1.163, ori) ----------
+  // ירושלים כללי: סקרי עצים / ירושלים / <מפקח עבודה ראשון> / <שכונה>. שורה בלי מפקח עבודה ודאי: "ללא שיוך" / <שכונה>.
+  // רק ברשימה שיש בה עמודת מפקח עבודה (l.map.kabat), ואפשר לכבות (l.kabatOn). לא ברשימות האורנים / החדשים
+  const NO_KABAT = 'ללא שיוך', KABAT_RE = SUP_RE;
   const codesIn = v => Core.codesOf(v).map(c => c.replace(/\D+/g, '')).filter(c => c.length >= 3);
   // "און אסרף / דניאל יודורובסקי" -> "און אסרף"; "שלומי כהן {גיבוי}" -> "שלומי כהן"; "-" / "אין" -> ''
   const kabatFirst = v => { const t = clean(String(v || '').split(/[/\\|;,]/)[0].replace(/\{[^}]*\}?|\([^)]*\)?|\[[^\]]*\]?/g, ' ')).replace(/^[-–—.\s]+|[-–—.\s]+$/g, '');
@@ -346,7 +346,7 @@
   const kabatKey = v => norm(v).replace(/[וי\s]/g, '');
   const kabatOn = l => !!l && l.type !== 'construction' && colsOf((l.map || {}).kabat).length > 0 &&
     (l.kabatOn != null ? !!l.kabatOn : skillRule(l, 'kabat') !== undefined ? !!skillRule(l, 'kabat') : !/אורנ|חדש/.test(clean(l.project) + ' ' + clean(l.name)));
-  // הכתיב של כל קב"ט ברשימה: הנפוץ ביותר
+  // הכתיב של כל מפקח עבודה ברשימה: הנפוץ ביותר
   function kabatSpell(l) {
     const cnt = new Map();
     for (const r of l.rows) { if (r.deleted) continue; const n = kabatFirst(valuesOf(l, r).kabat); if (!n) continue; const k = kabatKey(n); if (!cnt.has(k)) cnt.set(k, new Map()); cnt.get(k).set(n, (cnt.get(k).get(n) || 0) + 1); }
@@ -356,9 +356,9 @@
     const n = kabatFirst(valuesOf(l, r).kabat);
     return n ? (sp || kabatSpell(l)).get(kabatKey(n)) || n : '';
   }
-  // ---------- צבע סמנים לפי קב"ט (1.174, ori) ----------
-  // הקב"ט של שורה: מהעמודה שלה, ואם אין בה עמודה (רשימת האורנים / החדשים) לפי סמל המוסד מרשימה שיש בה עמודת קב"ט.
-  // הצבע של כל קב"ט נשמר בכל רשימה שיש בה קב"ט (L.kabatColors {מפתח: צבע}), אז הוא אותו צבע בכל מפה, ראשית או משנית, ובכל מכשיר.
+  // ---------- צבע סמנים לפי מפקח עבודה (1.174, ori) ----------
+  // מפקח העבודה של שורה: מהעמודה שלה, ואם אין בה עמודה (רשימת האורנים / החדשים) לפי סמל המוסד מרשימה שיש בה עמודת מפקח עבודה.
+  // הצבע של כל מפקח עבודה נשמר בכל רשימה שיש בה מפקח עבודה (L.kabatColors {מפתח: צבע}), אז הוא אותו צבע בכל מפה, ראשית או משנית, ובכל מכשיר.
   // ההפעלה לכל רשימה (L.kabatPins) נשמרת ברשימה עצמה: אותו דבר כשהיא ראשית וכשהיא משנית. (מוכן לעבור לכלל בכישור של ירושלים)
   const KABAT_COLORS = ['#e53935', '#1e88e5', '#43a047', '#fb8c00', '#8e24aa', '#00897b', '#f4511e', '#3949ab', '#c0ca33', '#6d4c41', '#d81b60', '#00acc1', '#5e35b1', '#7cb342'];
   const hasKabatCol = L => !!L && !L.deleted && colsOf((L.map || {}).kabat).length > 0;
@@ -375,7 +375,7 @@
         for (const c of codeKeys(L, r)) if (!byCode.has(c)) byCode.set(c, k);
       }
     }
-    // קב"ט בלי צבע שמור: הצבע הפנוי הבא (לפי א-ב, כדי שבכל מכשיר ייצא אותו דבר)
+    // מפקח עבודה בלי צבע שמור: הצבע הפנוי הבא (לפי א-ב, כדי שבכל מכשיר ייצא אותו דבר)
     const used = new Set([...colors.values()].map(c => c.toLowerCase()));
     for (const k of [...names.keys()].sort((a, b) => names.get(a).localeCompare(names.get(b), 'he'))) {
       if (colors.has(k)) continue;
@@ -389,19 +389,20 @@
     for (const c of codeKeys(L, r)) { const k = ix.byCode.get(c); if (k) return k; }
     return '';
   }
-  // ---------- קב"ט כ"רשימת משנה" במפת המסלול (1.269, ori) ----------
-  // ירושלים כללי (כלל kabatSubs בכישור): ב"🔢 מספרי סדר על" במפה בוחרים קב"ט כמו רשימה משנית (wl-route.js). רק שם (ori, 1.270.2)
-  // (1.270.1) רשימה בלי כישור (כמו "כללי ירושלים לייבוא לאפליקציה" אצל ori): כמו התיקייה לפי קב"ט (kabatOn: ברירת מחדל דולק, לא באורנים/חדשים)
+  // ---------- מפקח עבודה כ"רשימת משנה" במפת המסלול (1.269, ori) ----------
+  // ירושלים כללי (כלל kabatSubs בכישור): ב"🔢 מספרי סדר על" במפה בוחרים מפקח עבודה כמו רשימה משנית (wl-route.js). רק שם (ori, 1.270.2)
+  // (1.270.1) רשימה בלי כישור (כמו "כללי ירושלים לייבוא לאפליקציה" אצל ori): כמו התיקייה לפי מפקח עבודה (kabatOn: ברירת מחדל דולק, לא באורנים/חדשים)
   const kabatRule = (l, k) => { const v = skillRule(l, k); return v !== undefined ? !!v : kabatOn(l); };
   const kabatSubsOn = l => !!l && l.type !== 'construction' && hasKabatCol(l) && kabatRule(l, 'kabatSubs');
   const kabatCapable = (L, ix) =>hasKabatCol(L) || L.rows.some(r => !r.deleted && codeKeys(L, r).some(c => ix.byCode.has(c)));
-  // צבע לקב"ט: נשמר בכל הרשימות שיש בהן קב"ט
+  // צבע למפקח עבודה: נשמר בכל הרשימות שיש בהן מפקח עבודה
   async function setKabatColor(k, c, lists, ix) {
     ix.colors.set(k, c);
     for (const L of lists) if (hasKabatCol(L)) { setF(L, 'kabatColors', Object.assign({}, L.kabatColors || {}, { [k]: c })); await save(L); }
   }
-  // סקרים שנפתחו מהרשימה (גם כרשימה נוספת של סקר משותף): הקב"ט לסקר והעברת הקבצים. רשימה שכובתה / שורה שהוסרה: הסקר חוזר לתיקיית הפרויקט / שכונה
+  // סקרים שנפתחו מהרשימה (גם כרשימה נוספת של סקר משותף): מפקח העבודה לסקר והעברת הקבצים. רשימה שכובתה / שורה שהוסרה: הסקר חוזר לתיקיית הפרויקט / שכונה
   let kabatRun = Promise.resolve();
+  const relocTried = new Set();
   async function kabatToSurveys(local) {
     const lists = await live(), want = new Map();
     for (const L of lists) {
@@ -417,7 +418,12 @@
       if (w) {
         // רק אם הסקר באמת שייך לפרויקט של הרשימה (ראשי או נוסף)
         if (![s.project, ...(s.extraProjects || [])].some(p => clean(p) === w.proj)) continue;
-        if (s.kabatProj === w.proj && clean(s.kabat) === w.kabat) continue;
+        if (s.kabatProj === w.proj && clean(s.kabat) === w.kabat) {
+          // (1.280) השיוך כבר נכון אבל הקבצים עוד לא עברו (האפליקציה נסגרה באמצע / העברה שנכשלה): ניסיון אחד נוסף בכל הפעלה
+          if (Sync.placePending(s) && !relocTried.has(s.id)) { relocTried.add(s.id); changed.push(s); }
+          continue;
+        }
+        relocTried.add(s.id);
         s.kabatProj = w.proj; s.kabat = w.kabat;
       } else if (s.kabatProj != null && projs.has(s.kabatProj)) { delete s.kabatProj; delete s.kabat; }
       else continue;
@@ -429,7 +435,7 @@
     kabatRun = kabatRun.then(async () => {
       let n = 0;
       for (const s of changed) n += await Sync.relocate(s).catch(e => { console.warn('kabat relocate', e); return 0; }) || 0;
-      if (n) U().toast(`${n} קבצים הועברו לתיקיות לפי קב"ט ושכונה`, 3500);
+      if (n) U().toast(`${n} קבצים הועברו לתיקיות לפי מפקח עבודה ושכונה`, 3500);
     });
     return changed.length;
   }
@@ -438,6 +444,7 @@
     const ci = sh.code.i;
     const isK = KABAT_RE.test(sh.head[vi] || '');
     const si = sh.head.findIndex(n => /כתובת|רחוב/.test(n)), ni = sh.head.findIndex(n => /מס['׳]?\s*ה?בית|^מספר\s*בית/.test(n));
+    const nmi = sh.head.findIndex(n => /^\s*שם\s*ה?(מוסד|גן|בית\s*ספר)/.test(n));
     const akey = (st, city) => { const t = norm(st).split(' ').filter(Boolean).sort().join(' '); return t && /\d/.test(t) ? t + '|' + norm(city || 'ירושלים') : ''; };
     const fAddr = r => si < 0 ? '' : akey(clean(r[si]) + (ni >= 0 && !/\d/.test(r[si]) ? ' ' + clean(r[ni]) : ''), '');
     const byCode = new Map();
@@ -452,13 +459,19 @@
       let rs = codeKeys(l, r).flatMap(c => byCode.get(c) || []), m = rs.length ? pick(rs) : null;
       // אותו סמל לכמה מוסדות עם ערכים שונים / בלי סמל תואם: לפי הכתובת (רחוב ומספר)
       if ((!m || !m.v) && myA) { const ra = (rs.length ? rs : sh.rows).filter(x => fAddr(x) === myA); if (ra.length) { const m2 = pick(ra); if (m2.v || !m) m = m2; } }
+      // (1.280) אותו סמל / אותה כתובת עם ערכים שונים (שני גנים באותו בניין): לפי השם המדויק של המוסד
+      if ((!m || !m.v) && nmi >= 0 && clean(v.siteName)) {
+        const c = rs.length ? rs : myA ? sh.rows.filter(x => fAddr(x) === myA) : [], me = ' ' + norm(v.siteName);
+        const rn = c.filter(x => norm(x[nmi]) && me.endsWith(' ' + norm(x[nmi])));
+        if (rn.length) { const m3 = pick(rn); if (m3.v) m = m3; }
+      }
       if (m && m.v) { res.set.set(r.id, m.v); res.ok++; }
       else res.none.push([v.code ? 'סמל ' + v.code : 'בלי סמל', v.siteName, v.street].filter(Boolean).join(' · ') + ' (' + (m ? m.why : 'לא נמצא בקובץ') + ')');
     }
     return res;
   }
 
-  // עמודה מקובץ אחר (1.163): למשל עמודת הקב"טים מהאקסל המקורי, לפי סמל המוסד (ואם הסמל לא חד-משמעי לפי הכתובת)
+  // עמודה מקובץ אחר (1.163): למשל עמודת מפקחי העבודה מהאקסל המקורי, לפי סמל המוסד (ואם הסמל לא חד-משמעי לפי הכתובת)
   async function addColumnFromFile(l, file, after) {
     const ui = U(), { h } = ui;
     const sheets = (await readFile(file)).map(sh => {
@@ -486,7 +499,7 @@
     }
     function calc() {
       const sh = sheet(), vi = +colSel.value, isK = KABAT_RE.test(sh.head[vi] || '');
-      nameIn.value = isK ? 'קב"ט' : sh.head[vi] || '';
+      nameIn.value = isK ? 'מפקח עבודה' : sh.head[vi] || '';
       const res = colPlan(l, sh, vi);
       plan = res;
       out.replaceChildren(h('b', {}, `✓ ${res.ok} שורות קיבלו ערך` + (res.none.length ? `, ${res.none.length} נשארות ריקות${isK ? ' (יישמרו ב"' + NO_KABAT + '")' : ''}:` : '')),
@@ -502,10 +515,10 @@
       for (const r of l.rows) { if (r.deleted) continue; r.cells[id] = plan.set.get(r.id) || ''; r.u = Date.now(); }
       const f = l.type === 'construction' ? null : FIELDS.find(f => f.key === 'kabat' && f.re.test(name));
       l.map = l.map || {};
-      if (f && f.key === 'kabat' && !colsOf(l.map.kabat).length) { l.map.kabat = { col: id, pre: '', prev: false }; delete l.kabatOn; }
+      if (f) { setSupCol(l, id); delete l.kabatOn; }
       await save(l);
       close();
-      ui.toast(`העמודה "${name}" נוספה (${plan.ok} שורות)` + (kabatOn(l) ? '. הסקרים עוברים לתיקיות לפי קב"ט' : ''), 4500);
+      ui.toast(`העמודה "${name}" נוספה (${plan.ok} שורות)` + (kabatOn(l) ? '. הסקרים עוברים לתיקיות לפי מפקח עבודה' : ''), 4500);
       if (after) after();
     } }, '➕ הוסף את העמודה');
     const ov = h('div', { class: 'modal', onclick: e => { if (e.target === ov) close(); } },

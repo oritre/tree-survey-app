@@ -574,7 +574,7 @@
           h('button', { class: 'btn route', onclick: () => ui.go('#/lists/' + encodeURIComponent(l.id) + '/route') }, '🗺 מסלול ומפה'),
           h('button', { class: 'btn', title: 'הרשימה שהעלית, עם עמודת סטטוס בסוף: בוצע / בתהליך / לא בוצע', onclick: exportXlsx }, '⬇ הורד לאקסל עם סטטוס'),
           h('button', { class: 'btn', title: 'שיוך סקרים משנים קודמות לשורות, הצגת הקבצים והורדה מראש', onclick: () => prevManager(l, draw) }, '📎 שיוך והורדת סקרים קודמים'),
-          h('button', { class: 'btn', title: 'בוחרים מוסדות (סינון ומיון לפי כל עמודה: קב"ט, שכונה…) ומורידים דוח מנהלים', onclick: () => filesDialog(null, 'mgr') }, '📊 דוח מנהלים'),
+          h('button', { class: 'btn', title: 'בוחרים מוסדות (סינון ומיון לפי כל עמודה: מפקח עבודה, שכונה…) ומורידים דוח מנהלים', onclick: () => filesDialog(null, 'mgr') }, '📊 דוח מנהלים'),
           h('button', { class: 'btn', title: 'בוחרים שורות (או את כולן, עם סינון ומיון לפי כל עמודה) ומורידים: ריכוז דוחות (PDF אחד), PDF לכל סקר (נפרד או ZIP), דוח מנהלים', onclick: () => filesDialog() }, '⬇ הורדת קבצים של כמה סקרים'),
           h('button', { class: 'btn', title: 'בוחרים סקרים מהרשימה ושולחים אותם במייל אחד: PDF אחד "ריכוז דוחות" או קובץ לכל סקר, ואפשר לצרף את דוח המנהלים', onclick: () => filesDialog('mail') }, '✉ שליחת כמה סקרים במייל'),
           pinesList ? h('button', { class: 'btn', title: 'סיכום אורנים ומפת עצים לשיתוף מהסקרים של הרשימה (ירושלים)', onclick: () => ui.go('#/summary/' + encodeURIComponent(l.id)) }, '🌲 אורנים ומפות') : null,
@@ -602,16 +602,16 @@
           '📁 תיקייה לפי שכונה בתוך תיקיית הפרויקט' + (hoodOn(l) && colsOf((l.map || {}).hood).length ? ` (עמודה: ${(l.cols.find(c => c.id === l.map.hood.col) || {}).name || 'שכונה'})` : hoodOn(l) ? ' (לא נמצאה עמודת שכונה, ולא נמצאו שכונות לפי סמל ברשימות האחרות)' : '')),
         // (1.270) ריכוז אורנים בכל הסקרים של הרשימה (גם ב"אורנים ומפות")
         pinesAllBox(l, () => renderList(l)),
-        // (1.163) תיקייה לפי קב"ט (מעל השכונה), ועמודה מקובץ אחר (למשל הקב"טים מהאקסל המקורי)
+        // (1.163) תיקייה לפי מפקח עבודה (מעל השכונה), ועמודה מקובץ אחר (למשל מפקחי העבודה מהאקסל המקורי)
         l.type === 'construction' ? null : h('div', { class: 'row small', style: 'gap:8px;align-items:center;flex-wrap:wrap' },
           colsOf((l.map || {}).kabat).length ? h('label', { class: 'row', style: 'gap:8px;align-items:center' },
             h('input', { type: 'checkbox', checked: kabatOn(l), onchange: async e => {
               l.kabatOn = e.target.checked; await save(l);
-              U().toast(l.kabatOn ? `מעכשיו: ${clean(l.project) || 'הפרויקט'} / קב"ט / שכונה. סקרים בלי קב"ט ב"${NO_KABAT}". הסקרים הקיימים עוברים` : 'הסקרים חוזרים לתיקיית הפרויקט / שכונה', 4500);
+              U().toast(l.kabatOn ? `מעכשיו: ${clean(l.project) || 'הפרויקט'} / מפקח עבודה / שכונה. סקרים בלי מפקח עבודה ב"${NO_KABAT}". הסקרים הקיימים עוברים` : 'הסקרים חוזרים לתיקיית הפרויקט / שכונה', 4500);
               kabatToSurveys(new Map((await DB.allSurveys()).map(s => [s.id, s]))).catch(() => {});
               renderList(l);
-            } }), `📁 תיקייה לפי קב"ט (הראשון) ובתוכה לפי שכונה (עמודה: ${(l.cols.find(c => c.id === l.map.kabat.col) || {}).name || 'קב"ט'})`) : null,
-          h('label', { class: 'btn', title: 'עמודה מאקסל אחר לפי סמל המוסד (למשל עמודת הקב"טים)' }, '➕ עמודה מקובץ',
+            } }), `📁 תיקייה לפי מפקח עבודה (הראשון) ובתוכה לפי שכונה (עמודה: ${(l.cols.find(c => c.id === l.map.kabat.col) || {}).name || 'מפקח עבודה'})`) : null,
+          h('label', { class: 'btn', title: 'עמודה מאקסל אחר לפי סמל המוסד (למשל עמודת מפקחי העבודה)' }, '➕ עמודה מקובץ',
             h('input', { type: 'file', accept: '.xlsx,.xlsm,.csv', style: 'display:none', onchange: e => { const f = e.target.files[0]; e.target.value = ''; if (f) addColumnFromFile(l, f, () => renderList(l)).catch(err => U().toast('קריאת הקובץ נכשלה: ' + err.message, 5000)); } }))),
         missing.length ? h('div', { class: 'card small', style: 'background:#fff2cc;color:#5a4300' }, `⚠ עוד לא נבחרה עמודה ל: ${missing.join(', ')}. לחץ על החץ ▾ בכותרת של העמודה ובחר "העמודה הזו היא", או ב"שיוך עמודות".`) : null,
         dayBox, chipsBox,

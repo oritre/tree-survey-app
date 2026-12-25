@@ -116,7 +116,7 @@
       if (l.project) s.project = l.project;
       // (1.155) שכונה: מהעמודה, ואם אין ברשימה הזו מהרשימות האחרות (לפי סמל או כתובת)
       if (!clean(s.hood) && cache && hoodOn(l)) { const ix0 = hoodIx; if (ix0) { const hh = hoodLookup(l, r, ix0); if (hh) s.hood = hh; } }
-      // (1.163) קב"ט: תיקייה מעל השכונה, רק בתיקיית הפרויקט של הרשימה הזו. בלי קב"ט: "ללא שיוך"
+      // (1.163) מפקח עבודה: תיקייה מעל השכונה, רק בתיקיית הפרויקט של הרשימה הזו. בלי מפקח עבודה: "ללא שיוך"
       if (kabatOn(l)) { s.kabatProj = clean(l.project); s.kabat = kabatOfRow(l, r); }
       // שורה שכתוב בה "אורנים" (למשל בהערות): הסקר נפתח כסקר אורנים (חלון פרטי אורנים, תזכורות, אקסל ריכוז)
       if (pinesRow(l, r)) { s.pinesMode = true; delete s.pinesHold; }

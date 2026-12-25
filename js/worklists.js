@@ -26,7 +26,7 @@
     });
   })();
 
-  // (1.184) כישור לרשימה: שיוך העמודות שלו, ותיקיות לפי שכונה / קב"ט לסקרים שכבר נעשו
+  // (1.184) כישור לרשימה: שיוך העמודות שלו, ותיקיות לפי שכונה / מפקח עבודה לסקרים שכבר נעשו
   async function setSkill(id, skillId) {
     const l = await byId(id);
     if (!l) return null;
@@ -106,7 +106,7 @@
       for (const L of await live()) { let ch = false; for (const r of L.rows) if (r.sid === id) { delete r.sid; r.u = Date.now(); ch = true; } if (ch) await save(L); }
       await relinkRefs(await live(), new Map((await DB.allSurveys()).map(s => [s.id, s])));
     },
-    // (1.278) לפני "סיום סקר": הקב"ט של הסקר לפי הרשימות עכשיו, כדי שהקבצים יעלו ישר ל"פרויקט / קב"ט / שכונה"
+    // (1.278) לפני "סיום סקר": מפקח העבודה של הסקר לפי הרשימות עכשיו, כדי שהקבצים יעלו ישר ל"פרויקט / מפקח עבודה / שכונה"
     kabatSync: s => kabatToSurveys(new Map([[s.id, s]])),
     flagRow: async (lid, rid, after) => { const L = await byId(lid), r = L && L.rows.find(x => x.id === rid && !x.deleted); if (!r) { U().toast('השורה לא נמצאה ברשימה', 3000); return; } flagDialog(L, r, after); },
     _t: { backClose, openRow, save, sameCodeFill, sameInst, closedMark, isClosedRow, splitCodes, splitMulti, splitGroups, rowStatus, mirrorGeo, mirrorCell, mirrorGeoAll, peersOf, kabatFirst, kabatKey, kabatOn, kabatOfRow, kabatSpell, kabatToSurveys, colPlan, ensureHood, hoodIndex, hoodLookup, hoodMatch, addrKey, codeKeys, setFlag, searchAll, geoStreet, streetWords, bestOrder, norm, streetKey, scoreOf, guessHeader, buildFromRaw, valuesOf, mergeList, parseCsv } };
