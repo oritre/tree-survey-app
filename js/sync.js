@@ -1391,7 +1391,7 @@
   }
 
   let stopped = false; // אחרי כיבוי: לא מגבים יותר עד שהאפליקציה נפתחת מחדש
-  function stop() { stopped = true; clearTimeout(timer); }
+  function stop() { stopped = true; clearTimeout(timer); root.WinLock.opened(null); }
   const holding = new Map();
   // גוגל דרייב של סקר אחד לא רץ פעמיים במקביל (סבב הגיבוי ו"סיום סקר" שרץ מיד, בלי לחכות לסבב)
   const odLocks = new Map(); let current = null;
@@ -1402,11 +1402,26 @@
     return p;
   }
   // "סיום סקר": מעלים את הסקר הזה מיד, בלי לחכות שסבב הגיבוי יסיים סקרים אחרים ותמונות לטלגרם
-  async function finishNow(id) {
+  const finishNow = id => root.WinLock.sync(id, 60000, () => finishHere(id));
+  // חלון אחר כבר העלה את הסקר בזמן שהוא היה כאן בזיכרון: לוקחים ממה שנשמר את התיקייה, הקבצים וההודעות, ולא יוצרים שוב
+  async function adoptIds(s) {
+    const d = await DB.getSurvey(s.id).catch(() => null);
+    if (!d || d === s) return;
+    for (const k of ['odFolderId', 'odFolderK', 'odPhotosId', 'odDataId', 'tgHeaderSent']) if (!s[k] && d[k]) s[k] = d[k];
+    const saved = new Map((d.trees || []).flatMap(t => t.photos || []).map(p => [p.id, p]));
+    for (const t of s.trees || []) for (const p of t.photos || []) {
+      const q = saved.get(p.id);
+      if (!q || (q.ver || 0) !== (p.ver || 0)) continue;
+      if (!p.odId && q.odId && !q.odShared) { p.odId = q.odId; p.odName = q.odName; p.odVer = q.odVer; }
+      if (!p.tgMsgId && q.tgMsgId) { p.tgMsgId = q.tgMsgId; p.tgVer = q.tgVer; p.tgCaption = q.tgCaption; }
+    }
+  }
+  async function finishHere(id) {
     if (stopped || !navigator.onLine || state.odNeedsLogin || !(await OD.connected())) return;
     const s = (root.App && root.App.live(id)) || holding.get(id) || await DB.getSurvey(id);
     if (!s || !s.finishPending) return;
     holding.set(id, s);
+    await adoptIds(s);
     try {
       // כשהסבב עובד עכשיו על הסקר הזה, הוא כבר משך ממכשירים אחרים (ושולח לטלגרם על אותו עותק): לא מושכים שוב
       if (!(running && current === id)) {
@@ -1450,8 +1465,12 @@
       // הסקר הפתוח קודם
       surveys.sort((a, b) => (live(b) !== b) - (live(a) !== a) || (b.updated || 0) - (a.updated || 0));
       for (const s0 of surveys) {
+        // פתוח בחלון אחר של האפליקציה, או שחלון אחר מגבה אותו עכשיו: לא מגבים אותו גם מכאן (WinLock)
+        if (live(s0) === s0 && !s0.finishPending && await root.WinLock.openElsewhere(s0.id)) continue;
+        const r0 = await root.WinLock.sync(s0.id, 0, async () => {
         // העותק העדכני: הסקר הפתוח, ואם הוא לא פתוח — מה שבטאבלט עכשיו (ייתכן שנערך אחרי תחילת הסבב)
         const s = live(s0) !== s0 ? live(s0) : holding.get(s0.id) || (await DB.getSurvey(s0.id)) || s0;
+        await adoptIds(s);
         // סקר שנפתח בזמן שהוא עולה: האפליקציה עובדת על אותו עותק, כדי שהשמירות של הגיבוי לא ידרסו עריכות
         holding.set(s.id, s); current = s.id;
         if (s.deleted) {
@@ -1460,7 +1479,7 @@
             catch (e) { if (e instanceof OD.AuthError) state.odNeedsLogin = true; else { state.error = 'גוגל דרייב: ' + e.message; log('error', state.error, s); } }
           } else if (!s.odDataId) await removeLocal(s);
           holding.delete(s.id);
-          continue;
+          return;
         }
         // קודם מושכים שינויים ממכשיר אחר (לפני הטלגרם, כדי לא לשלוח שוב תמונה שכבר נשלחה משם, ולפני ההעלאה, כדי לא לדרוס אותם)
         // (סקר פתוח: בכל סבב. השאר: פעם בדקה, ורק סקרים פתוחים או מהשבועיים האחרונים; ישן נבדק כשפותחים אותו)
@@ -1473,7 +1492,7 @@
             if (e instanceof OD.AuthError) state.odNeedsLogin = true;
             else { log('error', 'משיכת עדכונים ממכשיר אחר נכשלה: ' + e.message, s); r = 'busy'; }
           }
-          if (r === 'deleted' || r === 'busy') { if (r === 'busy') busy = true; holding.delete(s.id); continue; }
+          if (r === 'deleted' || r === 'busy') { if (r === 'busy') busy = true; holding.delete(s.id); return; }
         }
         // סקר לבנייה עם אקסל בתיקיית הדוחות: ייעוד העצים לשני הכיוונים (הסקר הפתוח בכל סבב, השאר פעם ב-3 דקות, עד 90 יום)
         if (odOn && !state.odNeedsLogin && hasXl(s) && !s.finishPending
@@ -1496,6 +1515,8 @@
             }
           })()]);
         holding.delete(s.id);
+        });
+        if (r0 === root.WinLock.BUSY) busy = true;
       }
       surveys = await DB.allSurveys(true);
       countPending(surveys, tgOn, odOn);
