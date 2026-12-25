@@ -1,7 +1,7 @@
 // סנכרון ברקע כשיש קליטה: גיבוי כל התמונות לטלגרם ושמירת הסקרים בגוגל דרייב
 (function (root) {
   'use strict';
-  // נתוני הסקר עולים לגוגל דרייב אחרי כל שינוי (קובץ קטן). האקסל וה-PDF עולים רק ב"סיום סקר"
+  // נתוני הסקר עולים לגוגל דרייב אחרי כל שינוי (קובץ קטן). ה-PDF עולה רק ב"סיום סקר" (בלי אקסל, 1.279)
   // או בלחיצה על "העלה אקסל לענן", כי הם כוללים את כל התמונות ועולים הרבה גלישה.
   const INDEX = 'אינדקס סקרים.json'; // רשימת כל הסקרים בענן, לחיפוש לפי סמל, שם, רחוב ועיר
 
@@ -109,7 +109,7 @@
   // שתי תיקיות בגוגל דרייב:
   //  "גיבוי אפליקציית סקרי עצים" — הגיבוי של האפליקציה: נתוני הסקר, התמונות, גרסאות קודמות ועותק של האקסל וה-PDF.
   //     ממנה החיפוש בענן עובד. לא מוחקים ממנה.
-  //  "סקרי עצים" — הדוחות לעבודה: אקסל ו-PDF בלבד. אפשר למחוק ממנה בלי לפגוע בגיבוי.
+  //  "סקרי עצים" — הדוחות לעבודה: PDF (סקר בטיחות, בלי אקסל מ-1.279) וקובצי סקר לבנייה. אפשר למחוק ממנה בלי לפגוע בגיבוי.
   const folderBase = s => `${s.date || ''} ${s.site || 'סקר'}${s.code ? ' (' + s.code + ')' : ''}`;
 
   // סקרים מגרסה 1.4 ישבו בתיקיית הדוחות: מתחילים להם גיבוי בתיקייה החדשה
@@ -633,17 +633,17 @@
     await pushData(s);
     await updateIndex(s);
 
-    // "סיום סקר": כשכל התמונות כבר בענן, מעלים אקסל ו-PDF לאותה תיקייה ומפנים את התמונות מהטאבלט
-    // (אם האקסל וה-PDF עוד מוכנים בטאבלט אחרי הלחיצה, מחכים להם במקום לבנות אותם פעם שנייה)
+    // "סיום סקר": כשכל התמונות כבר בענן, מעלים את ה-PDF (בלי אקסל, 1.279) לתיקיית הדוחות ומפנים את התמונות מהטאבלט
+    // (אם ה-PDF עוד מוכן בטאבלט אחרי הלחיצה, מחכים לו במקום לבנות אותו פעם שנייה)
     if (s.finishPending && allInCloud(s) && !preparing.has(s.id)) {
       // ori (1.112.0): סקר לבנייה מסתיים בלי אקסל ו-PDF, רק הסימונים על המדידה (DXF). אקסל או PDF מורידים מ"הפקת דוח"
-      if (isBuild(s)) await uploadMarks(s); else await uploadReport(s, { pdf: true });
+      if (isBuild(s)) await uploadMarks(s); else await uploadReport(s, { pdf: true, noXl: true });
       s.finishPending = false; s.finished = true; s.finishedAt = Date.now();
       await DB.putSurvey(s, false);
       await pushData(s); // שאר המכשירים יראו מיד שהסקר הסתיים
       await updateIndex(s);
       await freeLocal(s);
-      log('ok', isBuild(s) ? 'סיום סקר: הסימונים (DXF) נשמרו בגוגל דרייב, והתמונות פונו מהטאבלט' : 'סיום סקר: אקסל ו-PDF נשמרו בגוגל דרייב, והתמונות פונו מהטאבלט', s);
+      log('ok', isBuild(s) ? 'סיום סקר: הסימונים (DXF) נשמרו בגוגל דרייב, והתמונות פונו מהטאבלט' : 'סיום סקר: ה-PDF נשמר בגוגל דרייב, והתמונות פונו מהטאבלט', s);
       emit();
     }
   }
@@ -1238,8 +1238,10 @@
     const clean = twoSets ? Object.assign({}, s, { inclRef: false }) : s;
     // האקסל וה-PDF שהוכנו כבר בלחיצה על "סיום סקר" (בזמן שהתמונות עלו), אם הסקר לא השתנה מאז
     const hash = hashSurvey(s);
-    const ready = await DB.getKV('xlsm:' + s.id, null);
-    const r = !twoSets && ready && ready.hash === hash && ready.blob ? ready : await root.App.buildReport(clean);
+    // (1.279, ori) "סיום סקר" בסקר בטיחות: רק PDF לתיקיות הדוחות, בלי אקסל. האקסל עולה רק בכפתור "⬆ העלה אקסל לענן"
+    const xl = !(opts && opts.noXl);
+    const ready = xl ? await DB.getKV('xlsm:' + s.id, null) : null;
+    const r = !xl ? null : !twoSets && ready && ready.hash === hash && ready.blob ? ready : await root.App.buildReport(clean);
     // ה-PDF מוכן לפני ההעלאה, כדי שהאקסל וה-PDF יעלו לגוגל דרייב ביחד ולא אחד אחרי השני
     let pdf = null;
     if (opts && opts.pdf) {
@@ -1249,9 +1251,9 @@
     await reportFolder(s); // פעם אחת לפני ההעלאות המקבילות, כדי שלא תיווצר תיקייה כפולה
     const pdfUp = pdf ? uploadPdf(s, pdf) : null;
     if (pdfUp) pdfUp.catch(() => {});
-    await putReportFile(s, r.name, r.blob);
+    if (r) await putReportFile(s, r.name, r.blob);
     // הייעוד שבאקסל עכשיו = מה שבאפליקציה
-    if (isBuild(s)) {
+    if (r && isBuild(s)) {
       const st = root.Construction.settingsOf(s);
       s.xlSnap = Object.fromEntries(s.trees.filter(t => Core.hasContent(t) && !t.ref && String(t.num || '').trim())
         .map(t => [Core.normNum(String(t.num).trim()), root.Construction.statusOf(t, st)]));
@@ -1264,7 +1266,7 @@
     }
     DB.delKV('xlsm:' + s.id).catch(() => {});
     s.odReportHash = hashSurvey(s); s.odReportAt = Date.now();
-    log('ok', 'האקסל נשמר בגוגל דרייב', s);
+    if (r) log('ok', 'האקסל נשמר בגוגל דרייב', s);
     // סקר לבנייה: גם קובץ המדידה והסימונים עליה (נקי, ואם יש גם המלא), כדי להמשיך לעבוד במחשב
     try {
       for (const f of await root.App.planFiles(s)) await putReportFile(s, f.name, f.blob);
