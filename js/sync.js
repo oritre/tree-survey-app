@@ -1443,7 +1443,7 @@
   async function run() {
     if (stopped) return;
     if (running) { again = true; return; }
-    running = true; again = false;
+    running = true; again = false; let cleanOld = false;
     state.busy = true; state.error = ''; state.offline = !navigator.onLine; emit();
     try {
       if ((!settingsSynced || Date.now() - settingsAt > 180000) && !state.offline && (await OD.connected())) {
@@ -1521,7 +1521,7 @@
       surveys = await DB.allSurveys(true);
       countPending(surveys, tgOn, odOn);
       if (busy) state.odPending++;
-      if (!state.error && !state.odNeedsLogin && !state.tgPending && !state.odPending) { state.lastOk = Date.now(); DB.setKV('syncLastOk', state.lastOk); }
+      if (!state.error && !state.odNeedsLogin && !state.tgPending && !state.odPending) { state.lastOk = Date.now(); DB.setKV('syncLastOk', state.lastOk); cleanOld = odOn && tgOn; }
     } catch (e) {
       state.error = e.message;
       log('error', 'שגיאה כללית בגיבוי: ' + e.message);
@@ -1529,6 +1529,7 @@
       holding.clear(); current = null;
       running = false; state.busy = false; emit();
       if (root.App && root.App.onSynced) root.App.onSynced();
+      if (cleanOld && !again && !stopped) root.OldClean.maybe().catch(e => log('error', 'ניקוי סקרים ישנים בגוגל דרייב נעצר, ננסה שוב מחר: ' + e.message));
       if (again) kick(true);
       else if (state.error || state.odPending || state.tgPending) {
         // ניסיון חוזר: אחרי תקלה (למשל קליטה שרק חזרה וחלשה) מהר בהתחלה, 5, 10, 20, 40 שניות ואז כל דקה,
@@ -1549,7 +1550,7 @@
   window.addEventListener('offline', () => { state.offline = true; emit(); });
   setInterval(() => { if (!running) run(); }, 3 * 60 * 1000);
 
-  root.Sync = { stop, importSurvey, flushImported, preparing,
+  root.Sync = { forClean: { backupRoot, mineIn, isBuild, log, cloudIndex }, stop, importSurvey, flushImported, preparing,
     _xlStatus: (s, push) => xlStatus(s, push), statusChanged,
     // עותקי האקסל שהסקר מסונכרן איתם (לתצוגה בלשונית ההפקה). search: לחפש עכשיו גם עותקים מסומנים בכל הדרייב
     async xlLinked(s, search) {
