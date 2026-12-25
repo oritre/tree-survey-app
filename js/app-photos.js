@@ -237,6 +237,18 @@
     return { id: uid(), blob: big.blob, thumb: th.blob, w: big.w, h: big.h };
   }
 
+  // העתק של תמונה לסקר אחר (סקר חוזר, מוסדות נוספים). תמונה שכבר בגוגל דרייב נשארת באותו קובץ של הסקר המקורי
+  // (odShared) גם כשהיא נמצאת בטאבלט, כדי שלא תעלה לדרייב פעם נוספת. null = אין לתמונה קובץ בשום מקום
+  async function copyPhoto(p, extra) {
+    const np = Object.assign({}, p, { id: uid() }, extra);
+    delete np.odName; delete np.tgMsgId; delete np.tgVer;
+    const d = await DB.getPhoto(p.id), here = !!(d && d.blob);
+    if (p.odId && (!here || (p.ver || 0) === (p.odVer || 0))) np.odShared = true;
+    else if (here) { delete np.odId; delete np.odVer; delete np.odShared; } // עוד לא בענן: תעלה לתיקיית הסקר החדש
+    else return null;
+    await DB.putPhoto(here ? Object.assign({}, d, { id: np.id }) : { id: np.id, thumb: d && d.thumb, w: p.w, h: p.h, cloud: true });
+    return np;
+  }
   async function makeThumb(blob) {
     const src = await createImageBitmap(blob);
     const s = Math.min(1, 320 / Math.max(src.width, src.height));
