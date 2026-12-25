@@ -38,7 +38,7 @@
     };
     const shown = projectFilter == null ? projects : [projectFilter];
     // (1.155.1, ori) בתוך כל פרויקט: חלוקה לפי שכונה (התיקייה בדרייב), כשיש בפרויקט סקרים עם שכונה
-    // (1.163) ירושלים כללי: קב"ט / שכונה, כמו התיקיות בדרייב
+    // (1.163) ירושלים כללי: מפקח עבודה / שכונה, כמו התיקיות בדרייב
     const hoodOfS = s => Construction.isConstruction(s) ? '' : [s.kabatProj != null && String(s.kabatProj).trim() === String(s.project || '').trim() ? String(s.kabat || '').trim() || 'ללא שיוך' : '', String(s.hood || '').trim()].filter(Boolean).join(' / ');
     const projBody = ss => {
       const hoods = [...new Set(ss.map(hoodOfS))];

@@ -7,12 +7,12 @@
   'use strict';
   const U = () => root.App.ui;
   const clean = v => String(v == null ? '' : v).replace(/ /g, ' ').replace(/\s+/g, ' ').trim();
-  // להשוואת כותרות ומילים: בלי גרשיים וסימנים (קב"ט = קבט)
+  // להשוואת כותרות ומילים: בלי גרשיים וסימנים (גנ"י = גני)
   const norm = v => clean(v).replace(/["'׳״“”‘’`]/g, '').replace(/[.,;:()\-–_\\+]/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 
   // שדות הסקר שעמודה יכולה להיכנס אליהם (כמו בשיוך העמודות של הרשימה). '' = עמודה לבדיקה בלבד
-  const FIELD_LABELS = { '': 'רק לבדיקה (לא נכנסת לסקר)', siteName: 'שם המוסד / האתר', street: 'רחוב ומספר', city: 'עיר', code: 'סמל מוסד', manager: 'מנהל/ת', hood: 'שכונה', kabat: 'קב"ט', gush: 'גוש', helka: 'חלקה' };
+  const FIELD_LABELS = { '': 'רק לבדיקה (לא נכנסת לסקר)', siteName: 'שם המוסד / האתר', street: 'רחוב ומספר', city: 'עיר', code: 'סמל מוסד', manager: 'מנהל/ת', hood: 'שכונה', kabat: 'מפקח עבודה', gush: 'גוש', helka: 'חלקה' };
   const NAME_RULES = {
     auto: 'לפי שם הפרויקט (כמו בלי כישור)',
     jlm: 'סמל מוסד, שם מוסד ורחוב (בלי עיר)',
@@ -22,10 +22,21 @@
   const PINES_BTN = { auto: 'כשיש ברשימה אורנים', on: 'תמיד', off: 'אף פעם' };
 
   // (1.269, ori) שורת ההסבר של רשימות המשנה. נוספת גם לכישור "ירושלים כללי" שכבר שמור במכשיר (ABOUT_ADD, בטעינה)
-  const ABOUT_SUBS = '• קב"טים כרשימות משנה: במפת המסלול, ב"🔢 מספרי סדר על", בוחרים על איזה קב"ט עובדים, כמו רשימה ראשית ומשניות: רק התחנות שלו ממוספרות ומסודרות, ושאר הקב"טים מופיעים כמו רשימות משניות בצבעים שלהם, עם הקרובים.';
+  const ABOUT_SUBS = '• מפקחי עבודה כרשימות משנה: במפת המסלול, ב"🔢 מספרי סדר על", בוחרים על איזה מפקח עבודה עובדים, כמו רשימה ראשית ומשניות: רק התחנות שלו ממוספרות ומסודרות, ושאר מפקחי העבודה מופיעים כמו רשימות משניות בצבעים שלהם, עם הקרובים.';
   // (1.270, ori) ריכוז אורנים בכל הסקרים של הרשימה (כלל pinesAll)
   const ABOUT_PINES_ALL = '• ריכוז אורנים בכל הסקרים: כל סקר שנפתח מהרשימה נפתח עם ריכוז אורנים (חלון פרטי אורן לכל אורן, תזכורות, אקסל ריכוז), כמו ברשימת האורנים. מכבים/מדליקים לכל רשימה ב"🌲 אורנים ומפות".';
   const ABOUT_ADD = { 'jlm-general': [ABOUT_SUBS, ABOUT_PINES_ALL] };
+  // (1.280, ori) מפקחי עבודה במקום קב"טים. "ת עבודה" = הכותרת "מפקח/ת עבודה" (ה-/ מפריד בין מילים)
+  const SUP_WORDS = 'מפקח עבודה / מפקחי עבודה / מפקחת עבודה / ת עבודה';
+  // כישור שכבר שמור במכשיר עם הניסוח הישן (קב"ט): העמודה וההסברים עוברים למפקח עבודה (בזיכרון; נשמר כשעורכים את הכישור)
+  const supText = t => String(t || '').replace(/הקב"טים/g, 'מפקחי העבודה').replace(/קב"טים/g, 'מפקחי עבודה').replace(/הקב"ט/g, 'מפקח העבודה').replace(/קב"ט/g, 'מפקח עבודה');
+  function toSup(sk) {
+    if (sk.about) sk.about = supText(sk.about);
+    for (const c of sk.cols || []) {
+      if (c.key === 'kabat' && /קב["״'׳]?ט/.test((c.words || '') + (c.label || ''))) { c.label = 'מפקח עבודה'; c.words = SUP_WORDS; }
+      if (c.why) c.why = supText(c.why);
+    }
+  }
   const col = (key, label, words, o = {}) => Object.assign({ id: key || uid(), key, label, words, req: false, uniq: false, num: false, why: '' }, o);
   // הכישורים המוכנים: בדיוק ההתנהגות שהייתה בקוד עד 1.169
   const SEEDS = [
@@ -33,21 +44,21 @@
       id: 'jlm-general', name: 'ירושלים כללי', type: 'safety', builtin: true,
       must: 'ירושל', not: 'אורנ / חדש',
       about: 'הרשימה השנתית של מוסדות החינוך בירושלים (גנים ובתי ספר).\n' +
-        '• תיקיות בדרייב: סקרי עצים / סקר בטיחות עצים / ירושלים / <קב"ט> / <שכונה>. סקר בלי קב"ט נכנס ל"ללא שיוך".\n' +
-        '• קב"ט: רק השם הראשון (לפני /). מה שבסוגריים או בסוגריים מסולסלים (למשל {גיבוי}) לא נכנס. "אין" / "-" = ללא שיוך. אותו שם בכתיב אחר (אסנת / אוסנת) = תיקייה אחת.\n' +
-        '• אם אין בקובץ עמודת קב"ט: ברשימה "➕ עמודה מקובץ" ובחירת האקסל עם הקב"טים, לפי סמל המוסד.\n' +
+        '• תיקיות בדרייב: סקרי עצים / סקר בטיחות עצים / ירושלים / <מפקח עבודה> / <שכונה>. סקר בלי מפקח עבודה נכנס ל"ללא שיוך".\n' +
+        '• מפקח עבודה: רק השם הראשון (לפני /). מה שבסוגריים או בסוגריים מסולסלים (למשל {גיבוי}) לא נכנס. "אין" / "-" = ללא שיוך. אותו שם בכתיב אחר (אסנת / אוסנת) = תיקייה אחת.\n' +
+        '• אם אין בקובץ עמודת מפקח עבודה: ברשימה "➕ עמודה מקובץ" ובחירת האקסל עם מפקחי העבודה, לפי סמל המוסד.\n' +
         '• שכונה: מהעמודה, ואם אין לפי סמל המוסד או הכתובת ברשימות האחרות.\n' +
         '• שם הקובץ: סמל מוסד, שם מוסד ורחוב, בלי העיר.\n' +
         ABOUT_PINES_ALL + '\n' +
-        '• במפת המסלול: הסיכות צבועות לפי קב"ט (צבע קבוע לכל קב"ט בכל הרשימות).\n' +
-        '• במפת המסלול: "מספרים לפי קב"ט": בוחרים קב"ט אחד, רק התחנות שלו ממוספרות ומסודרות, והשאר בנקודות + בלי מספר.\n' +
+        '• במפת המסלול: הסיכות צבועות לפי מפקח עבודה (צבע קבוע לכל מפקח עבודה בכל הרשימות).\n' +
+        '• במפת המסלול: "מספרים לפי מפקח עבודה": בוחרים מפקח עבודה אחד, רק התחנות שלו ממוספרות ומסודרות, והשאר בנקודות + בלי מספר.\n' +
         ABOUT_SUBS,
       cols: [
-        col('code', 'סמל מוסד', 'סמל', { req: true, uniq: true, num: true, why: 'לפיו מוצאים סקרים קודמים, שכונה וקב"ט, והוא בשם הקובץ' }),
+        col('code', 'סמל מוסד', 'סמל', { req: true, uniq: true, num: true, why: 'לפיו מוצאים סקרים קודמים, שכונה ומפקח עבודה, והוא בשם הקובץ' }),
         col('siteName', 'שם המוסד', 'שם מוסד / שם הגן / שם בית ספר / שם', { req: true, why: 'נכנס לדוח ולשם הקובץ' }),
         col('street', 'כתובת', 'כתובת / רחוב', { req: true, why: 'לדוח, לשם הקובץ ולמסלול' }),
         col('hood', 'שכונה', 'שכונ', { why: 'תיקייה בדרייב. בלי עמודה: לפי סמל המוסד ברשימות האחרות' }),
-        col('kabat', 'קב"ט', 'קב"ט', { req: true, why: 'תיקייה לכל קב"ט בדרייב, מעל השכונה. אין בקובץ? ברשימה "➕ עמודה מקובץ" עם האקסל של הקב"טים' }),
+        col('kabat', 'מפקח עבודה', SUP_WORDS, { req: true, why: 'תיקייה לכל מפקח עבודה בדרייב, מעל השכונה. אין בקובץ? ברשימה "➕ עמודה מקובץ" עם האקסל של מפקחי העבודה' }),
       ],
       rules: { hood: true, kabat: true, kabatPins: true, kabatNum: true, kabatSubs: true, pines: true, pinesAll: true, pinesBtn: 'auto', fileName: 'jlm' },
     },
@@ -55,7 +66,7 @@
       id: 'jlm-pines', name: 'ירושלים אורנים וחדשים', type: 'safety', builtin: true,
       must: 'ירושל, אורנ / חדש', not: '',
       about: 'רשימות האורנים והמוסדות החדשים בירושלים.\n' +
-        '• תיקיות בדרייב: סקרי עצים / סקר בטיחות עצים / ירושלים / <שכונה> (בלי קב"ט).\n' +
+        '• תיקיות בדרייב: סקרי עצים / סקר בטיחות עצים / ירושלים / <שכונה> (בלי מפקח עבודה).\n' +
         '• שורה שכתוב בה "אורנים": ריכוז אורנים בסקר (חלון פרטי אורן לכל אורן, תזכורות, אקסל ריכוז).\n' +
         '• כפתור "🌲 אורנים ומפות" ברשימה: סיכום האורנים ומפת עצים לשיתוף.\n' +
         '• שם הקובץ: סמל מוסד, שם מוסד ורחוב, בלי העיר.',
@@ -85,7 +96,7 @@
   // ---------- אחסון ----------
   let cache = null;
   // הסבר חדש של כישור מובנה: נוסף לעותק השמור (רק בזיכרון; נשמר כשעורכים את הכישור), בלי לגעת בהסברים שכתבת
-  const aboutAdd = list => { for (const sk of list || []) for (const t of ABOUT_ADD[sk.id] || []) if (!String(sk.about || '').includes(t.slice(0, 30))) sk.about = (sk.about ? sk.about.replace(/\s+$/, '') + '\n' : '') + t; return list; };
+  const aboutAdd = list => { (list || []).forEach(toSup); for (const sk of list || []) for (const t of ABOUT_ADD[sk.id] || []) if (!String(sk.about || '').includes(t.slice(0, 30))) sk.about = (sk.about ? sk.about.replace(/\s+$/, '') + '\n' : '') + t; return list; };
   const ready = (async () => {
     try {
       let list = await DB.getKV('jobSkills', null);
@@ -192,15 +203,15 @@
         const dup = [...seen].filter(([, xs]) => xs.length > 1);
         if (dup.length) add('warn', `${c.label} מופיע יותר מפעם אחת: ` + dup.slice(0, 6).map(([v, xs]) => `${v} (${xs.map(x => x.i + 1).join(', ')})`).join('; ') + (dup.length > 6 ? ` ועוד ${dup.length - 6}` : ''), 'אותו מוסד פעמיים: בדוק שזו לא טעות בקובץ');
       }
-      // קב"ט: מה יקרה לערכים (ללא שיוך, שמות בכתיב אחר)
+      // מפקח עבודה: מה יקרה לערכים (ללא שיוך, שמות בכתיב אחר)
       if (c.key === 'kabat' && helpers.kabatFirst) {
         const none = idx.filter(x => val(c, x.r) && !helpers.kabatFirst(val(c, x.r)));
-        if (none.length) add('info', `${none.length} שורות עם קב"ט כמו "אין" או "-": ייכנסו ל"ללא שיוך"`);
+        if (none.length) add('info', `${none.length} שורות עם מפקח עבודה כמו "אין" או "-": ייכנסו ל"ללא שיוך"`);
         const by = new Map();
         for (const x of idx) { const n = helpers.kabatFirst(val(c, x.r)); if (!n) continue; const k = helpers.kabatKey(n); if (!by.has(k)) by.set(k, new Set()); by.get(k).add(n); }
         const multi = [...by.values()].filter(s => s.size > 1);
-        if (multi.length) add('info', 'שמות קב"ט בכמה כתיבים, יהיו בתיקייה אחת: ' + multi.slice(0, 5).map(s => [...s].join(' / ')).join('; '));
-        add('info', `${by.size} קב"טים שונים ברשימה`);
+        if (multi.length) add('info', 'שמות מפקח עבודה בכמה כתיבים, יהיו בתיקייה אחת: ' + multi.slice(0, 5).map(s => [...s].join(' / ')).join('; '));
+        add('info', `${by.size} מפקחי עבודה שונים ברשימה`);
       }
     }
     const level = items.some(x => x.lvl === 'bad') ? 'bad' : items.some(x => x.lvl === 'warn') ? 'warn' : 'ok';
@@ -270,7 +281,7 @@
         h('input', { class: 'in', style: 'flex:1 1 160px;width:auto', value: c.label, placeholder: 'שם העמודה', 'aria-label': 'שם העמודה', oninput: e => { c.label = e.target.value; dirty(); } }),
         Object.assign(sel(FIELD_LABELS, c.key || '', v => { c.key = v; dirty(); }), { style: 'flex:1 1 160px;width:auto' }),
         h('button', { class: 'icon-btn', title: 'הסר עמודה', 'aria-label': 'הסר עמודה', onclick: () => { sk.cols.splice(i, 1); dirty(); drawCols(); } }, '✕')),
-      field('מילים בכותרת בקובץ (מופרדות ב-/)', h('input', { class: 'in', style: 'width:100%', value: c.words || '', placeholder: 'למשל: קב"ט / קצין ביטחון', oninput: e => { c.words = e.target.value; dirty(); } })),
+      field('מילים בכותרת בקובץ (מופרדות ב-/)', h('input', { class: 'in', style: 'width:100%', value: c.words || '', placeholder: 'למשל: מפקח עבודה / מפקחת עבודה', oninput: e => { c.words = e.target.value; dirty(); } })),
       h('div', { class: 'row small', style: 'gap:14px;flex-wrap:wrap' },
         ...[['req', 'חובה'], ['uniq', 'בלי כפילויות'], ['num', 'מספר (סמל)']].map(([k, t]) => h('label', { class: 'row', style: 'gap:6px;align-items:center' },
           h('input', { type: 'checkbox', checked: !!c[k], onchange: e => { c[k] = e.target.checked; dirty(); } }), t))),
@@ -317,10 +328,10 @@
       h('div', { class: 'card stack' },
         h('h3', { style: 'margin:0' }, 'כללים'),
         sk.type === 'construction' ? null : chk('hood', '📁 תיקייה לפי שכונה בתוך תיקיית הפרויקט'),
-        sk.type === 'construction' ? null : chk('kabat', '📁 תיקייה לפי קב"ט (הראשון) מעל השכונה', 'רק כשיש ברשימה עמודת קב"ט'),
-        sk.type === 'construction' ? null : chk('kabatPins', '🎨 במפת המסלול: צבע סיכה לפי קב"ט', 'רק כשיש ברשימה עמודת קב"ט. סימון ברשימה גובר'),
-        sk.type === 'construction' ? null : chk('kabatSubs', '📋 במפת המסלול: קב"טים כרשימות משנה', 'ב"מספרי סדר על" בוחרים קב"ט אחד, ושאר הקב"טים כמו רשימות משניות בצבעים שלהם. רק כשיש ברשימה עמודת קב"ט'),
-        sk.type === 'construction' ? null : chk('kabatNum', '🔢 במפת המסלול: מספרים לפי קב"ט', 'בוחרים קב"ט אחד שמקבל את מספרי הסדר, והשאר בנקודות + בלי מספר. רק כשיש ברשימה קב"ט'),
+        sk.type === 'construction' ? null : chk('kabat', '📁 תיקייה לפי מפקח עבודה (הראשון) מעל השכונה', 'רק כשיש ברשימה עמודת מפקח עבודה'),
+        sk.type === 'construction' ? null : chk('kabatPins', '🎨 במפת המסלול: צבע סיכה לפי מפקח עבודה', 'רק כשיש ברשימה עמודת מפקח עבודה. סימון ברשימה גובר'),
+        sk.type === 'construction' ? null : chk('kabatSubs', '📋 במפת המסלול: מפקחי עבודה כרשימות משנה', 'ב"מספרי סדר על" בוחרים מפקח עבודה אחד, ושאר מפקחי העבודה כמו רשימות משניות בצבעים שלהם. רק כשיש ברשימה עמודת מפקח עבודה'),
+        sk.type === 'construction' ? null : chk('kabatNum', '🔢 במפת המסלול: מספרים לפי מפקח עבודה', 'בוחרים מפקח עבודה אחד שמקבל את מספרי הסדר, והשאר בנקודות + בלי מספר. רק כשיש ברשימה מפקח עבודה'),
         sk.type === 'construction' ? null : chk('pines', '🌲 שורה שכתוב בה "אורנים" פותחת סקר עם ריכוז אורנים'),
         sk.type === 'construction' ? null : chk('pinesAll', '🌲 כל סקר שנפתח מהרשימה נפתח עם ריכוז אורנים', 'גם בלי שכתוב "אורנים" בשורה. אפשר לשנות לכל רשימה ב"🌲 אורנים ומפות". סימון ברשימה גובר'),
         sk.type === 'construction' ? null : field('כפתור "🌲 אורנים ומפות" ברשימה', sel(PINES_BTN, sk.rules.pinesBtn || 'auto', v => { sk.rules.pinesBtn = v; dirty(); })),

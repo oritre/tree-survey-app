@@ -153,7 +153,7 @@
     const legacy = await Sync.legacyProjects().catch(() => new Map());
     const baseOf = p => legacy.has(OD.clean(p)) ? [root0] : [root0, Sync.TYPE_DIRS.safety];
     const projOf = x => clean(x.L.project) || clean(s.project) || 'ללא פרויקט';
-    // (1.163) רשימה עם קב"ט (ירושלים כללי): תיקיית הקב"ט מעל השכונה בפרויקט שלה
+    // (1.163) רשימה עם מפקח עבודה (ירושלים כללי): תיקיית מפקח העבודה מעל השכונה בפרויקט שלה
     const kabRow = () => [...sel.values()].find(x => kabatOn(x.L)) || null;
     const kabOf = p => { const x = kabRow(); return x && projOf(x) === p ? kabatOfRow(x.L, x.r) || NO_KABAT : ''; };
     function drawPaths() {

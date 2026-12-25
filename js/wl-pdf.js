@@ -45,7 +45,7 @@
     const seen = new Set();
     const base = (opt.all || shownRows).filter(r => r.sid && !r.deleted && stateOf(r).k !== 'todo' && !seen.has(r.sid) && seen.add(r.sid));
     const sel = new Set(base.map(r => r.id));
-    // סינון ומיון בתוך החלון: לפי כל עמודה של הרשימה (קב"ט, שכונה, סוג מוסד…). סינון שעל הטבלה עובר לכאן בפתיחה
+    // סינון ומיון בתוך החלון: לפי כל עמודה של הרשימה (מפקח עבודה, שכונה, סוג מוסד…). סינון שעל הטבלה עובר לכאן בפתיחה
     const cols = l.cols.filter(c => base.some(r => clean(r.cells[c.id])));
     const colsOrd = [...cols.filter(c => !(opt.hide || []).includes(c.id)), ...cols.filter(c => (opt.hide || []).includes(c.id))];
     const vOf = (r, cid) => clean(r.cells[cid]);
@@ -105,7 +105,7 @@
     }
     function drawFilters(openCid) {
       const colSel = h('select', { class: 'in', style: 'flex:1;min-width:150px', 'aria-label': 'סינון לפי עמודה', onchange: e => { if (e.target.value) drawFilters(e.target.value); } },
-        h('option', { value: '' }, '🔽 סינון לפי עמודה (קב"ט, שכונה…)'), ...colsOrd.map(c => h('option', { value: c.id }, c.name + (dfilt[c.id] ? ' ⧩' : ''))));
+        h('option', { value: '' }, '🔽 סינון לפי עמודה (מפקח עבודה, שכונה…)'), ...colsOrd.map(c => h('option', { value: c.id }, c.name + (dfilt[c.id] ? ' ⧩' : ''))));
       const sortSel = h('select', { class: 'in', style: 'flex:1;min-width:150px', 'aria-label': 'מיון', onchange: e => {
         const [cid, dir] = e.target.value.split('|'); dsort = cid ? { col: cid, dir: +dir } : null; refresh(); } },
         h('option', { value: '', selected: !dsort || null }, '↕ מיון: כמו בטבלה'),
@@ -254,7 +254,7 @@
     const ov = h('div', { class: 'modal', onclick: e => { if (e.target === ov) close(); } },
       h('div', { class: 'card stack', style: 'max-width:620px;width:96%;max-height:92vh;display:flex;flex-direction:column' },
         h('h2', { style: 'margin:0;font-size:20px' }, mode === 'mail' ? 'שליחת כמה סקרים במייל' : opt.only === 'mgr' ? 'דוח מנהלים' : 'הורדת קבצים של כמה סקרים'),
-        h('div', { class: 'muted small' }, 'סמן את הסקרים. אפשר לסנן ולמיין לפי כל עמודה (קב"ט, שכונה…); הסינון שעל הטבלה כבר מופעל כאן. הקבצים נוצרים לפי הסדר שבחלון. נכללים גם סקרים שעוד לא נעשה להם "סיום סקר".'),
+        h('div', { class: 'muted small' }, 'סמן את הסקרים. אפשר לסנן ולמיין לפי כל עמודה (מפקח עבודה, שכונה…); הסינון שעל הטבלה כבר מופעל כאן. הקבצים נוצרים לפי הסדר שבחלון. נכללים גם סקרים שעוד לא נעשה להם "סיום סקר".'),
         base.length ? filtBox : null,
         base.length ? h('div', { class: 'row' }, h('button', { class: 'btn', onclick: () => setAll(true) }, '☑ סמן הכל'), h('button', { class: 'btn', onclick: () => setAll(false) }, '☐ נקה הכל'), count) : null,
         listEl,
@@ -312,7 +312,7 @@
   }
 
   // שינוי מקום בסדר הנסיעה (מהטבלה, מהרשימה או מהמפה)
-  // inSeq (1.269): רק חלק מהמסלול (קב"ט אחד / רשימת משנה): המספרים 1..n של החלק, והתחנות שלו מתחלפות רק במקומות שלהן במסלול המלא
+  // inSeq (1.269): רק חלק מהמסלול (מפקח עבודה אחד / רשימת משנה): המספרים 1..n של החלק, והתחנות שלו מתחלפות רק במקומות שלהן במסלול המלא
   function moveInRoute(l, id, pos, inSeq) {
     const sq = inSeq ? l.route.filter(inSeq) : l.route.slice(), slots = sq.map(x => l.route.indexOf(x)), i = sq.indexOf(id);
     if (i < 0 || !(pos >= 1)) return false;
