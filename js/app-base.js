@@ -108,27 +108,44 @@
   // (1.223, ori) ביטול/חזרה (js/undo.js): הסקר הפתוח נערך במקום, הקלדה שממתינה נשמרת קודם, ואחרי ביטול המסך מצויר מחדש
   if (window.Undo) Object.assign(Undo, { openSurvey: id => (cur && cur.id === id ? cur : null), flush: () => saveNow(), onApplied: () => route() });
 
-  // תמונה מלאה: מהטאבלט, ואם כבר פונתה אחרי "סיום סקר" — מגוגל דרייב
+  // תמונה שלא בטאבלט: מגוגל דרייב, ואם היא כבר לא שם (או שהדרייב לא זמין) — מהבוט בטלגרם. null = לא נמצאה באף אחד מהם
+  const cloudHas = p => !!(p.odId || TGRead.ref(p));
+  async function cloudPhoto(p, small) {
+    let err = null;
+    for (const get of [() => p.odId && OD.download(p.odId), () => TGRead.photo(p, small)]) {
+      try { const b = await get(); if (b) return b; } catch (e) { err = err || e; }
+    }
+    if (err) throw err;
+    return null;
+  }
+  // תמונה שהועתקה לסקר אחר: שומרת את הקישור להודעה המקורית בטלגרם (tgSrc), כדי שתימצא גם אחרי שנמחקה מהדרייב
+  function keepTgSrc(np, p) {
+    const src = TGRead.ref(p);
+    if (src) np.tgSrc = src; else delete np.tgSrc;
+    delete np.tgNo;
+    delete np.tgMsgId; delete np.tgVer; delete np.tgCaption;
+  }
+  // תמונה מלאה: מהטאבלט, ואם כבר פונתה אחרי "סיום סקר" — מהענן
   async function photoBlob(s, id) {
     const d = await DB.getPhoto(id);
     if (d && d.blob) return d.blob;
     const meta = (s || cur).trees.flatMap(t => t.photos || []).find(p => p.id === id);
-    if (!meta || !meta.odId) return null;
-    return OD.download(meta.odId);
+    return meta ? cloudPhoto(meta) : null;
   }
 
   async function thumbUrl(photoId) {
     if (thumbUrls.has(photoId)) return thumbUrls.get(photoId);
     let p = await DB.getPhoto(photoId);
+    const inSurvey = () => cur && cur.trees.flatMap(t => t.photos || []).find(x => x.id === photoId);
     if (!p) {
       // סקר ששוחזר מגיבוי בלי קובצי התמונות (הם כבר בגוגל דרייב): רשומה ריקה, והתמונה נטענת מהדרייב
-      const meta = cur && cur.trees.flatMap(t => t.photos || []).find(x => x.id === photoId);
-      if (!meta || !meta.odId) return '';
+      const meta = inSurvey();
+      if (!meta || !cloudHas(meta)) return '';
       p = { id: photoId, thumb: null, w: meta.w, h: meta.h, cloud: true };
     }
     if (!p.thumb && !p.blob) { // סקר שנפתח מהענן: התמונה הממוזערת נוצרת פעם אחת ונשמרת
       try {
-        const big = await photoBlob(cur, photoId);
+        const meta = inSurvey(), big = meta && await cloudPhoto(meta, true);
         if (!big) return '';
         p.thumb = await makeThumb(big);
         await DB.putPhoto(p);

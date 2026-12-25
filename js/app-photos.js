@@ -241,10 +241,11 @@
   // (odShared) גם כשהיא נמצאת בטאבלט, כדי שלא תעלה לדרייב פעם נוספת. null = אין לתמונה קובץ בשום מקום
   async function copyPhoto(p, extra) {
     const np = Object.assign({}, p, { id: uid() }, extra);
-    delete np.odName; delete np.tgMsgId; delete np.tgVer;
+    delete np.odName; keepTgSrc(np, p);
     const d = await DB.getPhoto(p.id), here = !!(d && d.blob);
     if (p.odId && (!here || (p.ver || 0) === (p.odVer || 0))) np.odShared = true;
     else if (here) { delete np.odId; delete np.odVer; delete np.odShared; } // עוד לא בענן: תעלה לתיקיית הסקר החדש
+    else if (np.tgSrc) np.odShared = true; // רק בטלגרם
     else return null;
     await DB.putPhoto(here ? Object.assign({}, d, { id: np.id }) : { id: np.id, thumb: d && d.thumb, w: p.w, h: p.h, cloud: true });
     return np;
@@ -269,8 +270,8 @@
     const rec = await DB.getPhoto(p.id);
     if (!rec) return;
     if (!rec.blob) { // התמונה פונתה מהטאבלט: מורידים אותה מגוגל דרייב
-      try { rec.blob = await photoBlob(cur, p.id); } catch (e) { toast('לא ניתן לטעון את התמונה מגוגל דרייב: ' + e.message, 4000); return; }
-      if (!rec.blob) return;
+      try { rec.blob = await photoBlob(cur, p.id); } catch (e) { toast('לא ניתן לטעון את התמונה מהענן: ' + e.message, 4000); return; }
+      if (!rec.blob) { toast('התמונה לא נמצאה בגוגל דרייב ולא בטלגרם', 4000); return; }
     }
     const orig = rec.orig || rec.blob;
     let strokes = await Annotate.open(orig, rec.strokes || [], { saveLabel: 'שמור', cancelLabel: 'ביטול',
@@ -287,6 +288,7 @@
     p.ver = (p.ver || 0) + 1; // מסמן שצריך להחליף את התמונה בטלגרם ובגוגל דרייב
     // תמונה מהסקר הקודם ששונתה: הופכת לתמונה של הסקר הזה. נשלחת לטלגרם כתמונה חדשה ונשמרת בתיקייה של הסקר הזה,
     // והתמונה הישנה (בטלגרם ובקובץ של הסקר הקודם) לא משתנה
+    delete p.tgSrc; if (TGRead.linked(p)) p.tgNo = true; // ההודעה בטלגרם היא של התמונה לפני הציור
     if (p.fromOld) { delete p.fromOld; delete p.tgMsgId; delete p.tgVer; }
     if (p.odShared) { delete p.odShared; delete p.odId; delete p.odName; delete p.odVer; }
     await saveNow();

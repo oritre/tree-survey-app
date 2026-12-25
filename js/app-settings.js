@@ -79,6 +79,28 @@
         st)));
   }
 
+  // קריאת תמונות בחזרה מהבוט (js/tgread.js): מפתחות מ-my.telegram.org, פעם אחת לכל המכשירים
+  async function tgReadBox(token, chat) {
+    const idIn = h('input', { class: 'in', value: await DB.getKV('tgApiId', ''), placeholder: 'api_id (מספר)', dir: 'ltr', inputmode: 'numeric', autocomplete: 'off' });
+    const hashIn = h('input', { class: 'in', value: await DB.getKV('tgApiHash', ''), placeholder: 'api_hash', dir: 'ltr', autocomplete: 'off' });
+    const st = h('div', { class: 'small', role: 'status' }, (await TGRead.ready()) ? '✓ האפליקציה יכולה להביא תמונות ישנות מהבוט' : '');
+    return h('details', {}, h('summary', {}, 'הבאת תמונות ישנות מהבוט'),
+      h('div', { class: 'stack' },
+        h('div', { class: 'small' }, 'נכנסים ל-my.telegram.org, בוחרים API development tools, ומעתיקים משם את api_id ואת api_hash.'),
+        field('api_id', idIn), field('api_hash', hashIn),
+        h('button', { class: 'btn', onclick: async () => {
+          const apiId = idIn.value.trim(), apiHash = hashIn.value.trim();
+          if (!/^\d{4,12}$/.test(apiId) || !/^[0-9a-f]{32}$/i.test(apiHash)) { st.textContent = 'api_id הוא מספר, ו-api_hash הוא 32 אותיות ומספרים.'; return; }
+          st.textContent = 'בודק…';
+          try {
+            await TGRead.test({ apiId, apiHash, token, chat });
+            await DB.setKV('tgApiId', apiId); await DB.setKV('tgApiHash', apiHash);
+            Sync.settingsChanged();
+            st.textContent = '✓ מחובר. האפליקציה יכולה להביא תמונות ישנות מהבוט';
+          } catch (e) { st.textContent = 'החיבור נכשל: ' + (/API_ID/.test(e.text || e.message) ? 'api_id או api_hash לא נכונים' : e.message); }
+        } }, 'שמור ובדוק'), st));
+  }
+
   async function renderSettings() {
     const app = $('#app');
     const token = await DB.getKV('tgToken', '');
@@ -187,7 +209,8 @@
               await DB.setKV('tgToken', ''); await DB.setKV('tgChat', ''); await DB.setKV('tgChatName', ''); Sync.settingsChanged(); renderSettings();
             } }, 'נתק') : null),
           h('div', { class: 'muted small' }, 'הטוקן נשמר גם בגוגל דרייב, כך שבכל מכשיר שמתחבר לגוגל דרייב הטלגרם מתחבר לבד. החלפת טוקן כאן מעדכנת את כל המכשירים.'),
-          tgStatus),
+          tgStatus,
+          token && chat ? await tgReadBox(token, chat) : null),
         h('div', { class: 'card stack' },
           h('h2', { style: 'margin:0;font-size:20px' }, 'גוגל דרייב'),
           h('div', { class: 'muted small' }, `ה-PDF של סקר בטיחות (וקובצי סקר לבנייה) נשמרים בתיקיית הדוחות, בשתי תיקיות ראשיות: "${Sync.TYPE_DIRS.safety}" (תיקייה לכל פרויקט, ובתוכה מפקח עבודה ושכונה לפי הרשימה) ו"${Sync.TYPE_DIRS.build}" (תיקייה לכל פרויקט, ובתוכה תיקייה לכל סקר). הנתונים, התמונות וההגדרות המשותפות נשמרים בתיקייה "גיבוי אפליקציית סקרי עצים".`),

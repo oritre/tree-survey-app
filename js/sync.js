@@ -70,7 +70,7 @@
     for (const t of Core.sortTrees(s.trees)) {
       for (const p of t.photos || []) {
         if (!t.photos.includes(p)) continue; // נמחקה בינתיים
-        if (p.fromOld) continue; // תמונה מהסקר הקודם: כבר לא חדשה, לא שולחים לטלגרם
+        if (p.fromOld || p.tgSrc) continue; // תמונה מהסקר הקודם: כבר לא חדשה, לא שולחים לטלגרם
         const cap = caption(s, t, p);
         if (!p.tgMsgId) {
           const d = await DB.getPhoto(p.id);
@@ -547,7 +547,7 @@
     for (const t of Core.sortTrees(s.trees)) { let k = 1; for (const p of t.photos || []) jobs.push({ t, p, name: photoFileName(t, p, k++, s, used) }); }
     let lost = false;
     const uploadNew = async ({ t, p, name }) => {
-      if (lost || p.odId) return;
+      if (lost || p.odId || onlyTg(p)) return;
       const d = await DB.getPhoto(p.id);
       if (!d || !d.blob) { await noBlob(s, t, p, name); return; }
       const ver = p.ver || 0;
@@ -882,7 +882,9 @@
   const dayKey = t => { const d = new Date(t || 0); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
   const preparing = new Set(); // סקרים שהאקסל וה-PDF שלהם נבנים עכשיו אחרי "סיום סקר"
-  const allInCloud = s => s.trees.every(t => (t.photos || []).every(p => p.odLost || (p.odId && (p.ver || 0) === (p.odVer || 0))));
+  // תמונה מסקר קודם שנשארה רק בטלגרם (הקובץ בדרייב כבר נמחק): לא מחכים שתעלה
+  const onlyTg = p => !!(p.odShared && !p.odId && p.tgSrc);
+  const allInCloud = s => s.trees.every(t => (t.photos || []).every(p => p.odLost || onlyTg(p) || (p.odId && (p.ver || 0) === (p.odVer || 0))));
 
   // (1.257.1, ori: "גן פת" נתקע ב"ממתין להעלאה" ימים) תמונה בלי סימון שעלתה ובלי הקובץ המלא בטאבלט: לא הייתה עולה אף פעם,
   // ו"סיום סקר" חיכה לה לנצח. אם קובץ באותו שם כבר בתיקיית התמונות של הסקר (עלה פעם והסימון אבד) — מסמנים אותו.
@@ -915,7 +917,7 @@
     const tgOn = !!(await DB.getKV('tgChat', ''));
     for (const t of s.trees) for (const p of t.photos || []) {
       if (!p.odId || (p.ver || 0) !== (p.odVer || 0)) continue;
-      if (tgOn && !p.fromOld && (!p.tgMsgId || (p.ver || 0) !== (p.tgVer || 0))) continue;
+      if (tgOn && !p.fromOld && !p.tgSrc && (!p.tgMsgId || (p.ver || 0) !== (p.tgVer || 0))) continue;
       const d = await DB.getPhoto(p.id);
       if (d && d.blob) await DB.putPhoto({ id: d.id, thumb: d.thumb, w: d.w, h: d.h, strokes: d.strokes, cloud: true });
     }
@@ -996,17 +998,24 @@
   // הגדרות משותפות לכל המכשירים (טוקן הטלגרם והצ'אט), בקובץ בתיקיית הגיבוי בגוגל דרייב.
   // מה שעודכן אחרון (בטאבלט או בענן) הוא שקובע
   const SETTINGS = 'הגדרות משותפות.json';
+  let tgLinksRead = false;
   let settingsSynced = false, settingsAt = 0; // נבדק שוב כל 3 דקות, כדי ששינוי במכשיר אחר יגיע גם בלי לפתוח מחדש
   async function syncSettings() {
     const r = await backupRoot();
     const cloud = (await OD.readJson(r, SETTINGS)) || {};
-    const local = { tgToken: await DB.getKV('tgToken', ''), tgChat: await DB.getKV('tgChat', ''), tgChatName: await DB.getKV('tgChatName', ''), tgUpdated: await DB.getKV('tgUpdated', 0) };
+    const local = { tgToken: await DB.getKV('tgToken', ''), tgChat: await DB.getKV('tgChat', ''), tgChatName: await DB.getKV('tgChatName', ''), tgUpdated: await DB.getKV('tgUpdated', 0), tgApiId: await DB.getKV('tgApiId', ''), tgApiHash: await DB.getKV('tgApiHash', '') };
+    // מכשיר שקיבל את עדכון הטלגרם כשעוד היה בגרסה ישנה, שלא הכירה את מפתחות הקריאה (tgApi…)
+    if (cloud.tgApiId && !local.tgApiId && cloud.tgUpdated === local.tgUpdated) for (const k of ['tgApiId', 'tgApiHash']) await DB.setKV(k, local[k] = cloud[k]);
     if ((cloud.tgUpdated || 0) > local.tgUpdated) {
-      for (const k of ['tgToken', 'tgChat', 'tgChatName', 'tgUpdated']) await DB.setKV(k, cloud[k] != null ? cloud[k] : '');
+      for (const k of ['tgToken', 'tgChat', 'tgChatName', 'tgUpdated', 'tgApiId', 'tgApiHash']) await DB.setKV(k, cloud[k] != null ? cloud[k] : '');
       log('info', cloud.tgToken ? 'הגדרות הטלגרם נטענו מהענן' : 'הטלגרם נותק במכשיר אחר');
     } else if (local.tgUpdated > (cloud.tgUpdated || 0) || (!cloud.tgUpdated && local.tgToken)) {
       if (!local.tgUpdated) { local.tgUpdated = Date.now(); await DB.setKV('tgUpdated', local.tgUpdated); }
       await OD.upload(r, SETTINGS, new Blob([JSON.stringify(Object.assign(cloud, local))], { type: 'application/json' }), true);
+    }
+    if (!tgLinksRead && (await DB.getKV('tgChat', ''))) { // פעם אחת בכל פתיחה
+      const f = await OD.readJson(r, 'קישורי טלגרם.json').catch(() => undefined);
+      if (f !== undefined) { tgLinksRead = true; await root.TGRead.setLinks(f); }
     }
     await syncLists(r, cloud);
     await syncParking(r, cloud);
@@ -1368,8 +1377,8 @@
       const s = live(s0);
       if (s.deleted) { if (odOn) od++; continue; }
       for (const t of s.trees) for (const p of t.photos || []) {
-        if (tgOn && !p.fromOld && (!p.tgMsgId || (p.ver || 0) !== (p.tgVer || 0))) tg++;
-        if (odOn && !p.odLost && (!p.odId || (p.ver || 0) !== (p.odVer || 0))) od++;
+        if (tgOn && !p.fromOld && !p.tgSrc && (!p.tgMsgId || (p.ver || 0) !== (p.tgVer || 0))) tg++;
+        if (odOn && !p.odLost && !onlyTg(p) && (!p.odId || (p.ver || 0) !== (p.odVer || 0))) od++;
       }
       if (odOn && s.trees.length && (s.odDataHash !== hashSurvey(s) || (s.odSyncHash !== syncHash(s) && s.odDataId))) od++;
       if (odOn && s.finishPending) od++;
@@ -1577,7 +1586,7 @@
     reportPath, splitRoot, kabatStrays, placePending, projDir, projNames, legacyProjects, TYPE_DIRS, _reportFolder: reportFolder,
     // (1.155) אחרי שינוי שכונה / רשימה / פרויקט: מעבירים עכשיו את הקבצים שכבר עלו (בלי להעלות מחדש)
     async relocate(s) { if (!navigator.onLine || !(await OD.connected()) || isBuild(s) || !s.odReportDir) return 0; return relocate(s); },
-    cloudIndex, findLost, allInCloud, freeLocal, updateMarks, log, hashSurvey, loadSurvey, mergeSurvey,
+    cloudIndex, findLost, allInCloud, freeLocal, updateMarks, log, onlyTg, hashSurvey, loadSurvey, mergeSurvey,
     // לפני פתיחת סקר: מושכים את הגרסה האחרונה מהענן (עד כמה שניות), על אותו עותק שהגיבוי מחזיק
     async refresh(id) {
       if (!navigator.onLine || running || !(await OD.connected())) return null;
@@ -1598,8 +1607,8 @@
       const ph = s.trees.flatMap(t => t.photos || []);
       return {
         photos: ph.length,
-        tg: tgOn ? ph.filter(p => !p.fromOld && !p.tgMsgId || (p.ver || 0) !== (p.tgVer || 0)).length : null,
-        od: odOn ? ph.filter(p => !p.odId || (p.ver || 0) !== (p.odVer || 0)).length : null,
+        tg: tgOn ? ph.filter(p => !p.tgSrc && !p.fromOld && !p.tgMsgId || (p.ver || 0) !== (p.tgVer || 0)).length : null,
+        od: odOn ? ph.filter(p => !onlyTg(p) && !p.odId || (p.ver || 0) !== (p.odVer || 0)).length : null,
         data: odOn ? s.odDataHash === hashSurvey(s) : null,
       };
     },

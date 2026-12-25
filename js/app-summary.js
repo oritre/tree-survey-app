@@ -5,7 +5,11 @@
   async function mapThumb(s, p) {
     const rec = await DB.getPhoto(p.id);
     if (rec && (rec.thumb || rec.blob)) return rec.thumb || await makeThumb(rec.blob);
-    return p.odId && navigator.onLine && await OD.connected() ? OD.thumb(p.odId) : null;
+    if (!navigator.onLine) return null;
+    const g = p.odId && await OD.connected() ? await OD.thumb(p.odId) : null;
+    if (g) return g;
+    const b = await TGRead.photo(p, true).catch(() => null);
+    return b ? makeThumb(b) : null;
   }
   // מפה כדף אינטרנט אחד: מורידים/משתפים, ונשמרת גם בתיקיית הפרויקט בגוגל דרייב. מחזיר הודעה למשתמש
   async function shareMap(surveys, title, onProgress) {
