@@ -1,8 +1,8 @@
 // סנכרון ברקע כשיש קליטה: גיבוי כל התמונות לטלגרם ושמירת הסקרים בגוגל דרייב
 (function (root) {
   'use strict';
-  // נתוני הסקר עולים לגוגל דרייב אחרי כל שינוי (קובץ קטן). ה-PDF עולה רק ב"סיום סקר" (בלי אקסל, 1.279)
-  // או בלחיצה על "העלה אקסל לענן", כי הם כוללים את כל התמונות ועולים הרבה גלישה.
+  // נתוני הסקר עולים לגוגל דרייב אחרי כל שינוי (קובץ קטן). ה-PDF עולה רק ב"סיום סקר", כי הוא כולל את
+  // כל התמונות. סקר בטיחות לא מעלה אקסל בכלל (ori, 1.284), רק סקר לבנייה מהכפתורים שלו.
   const INDEX = 'אינדקס סקרים.json'; // רשימת כל הסקרים בענן, לחיפוש לפי סמל, שם, רחוב ועיר
 
   let running = false, again = false, timer = null;
@@ -528,8 +528,8 @@
           const vf = await OD.folder(s.odFolderId, 'גרסאות קודמות');
           const tag = `לפני עריכה ${s.snapshotFrom.split("-").reverse().join(".")}`;
           await OD.upload(vf, `נתוני סקר - ${tag}.json`, blob, true);
-          // גם האקסל וה-PDF שכבר הופקו, כי "סיום סקר" הבא ידרוס אותם באותו שם
-          try {
+          // סקר לבנייה: גם האקסל שכבר הופק, כי ההעלאה הבאה תדרוס אותו באותו שם
+          if (isBuild(s)) try {
             for (const it of await OD.children(s.odFolderId)) {
               if (it.file && /\.(xlsm|xlsx)$/i.test(it.name)) await OD.copy(it.id, vf, `${tag} - ${it.name}`);
             }
@@ -643,7 +643,7 @@
     // (אם ה-PDF עוד מוכן בטאבלט אחרי הלחיצה, מחכים לו במקום לבנות אותו פעם שנייה)
     if (s.finishPending && allInCloud(s) && !preparing.has(s.id)) {
       // ori (1.112.0): סקר לבנייה מסתיים בלי אקסל ו-PDF, רק הסימונים על המדידה (DXF). אקסל או PDF מורידים מ"הפקת דוח"
-      if (isBuild(s)) await uploadMarks(s); else await uploadReport(s, { pdf: true, noXl: true });
+      if (isBuild(s)) await uploadMarks(s); else await uploadReport(s, { pdf: true });
       s.finishPending = false; s.finished = true; s.finishedAt = Date.now();
       await DB.putSurvey(s, false);
       await pushData(s); // שאר המכשירים יראו מיד שהסקר הסתיים
@@ -1253,8 +1253,8 @@
     const clean = twoSets ? Object.assign({}, s, { inclRef: false }) : s;
     // האקסל וה-PDF שהוכנו כבר בלחיצה על "סיום סקר" (בזמן שהתמונות עלו), אם הסקר לא השתנה מאז
     const hash = hashSurvey(s);
-    // (1.279, ori) "סיום סקר" בסקר בטיחות: רק PDF לתיקיות הדוחות, בלי אקסל. האקסל עולה רק בכפתור "⬆ העלה אקסל לענן"
-    const xl = !(opts && opts.noXl);
+    // (1.279, ori) "סיום סקר" בסקר בטיחות: רק PDF לתיקיות הדוחות, בלי אקסל. (1.284) גם אין כפתור שמעלה אותו
+    const xl = isBuild(s);
     const ready = xl ? await DB.getKV('xlsm:' + s.id, null) : null;
     const r = !xl ? null : !twoSets && ready && ready.hash === hash && ready.blob ? ready : await root.App.buildReport(clean);
     // ה-PDF מוכן לפני ההעלאה, כדי שהאקסל וה-PDF יעלו לגוגל דרייב ביחד ולא אחד אחרי השני
