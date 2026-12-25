@@ -9,6 +9,7 @@
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
   const extOf = n => ((/\.([a-z0-9]{1,5})$/i.exec(n || '') || [])[1] || '').toLowerCase();
   const kindOf = d => {
+    if (d.url) return 'link'; // (1.281) גוגל שיטס / דוקס: נפתח חי בגוגל, אין קובץ מקומי (gdoclink.js)
     const e = extOf(d.name), t = d.type || '';
     if (/^(dwg|dxf|dwf|dwfx)$/.test(e)) return 'plan'; // מדידה (1.267, לפני הסוג: DXF מגיע לפעמים כ-image/vnd.dxf). נפתחת במסך המדידה כשיש opts.openPlan
     if (e === 'pdf' || t === 'application/pdf') return 'pdf';
@@ -20,6 +21,8 @@
     return 'other';
   };
   const ICON = { pdf: '📕', image: '🖼', excel: '📗', csv: '📗', word: '📘', text: '📄', plan: '📐', other: '📎' };
+  const iconOf = d => d.url ? GDocLink.icon(d) : ICON[kindOf(d)];
+  const sizeOf = d => d.url ? GDocLink.label(d) + ' · קישור לקובץ החי' : sizeText(d.size || 0);
   const sizeText = b => b > 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB';
   const live = l => (l.docs || []).filter(d => !d.deleted);
 
@@ -39,6 +42,7 @@
     return b;
   }
   async function getBlob(d) {
+    if (d.url) throw new Error('זה קישור לקובץ בגוגל, אין קובץ להורדה');
     const b = await localBlob(d);
     if (b) return b;
     if (!d.gid) throw new Error('הקובץ עוד לא הועלה לדרייב מהמכשיר שבו הוסף');
@@ -68,6 +72,7 @@
       if (navigator.onLine === false || !(await OD.connected())) return;
       let dir = null, changed = false;
       for (const d of live(l)) {
+        if (d.url) continue;
         try {
           if (!d.gid) {
             const b = await localBlob(d); if (!b) continue;
@@ -93,6 +98,42 @@
       l.docs.push(d);
     }
     await save(l);
+  }
+
+  // (1.281, ori) מסמכים שהם קישור לקובץ חי בגוגל. בלי gid: שינוי שם ומחיקה כאן לא נוגעים בקובץ בדרייב
+  async function addLinks(l, links, save, names) {
+    l.docs = l.docs || [];
+    let n = 0;
+    for (const [i, x] of links.entries()) {
+      if (live(l).some(d => d.url && (GDocLink.parse(d.url) || {}).id === x.id)) continue;
+      l.docs.push({ id: uid(), name: (names && names[i]) || x.name, type: x.type || '', url: x.url, size: 0, added: Date.now(), u: Date.now() });
+      n++;
+    }
+    if (n) await save(l);
+    return n;
+  }
+  // כמה קבצים בגוגל באותו שם: בוחרים אחד (null = ביטול)
+  function chooseLink(name, links) {
+    const { h } = U();
+    return new Promise(done => {
+      const end = v => { ov.remove(); window.removeEventListener('hashchange', cancel); done(v); };
+      const cancel = () => end(null);
+      const ov = h('div', { class: 'modal', onclick: e => { if (e.target === ov) cancel(); } },
+        h('div', { class: 'card stack', style: 'max-width:640px;width:96%' },
+          h('h2', { style: 'margin:0;font-size:20px' }, `יש ${links.length} קבצים בשם "${name}". איזה להוסיף?`),
+          h('div', { class: 'stack', style: 'max-height:55vh;overflow:auto;gap:6px' }, links.map(x => {
+            const where = h('span', { class: 'muted small' }, '');
+            const parent = x.item && (x.item.parents || [])[0];
+            const when = x.item && x.item.lastModifiedDateTime ? 'עודכן ' + new Date(x.item.lastModifiedDateTime).toLocaleString('he-IL', { dateStyle: 'short', timeStyle: 'short' }) : '';
+            where.textContent = when;
+            if (parent) OD.folderPath(parent, 3).then(p => { where.textContent = [p.join(' / '), when].filter(Boolean).join(' · '); }).catch(() => {});
+            return h('div', { class: 'wl-doc' }, h('button', { class: 'wl-doc-open', onclick: () => end(x) },
+              h('span', { class: 'wl-doc-ic', 'aria-hidden': 'true' }, GDocLink.icon(x)), h('span', { class: 'wl-doc-name', dir: 'auto' }, x.name), where));
+          })),
+          h('button', { class: 'btn', onclick: cancel }, 'ביטול')));
+      window.addEventListener('hashchange', cancel);
+      document.body.append(ov);
+    });
   }
 
   // (1.203) אקסל המקור: הקובץ שממנו נוצרה הרשימה נשמר אוטומטית במסמכים שלה (מזהה קבוע לכל רשימה, כדי ששני מכשירים לא יוסיפו אותו פעמיים)
@@ -135,6 +176,7 @@
     let ok = 0; const bad = [];
     for (const { d: src, list } of picks) {
       try {
+        if (src.url) { l.docs.push({ id: uid(), name: src.name, type: src.type || '', url: src.url, size: 0, added: Date.now(), u: Date.now(), src: src.id, from: list.name || '' }); ok++; continue; }
         const b = await getBlob(src);
         const d = { id: uid(), name: src.name, type: src.type || b.type || '', size: src.size || b.size, added: Date.now(), u: Date.now(), src: src.id, from: list.name || '' };
         await DB.setKV(KEY(d.id), b);
@@ -176,9 +218,9 @@
         ...xs.map(x => h('div', { class: 'wl-doc' + (x.have ? ' muted' : '') },
           h('label', { class: 'wl-doc-open', style: 'cursor:' + (x.have ? 'default' : 'pointer') },
             h('input', { type: 'checkbox', checked: chosen.has(x), disabled: x.have, onchange: e => { e.target.checked ? chosen.add(x) : chosen.delete(x); draw(); } }),
-            h('span', { class: 'wl-doc-ic', 'aria-hidden': 'true' }, ICON[kindOf(x.d)]),
+            h('span', { class: 'wl-doc-ic', 'aria-hidden': 'true' }, iconOf(x.d)),
             h('span', { class: 'wl-doc-name', dir: 'auto' }, x.d.name),
-            h('span', { class: 'muted small' }, x.have ? 'כבר ברשימה הזו' : sizeText(x.d.size || 0))),
+            h('span', { class: 'muted small' }, x.have ? 'כבר ברשימה הזו' : sizeOf(x.d))),
           h('button', { class: 'icon-btn', title: 'הצג', 'aria-label': 'הצג: ' + x.d.name, onclick: () => open(x.d) }, '👁'))))));
     }
     const ov = h('div', { class: 'modal wl-docs-pick', onclick: e => { if (e.target === ov) close(); } },
@@ -224,6 +266,12 @@
   }
 
   async function open(d) {
+    if (d.url) { // לפני כל await, כדי שהדפדפן לא יחסום את החלון
+      if (!GDocLink.parse(d.url)) U().toast('הקישור של המסמך לא תקין', 4000);
+      else if (navigator.onLine === false) U().toast('זה קובץ חי בגוגל, צריך קליטה כדי לפתוח אותו', 4000);
+      else window.open(d.url, '_blank', 'noopener');
+      return;
+    }
     let blob;
     try { blob = await getBlob(d); } catch (e) { U().toast(e.message, 4500); return; }
     const { body, cleanup, h, share } = overlay(d, blob);
@@ -475,12 +523,11 @@
     const many = ls.length > 1;
     const close = () => { ov.remove(); window.removeEventListener('hashchange', close); };
     const item = d => {
-      const k = kindOf(d);
       return h('div', { class: 'wl-doc' },
         h('button', { class: 'wl-doc-open', title: 'פתח', onclick: ev => { const b = ev.currentTarget; b.disabled = true; open(d).finally(() => { b.disabled = false; }); } },
-          h('span', { class: 'wl-doc-ic', 'aria-hidden': 'true' }, ICON[k]),
+          h('span', { class: 'wl-doc-ic', 'aria-hidden': 'true' }, iconOf(d)),
           h('span', { class: 'wl-doc-name', dir: 'auto' }, d.name),
-          h('span', { class: 'muted small' }, sizeText(d.size || 0))));
+          h('span', { class: 'muted small' }, sizeOf(d))));
     };
     const all = ls.flatMap(x => live(x));
     const list = h('div', { class: 'wl-doc-list', style: 'max-height:60vh;overflow:auto' }, ls.flatMap(x => {
@@ -537,28 +584,28 @@
       };
       const item = d => {
         const k = kindOf(d);
-        const pending = !d.gid;
+        const pending = !d.gid && !d.url;
         const plan = opts.openPlan && k === 'plan';
         const marked = (d.trees || []).length;
         return h('div', { class: 'wl-doc' },
           h('button', { class: 'wl-doc-open', title: plan ? 'פתח במסך המדידה' : 'פתח', onclick: ev => { const b = ev.currentTarget; if (plan) return asPlan(b, d); b.disabled = true; open(d).finally(() => { b.disabled = false; }); } },
-            h('span', { class: 'wl-doc-ic', 'aria-hidden': 'true' }, ICON[k]),
+            h('span', { class: 'wl-doc-ic', 'aria-hidden': 'true' }, iconOf(d)),
             h('span', { class: 'wl-doc-name', dir: 'auto' }, d.name),
-            h('span', { class: 'muted small' }, sizeText(d.size || 0) + (marked ? ` · ${marked} עצים סומנו במדידה` : '') + (d.source ? (d.built ? ' · אקסל הרשימה (נבנה מהשורות ברשימה)' : ' · האקסל שממנו נוצרה הרשימה') : '') + (d.from ? ' · מהרשימה ' + d.from : '') + (pending ? ' · ממתין לגיבוי בדרייב' : ''))),
-          opts.openPlan && !plan && PLANABLE.test(d.name || '') ? h('button', { class: 'icon-btn', title: 'פתח כמדידה (סימון וספירת עצים, מרחקים, תצלום אוויר)', 'aria-label': 'פתח כמדידה: ' + d.name, onclick: ev => asPlan(ev.currentTarget, d) }, '📐') : '',
-          h('button', { class: 'icon-btn', title: 'הורדה למכשיר', 'aria-label': 'הורדה: ' + d.name, onclick: async ev => {
+            h('span', { class: 'muted small' }, sizeOf(d) + (marked ? ` · ${marked} עצים סומנו במדידה` : '') + (d.source ? (d.built ? ' · אקסל הרשימה (נבנה מהשורות ברשימה)' : ' · האקסל שממנו נוצרה הרשימה') : '') + (d.from ? ' · מהרשימה ' + d.from : '') + (pending ? ' · ממתין לגיבוי בדרייב' : ''))),
+          opts.openPlan && !plan && !d.url && PLANABLE.test(d.name || '') ? h('button', { class: 'icon-btn', title: 'פתח כמדידה (סימון וספירת עצים, מרחקים, תצלום אוויר)', 'aria-label': 'פתח כמדידה: ' + d.name, onclick: ev => asPlan(ev.currentTarget, d) }, '📐') : '',
+          d.url ? '' : h('button', { class: 'icon-btn', title: 'הורדה למכשיר', 'aria-label': 'הורדה: ' + d.name, onclick: async ev => {
             const b = ev.currentTarget; b.disabled = true;
             try { ui.downloadFile(await getBlob(d), d.name); } catch (e) { ui.toast(e.message || String(e), 5000); } finally { b.disabled = false; }
           } }, '⬇'),
           h('button', { class: 'icon-btn', title: 'שנה שם', 'aria-label': 'שנה שם: ' + d.name, onclick: async () => {
-            const e = extOf(d.name);
+            const e = d.url ? '' : extOf(d.name);
             const n = prompt('שם המסמך', e ? d.name.slice(0, -(e.length + 1)) : d.name);
             if (n == null || !n.trim()) return;
             d.name = ui.safeName(n.trim()) + (e ? '.' + e : ''); d.u = Date.now(); await save(l); draw();
             if (d.gid && await OD.connected().catch(() => false)) OD.rename(d.gid, d.name).catch(() => {});
           } }, '✎'),
           h('button', { class: 'icon-btn', title: 'מחק', 'aria-label': 'מחק: ' + d.name, onclick: async () => {
-            if (!confirm(`למחוק את "${d.name}" ${opts.of || 'מהרשימה'}? (בכל המכשירים. העותק בגוגל דרייב נשאר)`)) return;
+            if (!confirm(`למחוק את "${d.name}" ${opts.of || 'מהרשימה'}? (בכל המכשירים. ${d.url ? 'הקובץ עצמו בגוגל לא נמחק' : 'העותק בגוגל דרייב נשאר'})`)) return;
             d.deleted = Date.now(); d.u = Date.now(); blobs.delete(d.id); DB.delKV(KEY(d.id)).catch(() => {});
             if (opts.onDelete) opts.onDelete(d);
             await save(l); draw();
@@ -575,14 +622,55 @@
       if (!opts.askName) return null;
       const out = [];
       for (const f of files) {
-        const e = extOf(f.name), base = e ? f.name.slice(0, -(e.length + 1)) : (f.name || '');
+        const e = f.url ? '' : extOf(f.name), base = e ? f.name.slice(0, -(e.length + 1)) : (f.name || '');
         const n = prompt('שם המסמך' + (files.length > 1 ? ` (${f.name})` : '') + ', למשל: חוות דעת לכריתה', base);
         if (n == null) return false;
         out.push((ui.safeName(n.trim()) || base || 'מסמך') + (e ? '.' + e : ''));
       }
       return out;
     };
-    const add = async files => { const ns = names(files); if (ns === false) return; await addFiles(l, files, save, ns); open_ = true; draw(); ui.toast(files.length > 1 ? `נוספו ${files.length} מסמכים` : 'המסמך נוסף', 2500); syncDocs(l, save, draw, opts.dir); };
+    // הדבקת קישור כשאי אפשר לזהות לבד: קישור, null = בוטל, false = לא קישור לגוגל
+    const askLink = why => { const t = prompt(why + ' אפשר להדביק כאן את הקישור לקובץ (בגוגל: שיתוף > העתקת הקישור):', ''); return t && t.trim() ? GDocLink.parse(t) || false : null; };
+    // (1.281) links: קישורים לגוגל שנגררו. קיצור .gsheet וכו' הופך לקישור, וקובץ שהמחשב לא נותן לקרוא מקבל הודעה במקום להיכשל בשקט
+    const add = async (files, links) => {
+      try {
+        const good = [], bad = [], found = [...(links || [])];
+        for (const f of files) {
+          if (GDocLink.isShortcut(f)) {
+            const got = await GDocLink.fromShortcut(f);
+            let one = got.length > 1 ? await chooseLink(got[0].name, got) : got[0];
+            if (!got.length) {
+              one = askLink(`לא מצאתי את "${f.name}" בגוגל דרייב.`);
+              if (one === false) bad.push(f.name + ': זה לא קישור לקובץ בגוגל');
+            }
+            if (one) found.push(one);
+          } else if (await (f.size ? f.slice(0, 1) : f).arrayBuffer().then(() => true, () => false)) good.push(f);
+          else bad.push(f.name + ': המחשב לא נותן לקרוא אותו (תיקייה, או קובץ שעוד לא ירד למחשב)');
+        }
+        const ls = [];
+        for (const x of found) ls.push(await GDocLink.describe(x));
+        const all = [...good, ...ls];
+        const ns = all.length ? names(all) : null;
+        if (ns === false) return;
+        if (good.length) await addFiles(l, good, save, ns && ns.slice(0, good.length));
+        const n = good.length + (ls.length ? await addLinks(l, ls, save, ns && ns.slice(good.length)) : 0);
+        if (n) { open_ = true; draw(); }
+        if (bad.length) ui.toast('לא נוסף: ' + bad.join(' · '), 8000);
+        else if (n) ui.toast(n > 1 ? `נוספו ${n} מסמכים` : 'המסמך נוסף', 2500);
+        else if (all.length) ui.toast('המסמך כבר נמצא כאן', 3000);
+        if (good.length) syncDocs(l, save, draw, opts.dir);
+      } catch (e) { console.error(e); ui.toast('לא הצלחתי להוסיף את המסמך: ' + (e.message || e), 7000); }
+    };
+    // dt = ה-dataTransfer של אירוע ה-drop
+    const drop = dt => {
+      const { files, links } = GDocLink.fromDrop(dt);
+      if (files.length || links.length) return add(files, links);
+      // setTimeout: חלון שנפתח באמצע הגרירה תוקע את החלון שממנו גררו
+      setTimeout(() => {
+        const one = askLink('מה שנגרר הגיע בלי קובץ ובלי קישור לגוגל, אז לא נוסף כלום.');
+        if (one) add([], [one]); else if (one === false) ui.toast('לא נוסף: זה לא קישור לקובץ בגוגל', 5000);
+      }, 50);
+    };
     const fromOthers = async picks => {
       const { ok, bad } = await copyDocs(l, picks, save);
       open_ = true; draw();
@@ -594,11 +682,11 @@
     // PDF בלי קליטה: טוענים את קורא ה-PDF למטמון כבר עכשיו
     if (live(l).some(d => kindOf(d) === 'pdf') && navigator.onLine !== false) pdfjs().catch(() => {});
     if (opts.drop) { // גרירת קבצים על הכרטיס
-      box.addEventListener('dragover', e => { if ([...(e.dataTransfer.types || [])].includes('Files')) { e.preventDefault(); e.stopPropagation(); box.classList.add('drop-on'); } });
+      box.addEventListener('dragover', e => { if (GDocLink.accepts(e)) { GDocLink.allow(e); e.stopPropagation(); box.classList.add('drop-on'); } });
       box.addEventListener('dragleave', () => box.classList.remove('drop-on'));
-      box.addEventListener('drop', e => { if (!e.dataTransfer.files.length) return; e.preventDefault(); e.stopPropagation(); box.classList.remove('drop-on'); add([...e.dataTransfer.files]); });
+      box.addEventListener('drop', e => { if (!GDocLink.accepts(e)) return; e.preventDefault(); e.stopPropagation(); box.classList.remove('drop-on'); drop(e.dataTransfer); });
     }
-    return { el: box, redraw: draw, add };
+    return { el: box, redraw: draw, add, drop };
   }
 
   // מחיקת הקבצים מהמכשיר (סקר שנמחק)
