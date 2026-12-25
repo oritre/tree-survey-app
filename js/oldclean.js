@@ -1,7 +1,8 @@
-// (1.286, ori) ניקוי אוטומטי בגוגל דרייב: סקר בטיחות שהסתיים לפני יותר משנה וחצי נשאר עם קובץ הנתונים בלבד.
+// (1.286, ori) ניקוי אוטומטי בגוגל דרייב: סקר בטיחות שלא נגעו בו יותר משנה וחצי מאז שהסתיים נשאר עם קובץ הנתונים בלבד.
 // התמונות וה-PDF עוברים לפח של הדרייב (אפשר לשחזר שם 30 יום), והתמונות ממשיכות להיפתח מהבוט בטלגרם (cloudPhoto).
 // נמחקת רק תמונה שנמצאה ברגע זה בבוט, גם לפי הקישור של כל סקר אחר שמשתמש באותו קובץ.
-// לא נוגעים: סקר לבנייה, סקר שיובא מאקסל ישן, סקר שלא הסתיים, תמונה שאינה בבוט (ואז גם ה-PDF נשאר).
+// (1.287, ori) סקר לבנייה: רק התמונות. ה-PDF, האקסל, המדידה, הסימונים והמסמכים שלו נשארים.
+// לא נוגעים: סקר שיובא מאקסל ישן, סקר שלא הסתיים, תמונה שאינה בבוט (ואז גם ה-PDF נשאר).
 // רץ לבד אחרי גיבוי, פעם בחודש מכל המכשירים יחד. מה שנוקה רשום ב-LOG בתיקיית הגיבוי. קובצי הסקר עצמם לא משתנים.
 (function (root) {
   'use strict';
@@ -40,7 +41,7 @@
       if (now < (book.last || 0) + EVERY) return Object.assign(out, { next: book.last + EVERY }); // מכשיר אחר כבר ניקה החודש
       // בדיקה זולה לפי האינדקס: יש בכלל סקר ישן שעוד לא טופל?
       const waiting = (e, at) => !at || (Date.parse(e.upd) || 0) > at.at;
-      const old = new Set((await cloudIndex()).filter(e => !e.deleted && e.finished && e.type !== 'construction' && Date.parse(e.date) < limit
+      const old = new Set((await cloudIndex()).filter(e => !e.deleted && e.finished && Date.parse(e.date) < limit
         && (Date.parse(e.upd) || 0) < limit && waiting(e, book.done[e.id])).map(e => e.id));
       if (!old.size) return out;
 
@@ -60,10 +61,10 @@
         if (!seen.has(k)) seen.set(k, root.TGRead.exists(p));
         return seen.get(k);
       };
-      // מותר למחוק קובץ: כל מי שמשתמש בו ימצא את התמונה בבוט, ואין סקר לבנייה, סקר פתוח או סקר חדש יותר שהקובץ שלו
+      // מותר למחוק קובץ: כל מי שמשתמש בו ימצא את התמונה בבוט, ואין סקר מיובא, סקר פתוח או סקר חדש יותר שהקובץ שלו
       const free = async id => {
         for (const { s, p } of refs.get(id) || []) {
-          if (isBuild(s) || s.imported || !s.finished || (!p.odShared && !isOld(s)) || !(await inBot(p))) return false;
+          if (s.imported || !s.finished || (!p.odShared && !isOld(s)) || !(await inBot(p))) return false;
         }
         return true;
       };
@@ -72,7 +73,7 @@
       for (const id of old) {
         const list = copies.get(id);
         if (!list || list.some(s => s.deleted) || !isOld(list[0])) continue;
-        if (list.some(s => isBuild(s) || s.imported)) { book.done[id] = { at: now, skip: true }; continue; }
+        if (list.some(s => s.imported)) { book.done[id] = { at: now, skip: true }; continue; }
         if (n++ >= MAX) { out.next = now + RETRY; break; }
         const ps = list.flatMap(photosOf), ids = [...new Set(ps.map(p => p.odId).filter(Boolean))];
         const rec = { at: now, photos: 0, pdfs: 0 };
@@ -85,7 +86,7 @@
           gone.add(f);
         });
         if (all) {
-          for (const s of list) for (const d of new Set([s.odFolderId, s.odReportDir, ...Object.values(s.odPlaces || {})].filter(Boolean))) {
+          for (const s of list) if (!isBuild(s)) for (const d of new Set([s.odFolderId, s.odReportDir, ...Object.values(s.odPlaces || {})].filter(Boolean))) {
             // PDF באותו שם שנכתב מאז (סקר חדש של אותו מוסד) נשאר
             for (const f of mineIn(s, await OD.children(d))) {
               if (/\.pdf$/i.test(f.name) && Date.parse(f.lastModifiedDateTime) < limit && await trash(f.id)) rec.pdfs++;
