@@ -255,10 +255,11 @@
 
   // ---------- קישור שורות לסקרים משנים קודמות (1.109) ----------
   // סקר קודם שבחרת לשורה (בחיפוש): "פתח" ממשיך ממנו ישר
+  // (1.282) בלי "נמצא במכשיר" (local): הקישור מסתנכרן למכשירים אחרים, ושם הסקר לא נמצא; ובסקר שהסתיים התמונות כבר פונו גם כאן
   function prevOf(x) {
     return x.kind === 'file'
       ? { kind: 'file', year: x.year, name: x.f.name.replace(/\.xls[xm]$/i, ''), f: { id: x.f.id, name: x.f.name, parents: x.f.parents, lastModifiedDateTime: x.f.lastModifiedDateTime }, path: x.path, t: Date.now() }
-      : { kind: 'app', year: (x.date || '').slice(0, 4), name: x.siteName || x.site || 'סקר', e: { id: x.id, local: !!x.local, type: x.type, dataId: x.dataId, code: x.code, siteName: x.siteName, street: x.street, city: x.city, site: x.site, date: x.date, project: x.project }, t: Date.now() };
+      : { kind: 'app', year: (x.date || '').slice(0, 4), name: x.siteName || x.site || 'סקר', e: { id: x.id, type: x.type, dataId: x.dataId, code: x.code, siteName: x.siteName, street: x.street, city: x.city, site: x.site, date: x.date, project: x.project }, t: Date.now() };
   }
   // תיקייה בדרייב לרשימה: שם מחפשים קודם את הסקרים הקודמים
   async function pickListFolder(l, done) {
@@ -280,7 +281,7 @@
   async function openFromPrev(l, r) {
     const ui = U(), v = valuesOf(l, r), p = r.prev, b = ui.h('button');
     // (1.257) הסקר הקודם עוד לא ירד ואין קליטה: אומרים את זה, במקום לנסות את הדרייב ולפתוח את חלון החיפוש
-    if (navigator.onLine === false && !prevHere(p) && (await prevIndex()) && !prevHere(p)) {
+    if (navigator.onLine === false && (await prevIndex()) && !prevHere(p) && !(p.kind === 'app' && p.e && await DB.getSurvey(p.e.id).catch(() => null))) {
       ui.toast(`הסקר הקודם (מ-${p.year || 'שנה קודמת'}) עוד לא ירד למכשיר ואין קליטה. אפשר לפתוח סקר חדש ריק, או לחכות לקליטה.`, 6000);
       return openRow(l, r, true);
     }
@@ -380,9 +381,11 @@
     const browseBtn = ui.h('button', { class: 'btn', onclick: async () => {
       if (navigator.onLine === false || !(await OD.connected())) { ui.toast('העיון בתיקיות צריך קליטה וחיבור לגוגל דרייב', 3000); return; }
       const start = scope === 'list' && l.folder ? l.folder : await DB.getKV('gdArchive', null);
-      status.textContent = 'עיון בתיקיות בדרייב: 📁 נכנס לתיקייה, ⬆ עולה לתיקייה שמעל, → אחורה ← קדימה, ולחיצה על חלק בנתיב קופצת אליו. לחיצה על קובץ אקסל מראה מה אפשר לעשות איתו.';
-      box.replaceChildren(ui.browseDrive({ start, files: /\.xls[xm]?$/i,
-        onFile: (f, path) => fileCard({ kind: 'file', f, path: path.slice(-5), year: yearOf(path, f), sc: 0 }) }));
+      status.textContent = 'עיון בתיקיות בדרייב: 📁 נכנס לתיקייה, ⬆ עולה לתיקייה שמעל, → אחורה ← קדימה, ולחיצה על חלק בנתיב קופצת אליו. לחיצה על קובץ (אקסל, או PDF של סקר מהאפליקציה) מראה מה אפשר לעשות איתו.';
+      // (1.282) גם PDF של סקר מהאפליקציה: לחיצה עליו מראה את הסקר השמור (נתונים ותמונות מקוריות), לא את הקובץ
+      const byName = appByName((await appEntries(l)).list);
+      box.replaceChildren(ui.browseDrive({ start, files: { test: n => /\.xls[xm]?$/i.test(n) || (/\.pdf$/i.test(n) && byName(n).length > 0) },
+        onFile: (f, path) => /\.pdf$/i.test(f.name) ? ui.h('div', { class: 'stack' }, ...byName(f.name).map(e => appCard(Object.assign({}, e, { sc: 0 })))) : fileCard({ kind: 'file', f, path: path.slice(-5), year: yearOf(path, f), sc: 0 }) }));
     } }, '📂 עיון בתיקיות');
     q.addEventListener('keydown', e => { if (e.key === 'Enter') freeSearch(); });
     const ov = ui.h('div', { class: 'modal', onclick: e => { if (e.target === ov) close(true); } },
@@ -442,7 +445,7 @@
         let found = [];
         if (odOn) {
           status.textContent = scope === 'list' ? `מחפש גם בתיקייה "${l.folder.name}" בדרייב…` : 'מחפש גם בארכיון בגוגל דרייב…';
-          found = (await archiveFiles([t], scope === 'list' ? l.folder : null)).sort((a, b) => (b.year || '').localeCompare(a.year || '') || (b.f.lastModifiedDateTime || '').localeCompare(a.f.lastModifiedDateTime || ''));
+          found = dropCopies(await archiveFiles([t], scope === 'list' ? l.folder : null), list).sort((a, b) => (b.year || '').localeCompare(a.year || '') || (b.f.lastModifiedDateTime || '').localeCompare(a.f.lastModifiedDateTime || ''));
         }
         const n = app.length + found.length;
         status.textContent = n ? `${app.length} סקרים באפליקציה ו-${found.length} קבצים בארכיון עבור "${t}" (מהחדש לישן):`

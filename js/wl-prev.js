@@ -350,9 +350,13 @@
     } catch (e) { ui.toast('נכשל: ' + e.message, 4500); }
   }
   // הצעת סקר קודם לשורה: קודם לפי סמל המוסד (גם בתוך הקובץ), ואם אין, לפי רחוב ומספר. sure: התאמה חד-משמעית
-  async function proposePrev(l, r) {
+  // (1.282) סקר מהאפליקציה כהצעה, באותו מבנה של קובץ מהארכיון (f = שם וזיהוי להתאמה ולתצוגה בלבד, אין קובץ כזה בדרייב)
+  const appProp = e => Object.assign({}, e, { kind: 'app', year: (e.date || '').slice(0, 4), path: ['סקרים באפליקציה'],
+    f: { id: 'app:' + e.id, name: [e.siteName || e.site, e.street, e.city, e.code].map(x => clean(x)).filter(Boolean).join(' '), parents: [], lastModifiedDateTime: e.date ? e.date + 'T00:00:00Z' : '' } });
+  // apps: הסקרים מהאפליקציה (appEntries), נקראים פעם אחת לכל השיוך האוטומטי
+  async function proposePrev(l, r, apps) {
     const v = valuesOf(l, r), words = rowWords(l, r, v);
-    const score = xs => xs.map(x => Object.assign(x, scoreAll(v, words, x.f.name.replace(/\.xls[xm]$/i, '') + ' ' + x.path.slice(-2).join(' '), '')))
+    const score = xs => xs.map(x => Object.assign(x, scoreAll(v, words, x.kind === 'app' ? x.f.name : x.f.name.replace(/\.xls[xm]$/i, '') + ' ' + x.path.slice(-2).join(' '), '')))
       .sort((a, b) => b.sc - a.sc || (b.year || '').localeCompare(a.year || '') || (b.f.lastModifiedDateTime || '').localeCompare(a.f.lastModifiedDateTime || ''));
     const codes = String(v.code || '').split(/[^\d]+/).filter(x => x.length >= 4);
     // קבצים שהמשתמש ביקש להתעלם מהם (מילים בשם הקובץ, למשל "פירוט ביצוע")
@@ -372,6 +376,21 @@
       : ' · לא סומן: בשם הקובץ יש סמל מוסד אחר (' + x.oc + '), כדאי לבדוק שזה אותו מוסד';
     // אותו קובץ בכמה תיקיות (אותו שם ואותו גודל) נחשב קובץ אחד; שאר המקומות נשמרים ב-dups להצגה
     const uniq = xs => { const m = new Map(), out = []; for (const x of xs) { const k = x.f.size ? x.f.name + '|' + x.f.size : 'id' + x.f.id, a = m.get(k); if (a) (a.dups = a.dups || []).push(x); else { m.set(k, x); out.push(x); } } return out; };
+    // (1.282) קבצים מהארכיון + סקרים מהאפליקציה: בלי אקסל שהוא עותק של סקר מהאפליקציה
+    const mine = (apps || []).filter(e => e.id !== r.sid && e.trees !== 0 && (e.dataId || e.local)).map(appProp);
+    const files = async terms => dropCopies(await archiveFiles(terms, l.folder || null), apps || []);
+    // סקר מהאפליקציה וקובץ לאותו מוסד: החדש קודם, ובאותה שנה הסקר מהאפליקציה (נתונים ותמונות מקוריות). בין סקרי האפליקציה: החדש קודם
+    const newest = xs => {
+      const a = xs.filter(x => x.kind === 'app').sort((x, y) => (y.numHit ? 1 : 0) - (x.numHit ? 1 : 0) || (y.date || '').localeCompare(x.date || '')), f = xs.filter(x => x.kind !== 'app');
+      return a.length && f.length && (f[0].year || '') > (a[0].year || '') ? [f[0], ...a, ...f.slice(1)] : [...a, ...f];
+    };
+    // סקר מהאפליקציה שעדיף לבדוק לפני שמשתמשים בו כסקר קודם: מהחודשים האחרונים (אולי זה הסקר של השנה) או שלא הסתיים
+    const appWhy = x => x.kind !== 'app' ? '' : !x.finished ? ' · לא סומן: הסקר באפליקציה לא הסתיים'
+      : Date.now() - Date.parse(x.date || '') < 120 * 864e5 ? ' · לא סומן: הסקר באפליקציה מהחודשים האחרונים, אולי זה כבר הסקר הנוכחי' : '';
+    // ההצעה הראשונה עדיפה בבירור על כל השאר: סוג אחר (אפליקציה / קובץ) = חדש יותר, שני סקרים מהאפליקציה = כתובת טובה יותר או שנה חדשה יותר
+    const beats = (t, o, files) => t.kind !== o.kind ? (t.year || '') > (o.year || '')
+      : t.kind === 'app' ? (t.numHit && !o.numHit) || (t.numHit === o.numHit && (t.year || '') > (o.year || '')) : files(t, o);
+    const firstOf = (xs, files) => { const t = xs[0]; return ['app', 'file'].every(k => { const o = xs.slice(1).find(x => x.kind === k); return !o || beats(t, o, files); }); };
     const tie = xs => ' · לא סומן: יש עוד קובץ שמתאים באותה מידה (ב"' + (xs[1].path.slice(-2).join(' / ') || 'דרייב') + '"), אפשר לראות ולבחור למטה';
     // התאמת שם המוסד (1.137): המילים הארוכות (לפחות חצי מהן), וכל הסימנים הקצרים שמבדילים בין מוסדות ("גילה ב", "ארנונה 3 4"),
     // ושסוג המוסד לא סותר: שורה של גן לא תואמת קובץ של בית ספר / תיכון, ולהפך
@@ -383,36 +402,38 @@
     const nameOk = hay => { const ft = typesOf(hay);
       return nm.big.length > 0 && nm.big.filter(w => hasWord(hay, w)).length >= Math.ceil(nm.big.length / 2) && nm.small.every(w => hasWord(hay, w))
         && !(rowTypes.length && ft.length && !rowTypes.some(t => ft.includes(t))); };
+    // הצעות עם סמל של מוסד אחר (oc) לא מתחרות
+    const clearOf = xs => firstOf(xs.filter((x, i) => !i || !x.oc), (a, o) => a.sc > o.sc);
     const by = {
       async code() {
         if (!codes.length) return null;
-        const xs = uniq(keep(score(await archiveFiles(codes, l.folder || null))));
+        const xs = newest(uniq(keep(score([...await files(codes), ...mine.filter(e => String(e.code || '').split(/[^\d]+/).some(c => codes.includes(c)))]))));
         if (xs.length) xs[0].alts = xs;
-        if (xs.length === 1) return Object.assign(xs[0], { sure: true, byCode: true, why: 'לפי סמל המוסד' });
+        if (xs.length === 1) return Object.assign(xs[0], { sure: !appWhy(xs[0]), byCode: true, why: 'לפי סמל המוסד' + appWhy(xs[0]) });
         if (!xs.length) return null;
         xs[0].byCode = true; const t = xs[0];
-        const named = !!(t.stHit || t.hits >= 2), ahead = t.sc > xs[1].sc || (t.sc > (xs[1].sc || 0) - 1e-9 && (t.year || '') > (xs[1].year || ''));
-        return Object.assign(t, { sure: named && ahead, why: `לפי סמל המוסד (${xs.length} קבצים, נבחר המתאים ביותר)` + (!named ? ' · לא סומן: שם הקובץ לא מזכיר את הכתובת או את שם המוסד' : !ahead ? tie(xs) : '') });
+        const named = !!(t.stHit || t.hits >= 2), ahead = firstOf(xs, (a, o) => a.sc > o.sc || (a.sc > (o.sc || 0) - 1e-9 && (a.year || '') > (o.year || ''))), aw = appWhy(t);
+        return Object.assign(t, { sure: named && ahead && !aw, why: `לפי סמל המוסד (${xs.length} סקרים, נבחר ${t.kind === 'app' || xs.some(x => x.kind === 'app') ? 'החדש' : 'המתאים'} ביותר)` + (!named ? ' · לא סומן: שם הקובץ לא מזכיר את הכתובת או את שם המוסד' : !ahead ? tie(xs) : aw) });
       },
       async street() {
         const { word, num } = streetKey(v.street);
         if (!word || word.length < 2 || !num) return null;
-        const xs = own(uniq(keep(score(await archiveFiles([...new Set([word, ...streetWords(v.street)])], l.folder || null))).filter(x => x.stHit && x.numHit && (!clean(v.city) || x.cityHit || l.folder))), true);
+        const xs = own(newest(uniq(keep(score([...await files([...new Set([word, ...streetWords(v.street)])]), ...mine])).filter(x => x.stHit && x.numHit && (!clean(v.city) || x.cityHit || (l.folder && x.kind !== 'app'))))), true);
         if (!xs.length) return null;
         xs[0].alts = xs;
-        const clear = xs.length === 1 || xs[0].sc > xs[1].sc || !!xs[1].oc, sure = clear && !xs[0].oc && xs[0].stFull;
-        return Object.assign(xs[0], { sure, why: 'לפי רחוב ומספר' + (xs[0].oc ? ocWhy(xs[0]) : !clear ? tie(xs) : !xs[0].stFull ? ' · לא סומן: רק חלק משם הרחוב מופיע בשם הקובץ' : '') });
+        const clear = clearOf(xs), aw = appWhy(xs[0]), sure = clear && !xs[0].oc && xs[0].stFull && !aw;
+        return Object.assign(xs[0], { sure, why: 'לפי רחוב ומספר' + (xs[0].oc ? ocWhy(xs[0]) : !clear ? tie(xs) : !xs[0].stFull ? ' · לא סומן: רק חלק משם הרחוב מופיע בשם הקובץ' : aw) });
       },
       // שם המוסד: כל המילים של השם (בלי מילים כלליות ומספרים) צריכות להופיע בשם הקובץ
       async name() {
         const ws = nm.big;
         if (!ws.length || ws.join('').length < 4) return null;
         const long = ws.slice().sort((a, b) => b.length - a.length)[0];
-        const xs = own(uniq(keep(score(await archiveFiles([long], l.folder || null))).filter(x => nameOk(norm(x.f.name)))));
+        const xs = own(newest(uniq(keep(score([...await files([long]), ...mine])).filter(x => nameOk(norm(x.f.name)) && (x.kind !== 'app' || !clean(v.city) || x.cityHit)))));
         if (!xs.length) return null;
         xs[0].alts = xs;
-        const clear = xs.length === 1 || xs[0].sc > xs[1].sc || !!xs[1].oc, sure = clear && !xs[0].oc;
-        return Object.assign(xs[0], { sure, why: 'לפי שם המוסד' + (xs[0].oc ? ocWhy(xs[0]) : clear ? '' : tie(xs)) });
+        const clear = clearOf(xs), aw = appWhy(xs[0]), sure = clear && !xs[0].oc && !aw;
+        return Object.assign(xs[0], { sure, why: 'לפי שם המוסד' + (xs[0].oc ? ocWhy(xs[0]) : clear ? aw : tie(xs)) });
       },
     };
     for (const k of prevBy(l)) {
@@ -481,8 +502,9 @@
       if (!prevBy(l).length) { status.textContent = 'סמן לפחות דבר אחד לשייך לפיו.'; return; }
       const todo = rows().filter(r => !(r.prev && !r.prev.none));
       prop.clear(); ok.clear(); bad.clear();
+      const apps = (await appEntries(l)).list;
       let i = 0, found = 0;
-      const next = async () => { while (todo.length) { const r = todo.shift(); const x = await proposePrev(l, r).catch(() => null); i++; if (x) { prop.set(r.id, x); found++; if (x.sure) ok.add(r.id); } status.textContent = `מחפש… ${i} שורות נבדקו, ${found} הצעות`; if (i % 4 === 0) draw(); } };
+      const next = async () => { while (todo.length) { const r = todo.shift(); const x = await proposePrev(l, r, apps).catch(() => null); i++; if (x) { prop.set(r.id, x); found++; if (x.sure) ok.add(r.id); } status.textContent = `מחפש… ${i} שורות נבדקו, ${found} הצעות`; if (i % 4 === 0) draw(); } };
       await Promise.all([next(), next(), next()]);
       // אותו קובץ הוצע לכמה שורות: לא מסומן, כדי שתבדוק
       const cnt = new Map(); for (const x of prop.values()) cnt.set(x.f.id, (cnt.get(x.f.id) || 0) + 1);
@@ -560,7 +582,7 @@
       ready.replaceChildren(ls.length ? h('b', { style: here.size === keys.size ? 'color:var(--ok, #1b7f3b)' : '' },
         here.size === keys.size ? `✓ כל ${keys.size} הסקרים הקודמים המשויכים במכשיר: אפשר לעבוד בלי קליטה` : `במכשיר: ${here.size} מתוך ${keys.size} סקרים קודמים משויכים`) : '');
       allBox.checked = ls.length > 0 && ls.every(r => sel.has(r.id));
-      const fileLine = (p, extra) => h('div', { class: 'small wl-pfile' }, h('span', { class: 'muted' }, '📁 ' + prevPath(p) + (p.kind === 'file' ? ' / ' : '')), p.kind === 'file' ? h('b', {}, p.f.name) : h('b', {}, ' ' + p.name), extra || null);
+      const fileLine = (p, extra) => h('div', { class: 'small wl-pfile' }, h('span', { class: 'muted' }, '📁 ' + prevPath(p) + (p.kind === 'file' ? ' / ' : '')), p.kind === 'file' ? h('b', {}, p.f.name) : h('b', {}, ' ' + p.name + (p.e && p.e.date ? ' (' + ui.fmtDate(p.e.date) + ')' : '')), p.kind === 'app' && p.e ? h('span', { class: 'muted' }, ' · ' + [p.e.code ? 'סמל ' + p.e.code : null, geoStreet(p.e.street), p.e.city].filter(Boolean).join(' · ')) : null, extra || null);
       // סינון ומיון (1.134): מצב השורה, וכמה מהבדיקות (סמל, רחוב, שם) תואמות בהצעה
       const kindOf = r => r.prev && !r.prev.none ? 'linked' : prop.has(r.id) ? (bad.has(r.id) ? 'bad' : ok.has(r.id) ? 'ok' : 'check') : 'none';
       const hitsOf = r => { const x = prop.get(r.id); return x && x.m ? Object.values(x.m).filter(v => v === true).length : -1; };
@@ -583,15 +605,15 @@
           h('div', { style: 'flex:1;min-width:0' }, h('b', {}, n.name), h('div', { class: 'muted small' }, n.sub),
             p ? fileLine(p, full(p) ? h('span', { class: 'wl-badge done', style: 'margin-inline-start:6px' }, '✓ במכשיר') : p.pre ? h('span', { class: 'wl-badge', style: 'margin-inline-start:6px', title: preFail(p) || pre.why || null }, preFail(p) || pre.why ? '⚠ לא ירד: ' + (preFail(p) || pre.why) : '⬇ יורד') : null)
               : x ? h('div', {}, fileLine(prevOf(x)),
-                h('div', { class: 'small wl-match' }, 'בקובץ הקודם: ', ...PREV_BY.filter(c => x.m && x.m[c[0]] != null).map(c => h('span', { class: x.m[c[0]] ? 'yes' : 'no' }, (x.m[c[0]] ? '✓ ' : '✗ ') + c[1] + (x.m[c[0]] ? ' תואם' : ' שונה')))),
+                h('div', { class: 'small wl-match' }, 'בסקר הקודם: ', ...PREV_BY.filter(c => x.m && x.m[c[0]] != null).map(c => h('span', { class: x.m[c[0]] ? 'yes' : 'no' }, (x.m[c[0]] ? '✓ ' : '✗ ') + c[1] + (x.m[c[0]] ? ' תואם' : ' שונה')))),
                 h('div', { class: 'small', style: 'color:#8a5200' }, (x.sure ? 'הצעה: ' : 'הצעה לבדיקה: ') + x.why + (x.year ? ' · ' + x.year : '')),
                 (x.dups || []).length ? h('div', { class: 'small muted' }, 'אותו קובץ בדיוק (אותו שם וגודל) נמצא גם ב: ' + x.dups.map(d => d.path.join(' / ') || 'דרייב').join(' ; ')) : null,
                 (x.alts || []).length > 1 ? h('details', { class: 'wl-alts', open: open.has(r.id), ontoggle: e => { e.target.open ? open.add(r.id) : open.delete(r.id); } },
-                  h('summary', {}, `כל ${x.alts.length} הקבצים שמתאימים`),
+                  h('summary', {}, `כל ${x.alts.length} הסקרים שמתאימים`),
                   ...x.alts.map(y => h('div', { class: 'wl-alt' + (y === x ? ' on' : '') },
                     h('div', { style: 'flex:1;min-width:0' }, h('div', { class: 'wl-pfile' }, h('span', { class: 'muted' }, '📁 ' + (y.path.join(' / ') || 'דרייב') + ' / '), h('b', {}, y.f.name)),
-                      h('div', { class: 'muted' }, [y.f.lastModifiedDateTime ? 'עודכן ' + ui.fmtDate(y.f.lastModifiedDateTime.slice(0, 10)) : null, y.f.size ? Math.max(1, Math.round(y.f.size / 1024)) + ' KB' : null, (y.dups || []).length ? 'עוד ' + y.dups.length + ' עותקים זהים' : null].filter(Boolean).join(' · '))),
-                    h('a', { class: 'btn', href: 'https://drive.google.com/file/d/' + encodeURIComponent(y.f.id) + '/view', target: '_blank', rel: 'noopener' }, 'הצג'),
+                      h('div', { class: 'muted' }, [y.f.lastModifiedDateTime ? (y.kind === 'app' ? 'מתאריך ' : 'עודכן ') + ui.fmtDate(y.f.lastModifiedDateTime.slice(0, 10)) : null, y.f.size ? Math.max(1, Math.round(y.f.size / 1024)) + ' KB' : null, (y.dups || []).length ? 'עוד ' + y.dups.length + ' עותקים זהים' : null].filter(Boolean).join(' · '))),
+                    y.kind === 'app' ? null : h('a', { class: 'btn', href: 'https://drive.google.com/file/d/' + encodeURIComponent(y.f.id) + '/view', target: '_blank', rel: 'noopener' }, 'הצג'),
                     y === x ? h('span', { class: 'wl-badge done' }, 'נבחר') : h('button', { class: 'btn', onclick: () => { prop.set(r.id, Object.assign(y, { alts: x.alts, byCode: x.byCode, sure: true, why: 'בחרת את הקובץ הזה' })); ok.add(r.id); draw(); } }, 'בחר את זה')))) : null)
               : h('div', { class: 'muted small' }, 'אין סקר קודם משויך', (r.prevNo || []).length ? h('span', {}, ` · סימנת ${r.prevNo.length} קבצים כלא מתאימים `, h('button', { class: 'link-btn small', onclick: () => { delete r.prevNo; r.u = Date.now(); save(l); draw(); } }, 'נקה')) : null)),
           p && p.kind === 'file' ? h('button', { class: 'btn', onclick: () => openPrevFile(p, 'xlsx').then(draw) }, 'אקסל') : null,
@@ -609,7 +631,7 @@
           x && !p ? h('div', { class: 'wl-verdict' },
             h('button', { class: 'btn' + (ok.has(r.id) && !bad.has(r.id) ? ' yes' : ''), 'aria-pressed': String(ok.has(r.id) && !bad.has(r.id)), onclick: () => verdict(r, x, ok.has(r.id) && !bad.has(r.id) ? '' : 'ok') }, '✓ מתאים'),
             h('button', { class: 'btn' + (bad.has(r.id) ? ' no' : ''), 'aria-pressed': String(bad.has(r.id)), onclick: () => verdict(r, x, bad.has(r.id) ? '' : 'bad') }, '✗ לא מתאים')) : null,
-          x && !p ? h('a', { class: 'btn', href: 'https://drive.google.com/file/d/' + encodeURIComponent(x.f.id) + '/view', target: '_blank', rel: 'noopener' }, 'הצג') : null,
+          x && !p && x.kind !== 'app' ? h('a', { class: 'btn', href: 'https://drive.google.com/file/d/' + encodeURIComponent(x.f.id) + '/view', target: '_blank', rel: 'noopener' }, 'הצג') : null,
           h('button', { class: 'btn', onclick: () => { ov.remove(); openRow(l, r, true, () => prevManager(l, redrawTable)); } }, p ? 'החלף' : 'חפש'),
           p ? h('button', { class: 'icon-btn', title: 'בטל שיוך', 'aria-label': 'בטל שיוך', onclick: () => { delete r.prev; r.u = Date.now(); sel.delete(r.id); save(l); draw(); } }, '✕') : null);
       }));
@@ -617,7 +639,7 @@
     const ov = h('div', { class: 'modal', onclick: e => { if (e.target === ov) close(); } },
       h('div', { class: 'card stack', style: 'max-width:860px;width:96%' },
         h('h2', { style: 'margin:0;font-size:21px' }, '📎 שיוך והורדת סקרים קודמים'),
-        h('div', { class: 'muted small' }, 'החיפוש ב: ' + (l.folder ? 'התיקייה "' + l.folder.name + '"' : 'הארכיון הרגיל') + '. שיוך אוטומטי רק מציע: שום סקר לא נפתח ושום דבר לא נשמר עד שתאשר. "אשר והורד" שומר ומוריד את כל המשויכים עם התמונות לעבודה בלי קליטה. שורות שכבר נפתח להן סקר לא מופיעות כאן. שיוך עובר גם לאותו מוסד ברשימות האחרות, וכל סקר יורד פעם אחת.'),
+        h('div', { class: 'muted small' }, 'החיפוש ב: ' + (l.folder ? 'התיקייה "' + l.folder.name + '"' : 'הארכיון הרגיל') + ', וגם בסקרים שנעשו באפליקציה. שיוך אוטומטי רק מציע: שום סקר לא נפתח ושום דבר לא נשמר עד שתאשר. "אשר והורד" שומר ומוריד את כל המשויכים עם התמונות לעבודה בלי קליטה. שורות שכבר נפתח להן סקר לא מופיעות כאן. שיוך עובר גם לאותו מוסד ברשימות האחרות, וכל סקר יורד פעם אחת.'),
         byBox,
         h('div', { class: 'muted small' }, 'הסדר הוא העדיפות: קודם מחפשים לפי 1, ורק אם לא נמצא קובץ עוברים ל-2. מה שלא מסומן לא נבדק.'),
         h('label', { class: 'row small', style: 'gap:8px;align-items:center;flex-wrap:wrap' }, 'להתעלם מקבצים שבשם שלהם יש:', skipInp),

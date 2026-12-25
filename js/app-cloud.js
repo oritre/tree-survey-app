@@ -28,8 +28,11 @@
     // (1.240, ori) עיון בתיקיות של הארכיון: כשהקובץ רשום אחרת והחיפוש לא מוצא אותו
     const browseBtn = h('button', { class: 'btn', onclick: async () => {
       if (!navigator.onLine || !(await OD.connected())) { toast('העיון בתיקיות צריך קליטה וחיבור לגוגל דרייב', 3000); return; }
+      // (1.282) גם PDF של סקר מהאפליקציה: לחיצה עליו מראה את הסקר השמור
+      const byName = appByName([...(await appEntries({ type: 'safety' })).list, ...(await appEntries({ type: 'construction' })).list]);
       arch.replaceChildren(h('div', { class: 'muted small' }, 'עיון בתיקיות: 📁 נכנס לתיקייה, ⬆ עולה לתיקייה שמעל, → אחורה ← קדימה, ולחיצה על חלק בנתיב קופצת אליו. לחיצה על קובץ אקסל מראה מה אפשר לעשות איתו.'),
-        browseDrive({ start: await DB.getKV('gdArchive', null), files: /\.xls[xm]?$/i, onFile: (f, path) => archCard(f, path.slice(-5)) }));
+        browseDrive({ start: await DB.getKV('gdArchive', null), files: { test: n => /\.xls[xm]?$/i.test(n) || (/\.pdf$/i.test(n) && byName(n).length > 0) },
+          onFile: (f, path) => /\.pdf$/i.test(f.name) ? h('div', { class: 'stack' }, ...byName(f.name).map(cloudCard)) : archCard(f, path.slice(-5)) }));
     } }, '📂 עיון בתיקיות');
     const archive = await DB.getKV('gdArchive', null);
     const more = archive && await OD.connected() ? await archiveMore().catch(() => []) : [];
@@ -51,15 +54,16 @@
       const found = (cloudCache || []).filter(e => words.every(w => hay(e).includes(w)))
         .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
       msg.textContent = cloudCache ? `${found.length} סקרים` + (words.length ? ` מתוך ${cloudCache.length}` : '') : '';
-      list.replaceChildren(...found.slice(0, 100).map(e => h('div', { class: 'card stack' },
+      list.replaceChildren(...found.slice(0, 100).map(cloudCard));
+    };
+    const cloudCard = e => h('div', { class: 'card stack' },
         h('div', { class: 't', style: 'font-weight:600' }, e.siteName || e.site || 'סקר ללא שם'),
         h('div', { class: 'muted small' }, [e.code ? 'סמל ' + e.code : null, [e.street, e.city].filter(Boolean).join(', '), e.project, fmtDate(e.date)].filter(Boolean).join(' · ')),
-        h('div', { class: 'small' }, `${e.trees} עצים · ${e.photos} תמונות` + (e.finished ? ' · ✓ הסתיים' : '')),
+        h('div', { class: 'small' }, `${e.trees} עצים` + (e.photos == null ? '' : ` · ${e.photos} תמונות`) + (e.finished ? ' · ✓ הסתיים' : '')),
         h('div', { class: 'row' },
           h('button', { class: 'btn primary', onclick: ev => fromCloud(e, true, ev.currentTarget) }, 'סקר חדש על בסיסו'),
           h('button', { class: 'btn', onclick: ev => local.has(e.id) ? go('#/s/' + e.id) : fromCloud(e, false, ev.currentTarget) }, local.has(e.id) ? 'פתח (נמצא בטאבלט)' : 'פתח את הסקר הזה'),
-          e.folderId ? h('button', { class: 'btn', onclick: ev => showVersions(e, ev.currentTarget) }, 'גרסאות קודמות') : null))));
-    };
+          e.folderId ? h('button', { class: 'btn', onclick: ev => showVersions(e, ev.currentTarget) }, 'גרסאות קודמות') : null));
     q.addEventListener('input', draw);
     draw();
     msg.textContent = 'טוען מהענן…';

@@ -129,7 +129,8 @@
   async function cleanupOld(list) {
     if (cleaning) return; cleaning = true;
     try {
-      for (const s of list) if (!freedIds.has(s.id)) {
+      const kept = await prevIndex(); // (1.282) סקר שהורד מראש כסקר קודם לשורה ברשימה: התמונות נשארות עד ש-prevCleanup מפנה אותו
+      for (const s of list) if (!freedIds.has(s.id) && !kept['app:' + s.id]) {
         await Sync.freeLocal(s); freedIds.add(s.id);
         // ה-PDF השמור לצפייה ושליחה נמחק מהטאבלט אחרי שבוע (עותק שלו נמצא בגוגל דרייב)
         if (Date.now() - (s.updated || 0) > 7 * 864e5) await DB.delKV('pdf:' + s.id);
@@ -203,13 +204,8 @@
       for (const p of nt.pineList || []) ghostCopy(p);
       if (withPhotos) for (const p of t.photos || []) {
         // תמונה מהסקר הקודם: מסומנת בתאריך שלו, לא נשלחת שוב לטלגרם, ונכנסת לדוח עד שמצלמים תמונה חדשה לאותו עץ
-        const np = Object.assign({}, p, { id: uid(), fromOld: p.fromOld || old.date || '' });
-        delete np.odName; delete np.tgMsgId; delete np.tgVer;
-        const d = await DB.getPhoto(p.id);
-        if (d && d.blob) { delete np.odId; delete np.odVer; delete np.odShared; await DB.putPhoto(Object.assign({}, d, { id: np.id })); } // יעלה לתיקיית הסקר החדש
-        else if (p.odId) { np.odShared = true; await DB.putPhoto({ id: np.id, thumb: d && d.thumb, w: p.w, h: p.h, cloud: true }); } // נשאר בקובץ של הסקר הקודם בענן, נטען כשצריך
-        else continue;
-        nt.photos.push(np);
+        const np = await copyPhoto(p, { fromOld: p.fromOld || old.date || '' });
+        if (np) nt.photos.push(np);
       }
       s.trees.push(nt);
     }

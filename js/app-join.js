@@ -32,14 +32,8 @@
     if (!all) { nt.ref = true; nt.refPines = false; }
     nt.joinFrom = { sid: src.id, tid: t.id, num: String(t.num || '').trim(), name: joinName(src) };
     if (all) for (const p of t.photos || []) {
-      // כמו בסקר חוזר (copySurvey): התמונה מועתקת לסקר הזה, או נשארת בקובץ של הסקר השני בענן ונטענת כשצריך
-      const np = Object.assign({}, p, { id: uid() });
-      delete np.odName; delete np.tgMsgId; delete np.tgVer;
-      const d = await DB.getPhoto(p.id);
-      if (d && d.blob) { delete np.odId; delete np.odVer; delete np.odShared; await DB.putPhoto(Object.assign({}, d, { id: np.id })); }
-      else if (p.odId) { np.odShared = true; await DB.putPhoto({ id: np.id, thumb: d && d.thumb, w: p.w, h: p.h, cloud: true }); }
-      else continue;
-      nt.photos.push(np);
+      const np = await copyPhoto(p);
+      if (np) nt.photos.push(np);
     }
     return nt;
   }
