@@ -80,9 +80,10 @@
   const BackGuard = (() => {
     const stack = []; // {key, fn}
     const tag = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-    let seq = 0, skip = 0, waiters = [];
+    let seq = 0, skip = 0, waiters = [], skipT = 0;
     const settle = () => { if (skip) return; const w = waiters; waiters = []; w.forEach(f => f()); };
-    const skipBack = () => { skip++; history.back(); setTimeout(() => { if (skip) { skip = 0; settle(); } }, 1500); };
+    // שעון ביטחון אחד: שעון של חלון קודם לא מאפס "אחורה" חדש שעוד בדרך (1.288.2)
+    const skipBack = () => { skip++; history.back(); clearTimeout(skipT); skipT = setTimeout(() => { if (skip) { skip = 0; settle(); } }, 1500); };
     window.addEventListener('popstate', e => {
       if (skip) { skip--; settle(); return; }
       const key = e.state && e.state.backGuard;
@@ -106,6 +107,8 @@
       },
       // מבטיח שאין "אחורה" פנימי באמצע (לפני history.back() של הקוד עצמו)
       settled() { return new Promise(r => setTimeout(() => { if (skip) waiters.push(r); else r(); }, 10)); },
+      // "אחורה" פנימי נשלח ועוד לא הושלם: מעבר מסך עכשיו היה מתבטל (ראו go ב-app-base.js)
+      get busy() { return skip > 0; },
       get open() { return stack.length; },
     };
   })();

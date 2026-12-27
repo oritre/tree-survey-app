@@ -29,6 +29,7 @@ jobs:
       - run: node tools/split-check.js
       - run: npm install --no-save --no-package-lock playwright@1.47.2 && npx playwright install --with-deps chromium
       - run: node tools/offline-test.js
+      - run: node tools/nav-test.js
   deploy:
     needs: offline-test
     runs-on: ubuntu-latest
