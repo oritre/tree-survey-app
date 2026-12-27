@@ -200,8 +200,7 @@
       ps.forEach((x, i) => {
         const c = Threats.value(x.a, x.t);
         valOut[i].replaceChildren(c.P != null
-          ? h('span', {}, 'סך ערך ', h('b', {}, String(c.N)), ` (${c.cat}) · קוטר ${Math.round(c.I * 100) / 100} ס"מ · אזור שורשים ${c.O == null ? '-' : Math.round(c.O * 100) / 100} מ' · `, h('b', {}, 'ערך חליפי ' + Threats.money(c.P) + ' ₪'),
-            c.P === 0 && c.N && (!+c.v.health || !+c.v.loc) ? h('div', { style: 'color:var(--danger)' }, 'השווי 0 כי מצב בריאותי או מקום העץ הם 0 (הנוסחה מכפילה בהם).') : null)
+          ? h('span', {}, 'סך ערך ', h('b', {}, String(c.N)), ` (${c.cat}) · קוטר ${Math.round(c.I * 100) / 100} ס"מ · אזור שורשים ${c.O == null ? '-' : Math.round(c.O * 100) / 100} מ' · `, h('b', {}, 'ערך חליפי ' + Threats.money(c.P) + ' ₪'))
           : h('span', { class: 'muted' }, c.known ? 'חסרים נתונים לחישוב' : 'בחר מין מהרשימה של סקר לבנייה כדי לחשב ערך חליפי'));
       });
     }
