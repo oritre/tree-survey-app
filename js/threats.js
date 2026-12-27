@@ -1,7 +1,9 @@
 // (1.275, ori) טופס "נוהל פקיד היערות להערכת עצים מסוכנים" (שיטת THREATS) לעץ מסקר בטיחות.
 // כאן: נוסח הטופס (כמו בטופס הרשמי של אגף יער ואילנות), חישוב הסיכון, ובניית ה-PDF (HTML → PdfVec, וקטורי).
 // מה שסומן בטופס מוקף במסגרת אדומה, כמו ש-ori מסמן ביד. עמוד "תנאים למתן היתר כריתה" רק בירושלים (region 'jlm').
-// המסך שממלא את הטופס: js/app-threats.js. הנתונים: s.threats[] (טופס לכל עץ, f.tree = מזהה העץ)
+// המסך שממלא את הטופס: js/app-threats.js. הנתונים: s.threats[] (f.tree = מזהה העץ).
+// (1.289, ori) כמה עצים בטופס אחד: העץ הראשון יושב על f עצמו (כמו תמיד), והנוספים ב-f.more[] = { id = tree, tree, שדות PART }.
+// מבוא, פרטי הסקר ועמוד ירושלים פעם אחת; תיאור העץ ושלבים ב'-ה' לכל עץ; טבלת ערך אחת (עם סה"כ) וחתימה אחת בסוף
 (function (root) {
   'use strict';
   const PW = 842, PH = 595;          // עמודי הטופס: A4 לרוחב (נקודות)
@@ -100,6 +102,12 @@
   const AGES = ['צעיר', 'בוגר', 'בוגר מאד', 'ותיק'];
   const SIZES = ['קטן', 'בינוני', 'גדול', 'מאד גדול'];
 
+  // ---------- עצי הטופס ----------
+  // השדות ששייכים לעץ ולא לטופס כולו (ההערכה המלאה של העץ)
+  const PART = ['treeNum', 'treePlace', 'species', 'age', 'size', 'notes2', 'fails', 'otherText', 'pfail', 'env', 'envUp', 'hit', 'treat', 'treatNote', 'val'];
+  // [{ a, t }] לפי סדר ההוספה: a = האובייקט שמחזיק את השדות של העץ (f או רשומה ב-f.more), t = העץ. עץ שנמחק מהסקר לא נכנס
+  const parts = (f, s) => [f, ...(f.more || [])].map(a => ({ a, t: s.trees.find(t => t.id === a.tree) })).filter(x => x.t);
+
   // ---------- חישוב ----------
   // אפיון הסביבה: f.env = הרמה שנבחרה (0 = גבוהה מאוד), f.envUp = ילדים ללא השגחה / קשישים / מוגבלויות → רמה אחת למעלה
   const envIdx = f => f.env == null ? null : Math.max(0, f.env - (f.envUp ? 1 : 0));
@@ -154,11 +162,13 @@
     const own = parsePrices(mine && mine.rules && mine.rules.compPrices);
     return own.length ? own : parsePrices(seed.rules.compPrices);
   }
+  // ערך חליפי של כל עצי הטופס יחד
+  const total = ps => ps.reduce((n, x) => n + Math.round(value(x.a, x.t).P || 0), 0);
   // הסכום שמפצים עליו: מה שמודפס ב"ערך חליפי" (מה שנכתב ביד, אחרת מהחישוב)
-  function compBase(f, t) {
+  function compBase(f, ps) {
     const own = String(f.jRepl || '').trim();
     if (own) { const m = own.replace(/,/g, '').match(/\d+(\.\d+)?/); return m ? Math.round(+m[0]) : 0; }
-    return Math.round(value(f, t).P || 0);
+    return total(ps);
   }
   // שילובים של עצים שסכומם קרוב ל-base, הטוב ראשון: [{ sum, n, items: [{ size, price, n }] }].
   // לכל סכום אפשרי: מספר העצים הקטן ביותר. כל עץ נוסף "עולה" TREE_COST ש"ח מרחק, כדי שלא יוצעו הרבה עצים קטנים בשביל כמה שקלים
@@ -182,8 +192,8 @@
   }
   const compText = o => !o ? '' : o.items.map(x => (x.n === 1 ? 'עץ אחד' : x.n + ' עצים') + ' גודל ' + x.size).join(' + ') + (o.n > 1 ? ', סה"כ ' : ', ') + money(o.sum) + ' ₪';
   // הפיצוי של הטופס: מה שנכתב ביד (jComp), אחרת מה שנבחר בלחיצה (jCompPick, תקף כל עוד הערך לא השתנה), אחרת הקרוב ביותר
-  function comp(f, t) {
-    const base = compBase(f, t), options = compOptions(base, compPrices()), pk = f.jCompPick;
+  function comp(f, ps) {
+    const base = compBase(f, ps), options = compOptions(base, compPrices()), pk = f.jCompPick;
     const auto = (pk && pk.base === base && options.find(o => o.sum === pk.sum)) || options[0] || null;
     return { base, options, auto, text: String(f.jComp || '').trim() || compText(auto) };
   }
@@ -255,7 +265,7 @@
   const plainRow = cells => '<tr>' + cells.map(c => cell(c[0], c[1], c[2])).join('') + '</tr>';
   const colgroup = ws => '<colgroup>' + ws.map(w => `<col style="width:${w}%">`).join('') + '</colgroup>';
 
-  function blocks(f, s, t, opts) {
+  function blocks(f, ps, opts) {
     const B = [];
     const P = html => B.push({ html });
     const H = html => B.push({ html, keep: true });
@@ -296,42 +306,60 @@
       plainRow([['תנאי מזג אויר', 'lb'], ['במועד הבדיקה' + (f.weather ? ': ' + esc(f.weather) : ''), 'c', ' colspan="3"'], ['המצויים במקום (ממוצעים שנתיים)' + (f.climate ? ': ' + esc(f.climate) : ''), 'c', ' colspan="3"']]) +
       plainRow([['הערות נוספות', 'lb'], [br(f.notes1), 'v', ' colspan="6"']]) +
       '</tbody></table>' });
-    H('<h3 style="margin-top:16pt">2. תיאור העץ</h3>');
+    ps.forEach((x, i) => { if (i) brk(); treeBlocks({ B, P, H, T, brk, W7 }, f, x, ps, i); });
+    // שורות ערך העץ (עם סה"כ כשיש כמה עצים) והחתימה: פעם אחת, בסוף שלב ה' של העץ האחרון
+    if (f.valRow) {
+      const many = ps.length > 1;
+      for (let i = 0; i < ps.length; i += VAL_ROWS) {
+        const last = i + VAL_ROWS >= ps.length;
+        B.push({ html: '<div style="margin-top:10pt">' + valueTable(ps.slice(i, i + VAL_ROWS), many && last ? total(ps) : null) + '</div>', room: many && last && opts.sig ? 62 : 0 });
+      }
+    }
+    // (1.275.1, ori) החתימה תמיד באותו עמוד של סוף שלב ה' (מתחת לטבלה): כשאין מקום היא מוקטנת, לא עוברת לעמוד חדש
+    if (opts.sig) B.push({ html: `<div class="sig"><img src="${opts.sig}"></div>`, sig: opts.sig });
+    return B;
+  }
+  const VAL_ROWS = 15; // שורות בטבלת הערך בעמוד אחד
+
+  // תיאור העץ ושלבים ב'-ה' של עץ אחד. a = השדות של העץ, f = הטופס (בעל העץ משותף). בכמה עצים כל כותרת שלב אומרת של איזה עץ היא
+  function treeBlocks({ B, P, H, T, brk, W7 }, f, { a, t }, ps, idx) {
+    const who = ps.length > 1 ? ` · עץ ${esc(a.treeNum || t.num || idx + 1)}${a.species ? ' ' + esc(a.species) : ''}` : '';
+    H(ps.length > 1 ? `<h3${idx ? '' : ' style="margin-top:16pt"'}>2. תיאור העץ (${idx + 1} מתוך ${ps.length})${who}</h3>` : '<h3 style="margin-top:16pt">2. תיאור העץ</h3>');
     const choice = (list, on) => '<div class="opts">' + list.map(x => `<div>${x === on ? `<span class="ring">${esc(x)}</span>` : esc(x)}</div>`).join('') + '</div>';
     B.push({ html: '<table>' + colgroup(W7) + '<tbody>' +
       plainRow([['בעל העץ במידה וידוע', 'lb'], [br(f.owner), 'v c', ' colspan="6"']]) +
-      plainRow([['מספר העץ, במידה ויש/ידוע', 'lb'], [esc(f.treeNum), 'v c'], ['מיקום', 'c'], [br(f.treePlace), 'v c', ' colspan="4"']]) +
-      plainRow([['מין', 'lb'], [esc(f.species), 'v c', ' colspan="2"'], ['סיווג הגיל<br>(הקף בעיגול)', 'c'], [choice(AGES, f.age), 'c'], ['סיווג הגודל<br>(הקף בעיגול)', 'c'], [choice(SIZES, f.size), 'c']]) +
-      plainRow([['הערות נוספות', 'lb'], [br(f.notes2), 'v', ' colspan="6"']]) +
+      plainRow([['מספר העץ, במידה ויש/ידוע', 'lb'], [esc(a.treeNum), 'v c'], ['מיקום', 'c'], [br(a.treePlace), 'v c', ' colspan="4"']]) +
+      plainRow([['מין', 'lb'], [esc(a.species), 'v c', ' colspan="2"'], ['סיווג הגיל<br>(הקף בעיגול)', 'c'], [choice(AGES, a.age), 'c'], ['סיווג הגודל<br>(הקף בעיגול)', 'c'], [choice(SIZES, a.size), 'c']]) +
+      plainRow([['הערות נוספות', 'lb'], [br(a.notes2), 'v', ' colspan="6"']]) +
       '</tbody></table>' });
     brk();
     // שלב ב'
-    H('<h2>שלב ב\' - תיאור גורמי הסיכון</h2>');
+    H('<h2>שלב ב\' - תיאור גורמי הסיכון' + who + '</h2>');
     P('<p>להלן טבלה המפרטת את הכשלים האפשריים בהתאם למיקום הכשל. טבלה זו מהווה המלצה לאופן הבדיקה של העץ וזיהוי הכשלים<br>(הטבלה אינה מושלמת וניתנת לשינוי או תוספת).</p>');
-    const fails = new Set(f.fails || []);
+    const fails = new Set(a.fails || []);
     T([6, 12, 20, 62], ['<tr><th>מס"ד</th><th>מיון כללי</th><th>נושא הבדיקה</th><th>תיאור המפגע</th></tr>'],
-      FAILS.map((r, i) => ({ cat: r[1], cells: [[esc(r[0]), 'c'], null, [esc(r[2]) + (fails.has(i) ? mark() : ''), 'c'], [br(i === OTHER ? f.otherText || '' : r[3])]] })));
+      FAILS.map((r, i) => ({ cat: r[1], cells: [[esc(r[0]), 'c'], null, [esc(r[2]) + (fails.has(i) ? mark() : ''), 'c'], [br(i === OTHER ? a.otherText || '' : r[3])]] })));
     // שלב ג'
-    H('<h2 style="margin-top:12pt">שלב ג\' - הערכת הסיכון</h2>');
+    H('<h2 style="margin-top:12pt">שלב ג\' - הערכת הסיכון' + who + '</h2>');
     P('<p>לאחר שזוהו (או לא זוהו) בעיות אגרונומיות בבריאות העץ, במבנהו או בתנאי הסביבה אשר משפיעים לרעה על התפתחותו, מתבצעת הערכת סיכונים המחולקת ל-3 שלבים:</p>');
     H('<h3>1. הערכת סבירות הכשל</h3><p>הערכת הטווח להתרחשות הכשל מחולקת ל-5 קטגוריות שונות כפי שמופיע בטבלה שלהלן, כאשר לכל קטגוריה ניקוד משלה:</p>');
     const sc = (v, on) => [esc(fmtNum(v)) + (on ? mark() : ''), 'c'];
     T([8, 20, 10, 62], ['<tr><th>סימון</th><th>סבירות לכשל</th><th>ניקוד</th><th>דוגמאות לסממנים</th></tr>'],
-      PFAIL.map((r, i) => ({ cells: [[String(i + 1), 'c'], [esc(r[1]), 'c'], sc(r[0], f.pfail === i), [esc(r[2])]] })));
+      PFAIL.map((r, i) => ({ cells: [[String(i + 1), 'c'], [esc(r[1]), 'c'], sc(r[0], a.pfail === i), [esc(r[2])]] })));
     H('<h3 style="margin-top:10pt">2. אפיון הסביבה</h3>');
     P('<p>הסתכלות ואפיון הסביבה הקרובה לעץ במונחים של תדירות השימוש, מי הם המשתמשים, כמותם וכד\'.<br><b>במקרים בהם הסביבה שעלולה להיפגע מכילה ילדים ללא השגחה ו/או קשישים ו/או אנשים עם מוגבלויות, יש להעלות את רמת ההערכה ברמה אחת.</b></p>');
     P('<p>הערכה זו מחולקת ל-6 קטגוריות שונות כפי שמופיע בטבלה שלהלן: מבניין בשימוש רציף ועמוס של 24/7 ועד לשטחי מדשאות או אחרים בו תדירות השימוש הינה לעיתים רחוקות. לכל קטגוריה יש ניקוד משלה, כמפורט:</p>');
-    const ei = envIdx(f);
+    const ei = envIdx(a);
     T([8, 14, 10, 34, 34], ['<tr><th>סימון</th><th>ערכיות</th><th>ניקוד</th><th>דוגמאות לפגיעה בסביבה סטטית</th><th>דוגמאות לפגיעה בסביבה מאוכלסת</th></tr>'],
       ENV.map((r, i) => ({ cells: [[String(i + 1), 'c'], [esc(r[1]), 'c'], sc(r[0], ei === i), [br(r[2])], [br(r[3])]] })),
-      f.envUp && f.env != null && f.env !== ei ? `<p class="tnote">הסביבה הוערכה ברמה ${f.env + 1} (${esc(ENV[f.env][1])}) והועלתה ברמה אחת: ילדים ללא השגחה ו/או קשישים ו/או אנשים עם מוגבלויות.</p>` : '');
+      a.envUp && a.env != null && a.env !== ei ? `<p class="tnote">הסביבה הוערכה ברמה ${a.env + 1} (${esc(ENV[a.env][1])}) והועלתה ברמה אחת: ילדים ללא השגחה ו/או קשישים ו/או אנשים עם מוגבלויות.</p>` : '');
     H('<h3 style="margin-top:10pt">3. פוטנציאל הפגיעה ברכוש או בנפש</h3>');
     P('<p>הערכה לעוצמת הפגיעה ובמידת הנזק.<br>הערכה זו מחולקת ל-4 קטגוריות שונות כפי שמופיע בטבלה שלהלן: מפגיעה חמורה למבנים ובני אדם ועד להרס קל ברכוש או פגיעות קלות בבני אדם.<br>כדי להעריך זאת יש לקחת בחשבון את גודל ומשקל הענפים וגזעים שזוהו כמסוכנים.</p>');
     T([9, 8, 35, 16, 16, 16], ['<tr><th rowspan="2">רמת הפגיעה</th><th rowspan="2">ניקוד</th><th rowspan="2">מידת הנזק והתוצאות (דוגמאות)</th><th colspan="3">גודל האיבר הפוגע<br><span style="font-weight:400">העץ כולו או חלקים ממנו, כגון: גזע, צמרת חלקית, ענפי שלד או ענפים בודדים<br>יש לציין לפחות אחד מן המדדים הבאים:</span></th></tr><tr><th>קוטר הגזע בגובה 1.5 מ\' מעל הקרקע</th><th>משקל משוער של האיבר הפוגע</th><th>גודל האיבר הפוגע</th></tr>'],
-      HIT.map((r, i) => ({ cells: [[esc(r[1]), 'c'], sc(r[0], f.hit === i), [esc(r[2])], [esc(r[5]), 'c'], [esc(r[4]), 'c'], [esc(r[3]), 'c']] })));
+      HIT.map((r, i) => ({ cells: [[esc(r[1]), 'c'], sc(r[0], a.hit === i), [esc(r[2])], [esc(r[5]), 'c'], [esc(r[4]), 'c'], [esc(r[3]), 'c']] })));
     // שלב ד'
-    const R = risk(f);
-    H('<h2 style="margin-top:12pt">שלב ד\' - חישוב רמת הסיכון</h2>');
+    const R = risk(a);
+    H('<h2 style="margin-top:12pt">שלב ד\' - חישוב רמת הסיכון' + who + '</h2>');
     P('<p>לאחר שזוהו הבעיות הפוטנציאליות והוערך המצב בכללותו, מתבצעת מכפלת הניקוד בין המדדים השונים: סבירות הכשל (בין 0-50 נקודות), אפיון הסביבה (בין 0-40 נקודות) ופוטנציאל הפגיעה (בין 1-10 נקודות).</p>' +
       '<div style="text-align:center"><div class="formula">סבירות הכשל × אפיון הסביבה × פוטנציאל הפגיעה = רמת הסיכון</div></div>' +
       (R.score != null ? `<p class="res" style="text-align:center"><span dir="ltr">${esc(R.text)}</span> · רמת סיכון ${esc(RISK[R.level][2])}</p>` : '') +
@@ -339,41 +367,40 @@
     T([11, 13, 42, 14, 20], ['<tr><th>טווח ניקוד</th><th>רמת הסיכון</th><th>פעולה מומלצת ולוח זמנים</th><th>זמן תגובה והתערבות</th><th>מעקב</th></tr>'],
       RISK.map((r, i) => ({ mark: R.level === i, cells: [[`<span dir="ltr">${esc(r[1])}</span>`, 'c'], [esc(r[2]), 'c'], [br(r[3])], [esc(r[4]), 'c'], [esc(r[5]), 'c']] })));
     // שלב ה'
-    H('<h2 style="margin-top:12pt">שלב ה\' - המלצה לטיפול נדרש מתוך שאיפה להפחית סיכונים ולהותיר את העץ על כנו</h2>');
+    H('<h2 style="margin-top:12pt">שלב ה\' - המלצה לטיפול נדרש מתוך שאיפה להפחית סיכונים ולהותיר את העץ על כנו' + who + '</h2>');
     P('<p>המלצה מקצועית לפעולות שיש לבצע בעץ לאחר בחינה חזותית, ניתוח ובחינה יסודית של המדדים השונים ועל פי ההבנה המקצועית.<br>יש להתחשב בעת מתן ההמלצות, אם העץ הינו עץ לשימור בעל ערך נופי גבוה או עץ מורשת.</p>');
-    const tr = new Set(f.treat || []);
+    const tr = new Set(a.treat || []);
     T([8, 28, 64], ['<tr><th>מס"ד</th><th>סוג טיפול</th><th>דוגמאות</th></tr>'],
       TREAT.map((r, i) => ({ mark: tr.has(i), cells: [[String(i + 1), 'c'], [esc(r[0]), 'c'], [esc(r[1])]] })));
-    if ((f.treatNote || '').trim()) P(`<p style="margin-top:6pt"><b>הערות:</b> ${br(f.treatNote)}</p>`);
-    if (f.valRow) P('<div style="margin-top:10pt">' + valueTable(f, t) + '</div>');
-    // (1.275.1, ori) החתימה תמיד באותו עמוד של סוף שלב ה' (מתחת לטבלה): כשאין מקום היא מוקטנת, לא עוברת לעמוד חדש
-    if (opts.sig) B.push({ html: `<div class="sig"><img src="${opts.sig}"></div>`, sig: opts.sig });
-    return B;
+    if ((a.treatNote || '').trim()) P(`<p style="margin-top:6pt"><b>הערות:</b> ${br(a.treatNote)}</p>`);
   }
 
-  // שורת העץ מהסקר לבנייה: גובה, גזעים, ציונים ושווי (ערך חליפי)
-  function valueTable(f, t) {
-    const c = value(f, t), v = c.v;
+  // שורת העץ מהסקר לבנייה: גובה, גזעים, ציונים ושווי (ערך חליפי). sum = שורת סה"כ (כמה עצים), null = בלי
+  function valueTable(ps, sum) {
     const n = x => x == null || x === '' ? '' : esc(x);
     const CAT_BG = { 'גבוה מאוד': '#FF0000', 'גבוה': '#92D050', 'בינונית': '#A6A6A6', 'נמוכה': '#FFFF00' };
     // (1.275.1, ori) בלי "קוטר גזע" ו"אזור שורשים מוגן"; שווי עץ 0 כשאין שווי
     const heads = ['מספר עץ', 'מין העץ', 'כמות עצים', 'גובה עץ (מ\')', 'גזע 1', 'גזע 2', 'גזע 3', 'מצב בריאותי (0-5)', 'מקום העץ (0-5)', 'ערך מין (0-5)', 'חופת העץ (0-5)', 'סך ערך (0-20)', 'שווי עץ (₪)'];
     const ws = [6, 17, 6, 6, 5, 5, 5, 8, 7.5, 7.5, 7.5, 7.5, 12];
-    const cells = [n(t && t.num || f.treeNum), n(c.name), n(v.qty), n(v.height), n(v.f1), n(v.f2), n(v.f3), n(v.health), n(v.loc), c.L == null ? '' : c.L, n(v.canopy),
-      c.N == null ? '' : c.N, money(c.P || 0) + ' ₪'];
-    return '<table class="val">' + colgroup(ws) + '<tr>' + heads.map((x, i) => `<th${i >= 4 && i <= 6 ? ' class="y"' : ''}>${x}</th>`).join('') + '</tr><tr>' +
-      cells.map((x, i) => `<td${i === 1 ? ' style="text-align:right"' : ''}${i === 11 && c.cat ? ` style="background:${CAT_BG[c.cat]};color:#9C0006"` : ''}>${x}</td>`).join('') + '</tr></table>';
+    const row = ({ a, t }) => {
+      const c = value(a, t), v = c.v;
+      const cells = [n(t && t.num || a.treeNum), n(c.name), n(v.qty), n(v.height), n(v.f1), n(v.f2), n(v.f3), n(v.health), n(v.loc), c.L == null ? '' : c.L, n(v.canopy),
+        c.N == null ? '' : c.N, money(c.P || 0) + ' ₪'];
+      return '<tr>' + cells.map((x, i) => `<td${i === 1 ? ' style="text-align:right"' : ''}${i === 11 && c.cat ? ` style="background:${CAT_BG[c.cat]};color:#9C0006"` : ''}>${x}</td>`).join('') + '</tr>';
+    };
+    return '<table class="val">' + colgroup(ws) + '<tr>' + heads.map((x, i) => `<th${i >= 4 && i <= 6 ? ' class="y"' : ''}>${x}</th>`).join('') + '</tr>' + ps.map(row).join('') +
+      (sum == null ? '' : `<tr><td colspan="12" style="text-align:left;font-weight:700">סה"כ</td><td style="font-weight:700">${money(sum)} ₪</td></tr>`) + '</table>';
   }
 
   // עמוד ירושלים: תנאים למתן היתר כריתה (A4 לאורך, בלי סמלים)
-  function jlmPage(f, t) {
-    const repl = (f.jRepl || '').trim() || (() => { const P = value(f, t).P; return P ? money(P) : ''; })();
+  function jlmPage(f, ps) {
+    const repl = (f.jRepl || '').trim() || money(total(ps) || null);
     const row = (label, v) => `<div class="r"><b>${label}:</b><span>${br(v)}</span></div>`;
     const dash = v => String(v || '').trim() || '-'; // (1.275.1, ori) שדה ריק = מקף
     return `<div class="pg P"><div class="j"><div class="dt"><b>תאריך:</b> <span style="border-bottom:0.6pt solid #000;--pdf-bw:0.6pt;padding:0 6pt">${esc(fmtDate(f.jDate))}</span></div>` +
       '<h1>תנאים למתן היתר כריתה בשטח פרטי/ציבורי</h1>' +
       row('מס\' בקשה מקוונת', f.jReq) + row('עץ בשטח ציבורי/פרטי', f.jPublic === false ? 'פרטי' : 'ציבורי') + row('כתובת העקירה', f.jAddr) +
-      row('סוג העץ / עצים', f.jSpecies) + row('ערך חליפי', dash(repl)) + row('פיצוי נופי', dash(comp(f, t).text)) + row('מיקום הנטיעה החילופית', dash(f.jPlant)) +
+      row('סוג העץ / עצים', f.jSpecies) + row('ערך חליפי', dash(repl)) + row('פיצוי נופי', dash(comp(f, ps).text)) + row('מיקום הנטיעה החילופית', dash(f.jPlant)) +
       row('הנטיעה תבוצע עד לתאריך', dash(fmtDate(f.jPlantBy))) + '</div></div>';
   }
 
@@ -434,7 +461,7 @@
             used = avail;
             continue;
           }
-          if (used + need > avail && used > 0) flush();
+          if (used + need + (b.room || 0) * PX > avail && used > 0) flush(); // room: מקום לחתימה שאחרי הטבלה
           cur.push(`<div style="display:flow-root">${b.html}</div>`); used += b.h;
           continue;
         }
@@ -484,14 +511,15 @@
   }
 
   // כל העמודים כ-HTML (לתצוגה ול-PDF). getPhoto(photoId) → Blob
-  async function build(f, s, t, getPhoto, onProgress) {
+  async function build(f, s, getPhoto, onProgress) {
+    const ps = parts(f, s);
     if (root.ReportPrint && ReportPrint.preloadFonts) await ReportPrint.preloadFonts();
     let sig = null;
     if (f.sig !== false && root.Sig) { try { if (await Sig.load()) sig = Sig.src; } catch (_) {} }
-    const B = blocks(f, s, t, { sig });
+    const B = blocks(f, ps, { sig });
     const body = await paginate(B);
     const pages = [];
-    if (f.region === 'jlm') pages.push(jlmPage(f, t));
+    if (f.region === 'jlm') pages.push(jlmPage(f, ps));
     body.forEach((html, i) => pages.push(`<div class="pg L">${header(i + 1)}<div class="body">${html}</div></div>`));
     const items = [];
     const list = (f.photos || []).filter(p => p && p.p);
@@ -507,12 +535,12 @@
     if (items.length) pages.push(...photoPages(items, f.per === 4 ? 4 : 2));
     return pages;
   }
-  async function pdf(f, s, t, getPhoto, onProgress) {
-    const pages = await build(f, s, t, getPhoto, onProgress);
+  async function pdf(f, s, getPhoto, onProgress) {
+    const pages = await build(f, s, getPhoto, onProgress);
     const blob = await PdfVec.fromHtml(pages, { rootId: 'thrRoot', css: CSS });
     return { blob, pages };
   }
   const view = pages => PdfVec.view(pages, { rootId: 'thrRoot', css: CSS });
 
-  root.Threats = { matchSpecies, FAILS, OTHER, PFAIL, ENV, HIT, RISK, TREAT, AGES, SIZES, envIdx, risk, value, comp, compOptions, compText, parsePrices, money, treeTitle, build, pdf, view, CSS };
+  root.Threats = { matchSpecies, FAILS, OTHER, PFAIL, ENV, HIT, RISK, TREAT, AGES, SIZES, PART, parts, envIdx, risk, value, total, comp, compOptions, compText, parsePrices, money, treeTitle, build, pdf, view, CSS };
 })(typeof window !== 'undefined' ? window : globalThis);
