@@ -6,7 +6,7 @@
   const thrNums = ps => ps.length === 1 ? `עץ ${ps[0].t.num || '?'} ${ps[0].t.species || ''}`.trim() : 'עצים ' + ps.map(x => x.t.num || '?').join(', ');
   // שינוי ברשימת העצים; "סוג העץ / עצים" מתעדכן אחריו, אלא אם ori כתב שם משהו אחר
   function thrChange(s, f, fn) {
-    const auto = !f.jSpecies || f.jSpecies === Threats.speciesText(Threats.parts(f, s));
+    const was = Threats.parts(f, s), auto = !f.jSpecies || f.jSpecies === Threats.speciesText(was) || f.jSpecies === Threats.speciesText(was, true);
     fn();
     if (auto) f.jSpecies = Threats.speciesText(Threats.parts(f, s));
   }
@@ -119,7 +119,7 @@
       owner: jlm ? (last.ownerJlm || 'עיריית ירושלים') : (last.owner || ''), treePlace: '', age: '', size: '', notes2: '',
       fails: [], otherText: '', pfail: null, env: null, envUp: false, hit: null,
       treat: /כריתה|עקירה/.test(notes) ? [6] : /הפחתת משקל/.test(notes) ? [3] : [], treatNote: '', valRow: jlm,
-      jDate: today(), jReq: '', jPublic: true, jAddr: Core.oneLine(s.street) || '', jSpecies: t.species || '', jRepl: '', jComp: '', jPlant: last.jPlant || 'בסמוך לעץ', jPlantBy: '',
+      jDate: today(), jReq: '', jPublic: true, jAddr: Core.oneLine(s.street) || '', jSpecies: (Threats.matchSpecies(t.species) || t.species || '').trim(), jRepl: '', jComp: '', jPlant: last.jPlant || 'בסמוך לעץ', jPlantBy: '',
       photos: thrPhotosOf(t), per: 2, sig: true, more: [],
     });
   }
@@ -152,6 +152,23 @@
     const remember = () => DB.getKV('thrLast', {}).then(o => DB.setKV('thrLast', Object.assign(o || {}, { surveyor: f.surveyor, jPlant: f.jPlant },
       f.region === 'jlm' ? { ownerJlm: f.owner } : { owner: f.owner }))).catch(() => {});
 
+    // (1.289.1, ori) מין מדויק מרשימת סקר לבנייה, חובה לכל עץ. ממנו ערך המין והשווי, והוא נכתב בכל הטופס
+    const spFld = x => {
+      const v = x.a.val = x.a.val || {}, now = Threats.speciesOf(x.a, x.t), sv = Core.oneLine(x.t.species);
+      const el = h('input', { class: 'in', value: now.trim(), placeholder: 'בחר מין מהרשימה', style: now ? '' : 'border-color:var(--danger)' });
+      const box = speciesCombo(el, {});
+      el.addEventListener('change', () => {
+        if (!el.isConnected) return;
+        const n = Construction.canonSpecies(el.value), ok = Construction.SPECIES.has(n);
+        if (!ok && el.value.trim()) { toast('צריך לבחור מין מהרשימה', 2500); el.value = now.trim(); return; }
+        thrChange(s, f, () => { v.species = ok ? n : ''; x.a.species = ok ? n.trim() : sv; });
+        saveSoon();
+        if (ok) rr();
+      });
+      return h('div', { class: now ? null : 'thr-need' }, fld('מין מרשימת סקר לבנייה (חובה)' + (many ? ' · ' + nm(x) : ''), box),
+        now ? null : h('div', { class: 'small', style: 'color:var(--danger)' }, sv ? `בסקר כתוב "${sv}". צריך לבחור מין מדויק.` : 'צריך לבחור מין.'));
+    };
+
     // סיכום חי: ציון ורמת סיכון
     const sum = h('div', { class: 'small', style: 'font-weight:700' });
     const stageD = h('div', {});
@@ -183,7 +200,8 @@
       ps.forEach((x, i) => {
         const c = Threats.value(x.a, x.t);
         valOut[i].replaceChildren(c.P != null
-          ? h('span', {}, 'סך ערך ', h('b', {}, String(c.N)), ` (${c.cat}) · קוטר ${Math.round(c.I * 100) / 100} ס"מ · אזור שורשים ${c.O == null ? '-' : Math.round(c.O * 100) / 100} מ' · `, h('b', {}, 'ערך חליפי ' + Threats.money(c.P) + ' ₪'))
+          ? h('span', {}, 'סך ערך ', h('b', {}, String(c.N)), ` (${c.cat}) · קוטר ${Math.round(c.I * 100) / 100} ס"מ · אזור שורשים ${c.O == null ? '-' : Math.round(c.O * 100) / 100} מ' · `, h('b', {}, 'ערך חליפי ' + Threats.money(c.P) + ' ₪'),
+            c.P === 0 && c.N && (!+c.v.health || !+c.v.loc) ? h('div', { style: 'color:var(--danger)' }, 'השווי 0 כי מצב בריאותי או מקום העץ הם 0 (הנוסחה מכפילה בהם).') : null)
           : h('span', { class: 'muted' }, c.known ? 'חסרים נתונים לחישוב' : 'בחר מין מהרשימה של סקר לבנייה כדי לחשב ערך חליפי'));
       });
     }
@@ -206,7 +224,15 @@
       many ? h('div', { class: 'muted small' }, 'הסימונים וההערכה משותפים לכל העצים בטופס. לכל עץ בנפרד: מספר, מין וערך.') : null,
       sum,
       h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' },
-        h('button', { class: 'btn primary big', onclick: () => { remember(); thrPreview(s, f); } }, '👁 תצוגה ו-PDF'),
+        h('button', { class: 'btn primary big', onclick: () => {
+          const need = ps.filter(x => !Threats.speciesOf(x.a, x.t));
+          if (need.length) {
+            toast(`חסר מין מהרשימה: ${need.map(nm).join(', ')}`, 3500);
+            const el = body.querySelector('.thr-need'); if (el) el.scrollIntoView({ block: 'center' });
+            return;
+          }
+          remember(); thrPreview(s, f);
+        } }, '👁 תצוגה ו-PDF'),
         h('span', { style: 'flex:1' }),
         h('button', { class: 'btn danger', onclick: async () => {
           if (await thrDelete(s, f)) go(`#/s/${s.id}/details`);
@@ -237,8 +263,7 @@
       two(fld('בעל העץ (אם ידוע)', inp('owner')), many ? null : fld('מספר העץ', inp('treeNum'))),
       fld('מיקום העץ', inp('treePlace', { placeholder: 'למשל: חצר גן ילדים' })),
       h('div', { class: 'row', style: 'gap:6px;flex-wrap:wrap' }, placeSug.map(x => chip(x, f.treePlace === x, () => { f.treePlace = x; saveSoon(); rr(); }))),
-      ps.map(x => { const sp = fld('מין' + (many ? ' · ' + nm(x) : ''), h('input', { class: 'in', value: x.a.species || '', oninput: e => { thrChange(s, f, () => { x.a.species = e.target.value; }); if (jSp) jSp.value = f.jSpecies; save(); } }));
-        return many ? two(fld('מספר העץ', inp('treeNum', {}, x.a)), sp) : sp; }),
+      ps.map(x => many ? two(fld('מספר העץ', inp('treeNum', {}, x.a)), spFld(x)) : spFld(x)),
       h('div', {}, h('label', { class: 'f' }, 'סיווג הגיל'), opt(Threats.AGES, 'age')),
       h('div', {}, h('label', { class: 'f' }, 'סיווג הגודל'), opt(Threats.SIZES, 'size')),
       fld('הערות נוספות', area('notes2')),
@@ -283,16 +308,14 @@
         h('span', {}, h('b', {}, 'חתימה וחותמת'), h('div', { class: 'muted small' }, Sig.has ? 'בסוף שלב ה\'' : 'אין חתימה במכשיר (הגדרות)'))));
 
     // ערך העץ
-    const spList = h('datalist', { id: 'thrSpecies' }, [...Construction.SPECIES.keys()].map(n => h('option', { value: n })));
     const num = (v, key, label, attrs) => h('div', { style: 'flex:1;min-width:84px' }, h('label', { class: 'f' }, label), inp(key, Object.assign({ inputmode: 'decimal' }, attrs || {}), v));
     const score = (v, key, label) => h('div', {}, h('label', { class: 'f' }, label), h('div', { class: 'row', style: 'gap:4px;flex-wrap:wrap' },
       [0, 1, 2, 3, 4, 5].map(n => chip(String(n), String(v[key]) === String(n), () => { v[key] = String(v[key]) === String(n) ? '' : String(n); saveSoon(); rr(); }))));
     const valCard = card('ערך העץ (ערך חליפי)',
       h('div', { class: 'muted small' }, 'כמו בסקר לבנייה, לפי שטח ציבורי: מגזע 1 של 10 ס"מ, וגם עצים שפטורים מרישיון בייעוד מגורים (דקלים). מין מהרשימה, גובה, גזעים וציונים. נכנס לעמוד ירושלים ("ערך חליפי") ואפשר לצרף את השורה לטופס.'),
-      spList,
       ps.map((x, i) => { const v = x.a.val = x.a.val || {}; return h('div', { class: 'stack' + (many ? ' card' : '') },
         many ? h('b', {}, `${nm(x)} ${x.t.species || ''}`) : null,
-        fld('מין (מרשימת סקר לבנייה)', inp('species', { list: 'thrSpecies', placeholder: Threats.matchSpecies(x.t.species) ? 'לפי הסקר: ' + Threats.matchSpecies(x.t.species) : 'לא נמצא ברשימה: ' + (x.t.species || '') }, v)),
+        spFld(x),
         h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' }, num(v, 'qty', 'כמות'), num(v, 'height', 'גובה (מ\')'), num(v, 'f1', 'גזע 1 (ס"מ)'), num(v, 'f2', 'גזע 2'), num(v, 'f3', 'גזע 3')),
         score(v, 'health', 'מצב בריאותי'), score(v, 'loc', 'מקום העץ'), score(v, 'canopy', 'חופת העץ'),
         valOut[i]); }),
