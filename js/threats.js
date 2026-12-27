@@ -108,10 +108,16 @@
   // [{ a, t }] לפי סדר ההוספה: a = האובייקט שמחזיק את השדות של העץ (f או רשומה ב-f.more), t = העץ. עץ שנמחק מהסקר לא נכנס
   const parts = (f, s) => [f, ...(f.more || [])].map(a => ({ a, t: s.trees.find(t => t.id === a.tree) })).filter(x => x.t);
   const numsText = ps => ps.map(x => String(x.a.treeNum || '').trim()).filter(Boolean).join(', ');
-  // "אורן קנרי (2), ברוש מצוי"
-  function speciesText(ps) {
+  // (1.289.1, ori) המין של עץ בטופס = מין מדויק מרשימת סקר לבנייה (חובה, המסך לא מפיק PDF בלעדיו): מה שנבחר (val.species),
+  // אחרת התאמה ודאית של המין מהסקר ("ברוש" לבד לא ודאי). '' = עוד לא נבחר
+  function speciesOf(a, t) {
+    const C = root.Construction, own = C.canonSpecies((a.val && a.val.species) || '');
+    return (C.SPECIES.has(own) && own) || matchSpecies(a.species) || matchSpecies(t && t.species) || '';
+  }
+  // "אורן קנרי (2), ברוש מצוי". raw = לפי מה שכתוב בסקר, בלי הרשימה
+  function speciesText(ps, raw) {
     const m = new Map();
-    for (const { a } of ps) { const k = String(a.species || '').replace(/\s+/g, ' ').trim(); if (k) m.set(k, (m.get(k) || 0) + 1); }
+    for (const { a, t } of ps) { const k = String((!raw && speciesOf(a, t)) || a.species || '').replace(/\s+/g, ' ').trim(); if (k) m.set(k, (m.get(k) || 0) + 1); }
     return [...m].map(([k, n]) => n > 1 ? `${k} (${n})` : k).join(', ');
   }
 
@@ -150,7 +156,7 @@
   function value(f, t) {
     const v = f.val || {};
     const C = root.Construction;
-    const tt = Object.assign({}, v, { species: v.species || matchSpecies(t && t.species) || (t && t.species) || '' });
+    const tt = Object.assign({}, v, { species: speciesOf(f, t) || (t && t.species) || '' });
     const c = C.compute(tt, C.settingsOf({ cset: PUBLIC }));
     return Object.assign({ v: tt }, c);
   }
@@ -319,7 +325,7 @@
     B.push({ html: '<table>' + colgroup(W7) + '<tbody>' +
       plainRow([['בעל העץ במידה וידוע', 'lb'], [br(f.owner), 'v c', ' colspan="6"']]) +
       plainRow([['מספר העץ, במידה ויש/ידוע', 'lb'], [esc(many ? numsText(ps) : f.treeNum), 'v c'], ['מיקום', 'c'], [br(f.treePlace), 'v c', ' colspan="4"']]) +
-      plainRow([['מין', 'lb'], [esc(many ? speciesText(ps) : f.species), 'v c', ' colspan="2"'], ['סיווג הגיל<br>(הקף בעיגול)', 'c'], [choice(AGES, f.age), 'c'], ['סיווג הגודל<br>(הקף בעיגול)', 'c'], [choice(SIZES, f.size), 'c']]) +
+      plainRow([['מין', 'lb'], [esc(speciesText(ps)), 'v c', ' colspan="2"'], ['סיווג הגיל<br>(הקף בעיגול)', 'c'], [choice(AGES, f.age), 'c'], ['סיווג הגודל<br>(הקף בעיגול)', 'c'], [choice(SIZES, f.size), 'c']]) +
       plainRow([['הערות נוספות', 'lb'], [br(f.notes2), 'v', ' colspan="6"']]) +
       '</tbody></table>' });
     brk();
@@ -540,5 +546,5 @@
   }
   const view = pages => PdfVec.view(pages, { rootId: 'thrRoot', css: CSS });
 
-  root.Threats = { matchSpecies, FAILS, OTHER, PFAIL, ENV, HIT, RISK, TREAT, AGES, SIZES, PART, parts, speciesText, envIdx, risk, value, total, comp, compOptions, compText, parsePrices, money, treeTitle, build, pdf, view, CSS };
+  root.Threats = { matchSpecies, FAILS, OTHER, PFAIL, ENV, HIT, RISK, TREAT, AGES, SIZES, PART, parts, speciesOf, speciesText, envIdx, risk, value, total, comp, compOptions, compText, parsePrices, money, treeTitle, build, pdf, view, CSS };
 })(typeof window !== 'undefined' ? window : globalThis);
