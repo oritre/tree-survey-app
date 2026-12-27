@@ -25,10 +25,13 @@
   const BOUND_LAYER_RE = /^(m?1602|.*גבול.*|.*קו.?כחול.*|.*kav.?kachol.*|.*blue.?line.*|.*bound.*|.*plot.*)$/i;
   // עץ בקודי המדידה: 2801 (סמל עץ עם צמרת), או ATS1 (= "עץ" בתעתיק, צמרת בצורת ענן, הרב קוק 82 קרית מוצקין). 1502 הוא נקודת גובה, לא עץ
   // symb-60: עץ אצל מודד שעובד עם סמלי symb-NN (Drawing1.dwg, ori 1.274: מספר העץ בתכונה של הבלוק)
-  const TREE_BLOCK_RE = /^(m?2801|ats\d*|etz\d*|symb-60|.*tree.*|.*עץ.*)$/i;
+  // TRP067x: עצים בקודים של TR (0670 עץ, 0671 דקל, 0673 זית, 0675 עץ פרי, 0678 ברוש). אותו בלוק יושב בכמה שכבות (אשר 14 חיפה, 1.290)
+  const TREE_BLOCK_RE = /^(m?2801(_[a-z])?|trp067\d|ats\d*|etz\d*|symb-60|.*tree.*|.*עץ.*)$/i;
   const NOT_TREE_RE = /^m?15\d\d$/i;
   // שכבה של עצים אצל המודד (כמו 2TREE_PT או M2801): כל בלוק, נקודה או עיגול בשכבה ששמה מכיל tree, עץ או 2801 הוא עץ קיים
   const TREE_LAYER_RE = /tree|עץ|^m?2801$/i;
+  // מה שהמודד כתב בתכונה של הבלוק (MARK / DESC / NAME), כשזה בדיוק שם של עץ: הבלוק הוא עץ בכל שכבה (1.290). "גדר עץ" הוא לא
+  const TREE_WORDS = new Set(['עץ', 'עץ פרי', 'עץ צעיר', 'דקל', 'ברוש', 'זית', 'עץ זית', 'אורן', 'אלון', 'פיקוס', 'אקליפטוס', 'שקמה', 'חרוב', 'איקליפטוס', 'צפצפה', 'סיסם', 'סיגלון', 'מכנף', 'פלפלון', 'אלה']);
   const LABEL_TAGS = ['NAME', 'NUM', 'NO', 'NUMBER', 'ID', 'MARK', 'PNT', 'POINT'];
 
   // ---------- קריאת הקובץ ----------
@@ -175,6 +178,7 @@
     g.texts = (g.texts || []).map(t => { const q = T(t[0], t[1]), n = t.slice(); n[0] = q[0]; n[1] = q[1]; n[2] = r3(t[2] * k); n[3] = Math.round((t[3] + rot) * 1e4) / 1e4; return n; });
     for (const n of Object.keys(g.inserts || {})) g.inserts[n] = g.inserts[n].map(rec);
     g.tpts = (g.tpts || []).map(rec);
+    if (g.lp) g.lp = g.lp.map(rec);
     g.bounds = (g.bounds || []).map(b => Object.assign({}, b, { pts: b.pts.map(q => T(q[0], q[1])) }));
     if (g.dash) g.dash = g.dash.map(d => d.map(v => Math.round(v * k * 1e4) / 1e4));
     if (g.tiles) g.tiles = g.tiles.map(t => Object.assign({}, t, { p: t.p.map(q => geoAp(c, q[0], q[1])) }));
@@ -184,6 +188,7 @@
     }
     g.ox = ox; g.oy = oy;
     g.crs = inItm(ox, oy) ? 'itm' : 'local';
+    if (g.lu) g.lu = Math.round(g.lu * k * 1e6) / 1e6;
     return g;
   }
   // מביא את הגאומטריה השמורה למצב של plan.geo (גם בטאבלט שקיבל את הכיול מהמכשיר השני, וגם אחרי קריאה מחדש מהקובץ). true = השתנתה
@@ -278,6 +283,17 @@
     return a ? a.v : '';
   }
 
+  // הכיתוב של הבלוק (MARK / DESC / NAME) בסדר קריאה רגיל. בקידוד DOS, או כשאות סופית בתחילת מילה, הוא שמור הפוך
+  function markOf(e) {
+    for (const tag of ['MARK', 'DESC', 'NAME']) {
+      const a = (e.attribs || []).find(x => String(x.tag || '').toUpperCase() === tag);
+      const raw = a ? String(a.text && typeof a.text === 'object' ? a.text.text || '' : a.text || '').trim() : '', t = decodeHeb(raw);
+      if (!/[א-ת]/.test(t)) continue;
+      return !/[א-ת]/.test(raw) || /(^|\s)[םןץףך]/.test(t) ? [...t].reverse().join('') : t;
+    }
+    return '';
+  }
+
   // ---------- צבעים, סוגי קו וטקסט כמו ב-BricsCAD ----------
   // פלטת הצבעים של AutoCAD (ACI). 7 (לבן/שחור) נשמר כ-1- ומצויר לפי צבע הרקע
   const ACI = (() => {
@@ -308,7 +324,33 @@
   // גופנים כמו miryl.shx: עברית מוקלדת במקלדת אנגלית (t=א, c=ב...), והגופן מצייר מימין לשמאל
   const KBD = { t: 'א', c: 'ב', d: 'ג', s: 'ד', v: 'ה', u: 'ו', z: 'ז', j: 'ח', y: 'ט', h: 'י', l: 'ך', f: 'כ', k: 'ל', o: 'ם', n: 'מ', i: 'ן', b: 'נ', x: 'ס', g: 'ע',
     ';': 'ף', p: 'פ', '.': 'ץ', m: 'צ', e: 'ק', r: 'ר', a: 'ש', ',': 'ת', w: "'", q: '/', "'": ',', '/': '.' };
-  const KBD_FONT = /miryl/i;
+  const KBD_FONT = /miry[lm]|techno_?m|moran_?m/i;
+  // גופן לא מוכר (1.290, קובץ הגשה אשר 14: TECHNO_M, MIRYM): עברית שהוקלדה במקלדת אנגלית, לפי הטקסטים עצמם.
+  // אחרי התרגום אות סופית מותרת רק בסוף מילה, ו-מ נ צ פ כ אף פעם לא בסוף. אנגלית אמיתית נכשלת בזה הרבה, עברית כמעט אף פעם
+  function kbdFonts(db, fonts) {
+    const words = new Map();
+    const see = (style, v) => {
+      const f = fonts.get(String(style || '').toUpperCase()) || '';
+      if (!f || /\.(ttf|otf|ttc)$/i.test(f) || KBD_FONT.test(f)) return;
+      const t = String(v && typeof v === 'object' ? v.text || '' : v || '').replace(/\\[A-Za-z][^;\\]*;|\\[A-Za-z~]|%%[a-zA-Z]/g, ' ');
+      if (!/[a-z]{2}/.test(t) || /[\u0080-\uffff]/.test(t)) return;
+      if (!words.has(f)) words.set(f, new Set());
+      for (const w of t.match(/[a-z,;.]{3,}/g) || []) if (/[a-z]{2}/.test(w)) words.get(f).add(w);
+    };
+    const go = list => { for (const e of list || []) {
+      if (e.type === 'TEXT' || e.type === 'MTEXT') see(e.styleName, e.text);
+      for (const a of e.attribs || []) see((a.text && a.text.styleName) || a.styleName, a.text);
+    } };
+    go(db.entities);
+    for (const b of (db.tables && db.tables.BLOCK_RECORD && db.tables.BLOCK_RECORD.entries) || []) go(b.entities);
+    const out = new Set();
+    for (const [f, ws] of words) {
+      let bad = 0;
+      for (const w of ws) { const x = [...w.replace(/[.,;]+$/, m => m[0])].map(c => KBD[c] || c); if (x.slice(0, -1).some(c => FIN.includes(c)) || NFIN.includes(x[x.length - 1])) bad++; }
+      if (ws.size >= 6 && bad <= ws.size * 0.1) out.add(f);
+    }
+    return out;
+  }
   // עברית שמורה בסדר לוגי (רגיל) או חזותי (הפוך)? לא לפי הגופן בלבד: אותיות סופיות (ם ן ץ ף ך) רק בסוף מילה,
   // ו-מ נ צ פ כ אף פעם לא בסוף מילה. רוב המילים מכריע; בלי ראיה נשאר מה שהגופן אמר (lg)
   const FIN = 'םןץףך', NFIN = 'מנצפכ';
@@ -336,9 +378,9 @@
     hebMemo.set(T, r);
     return r;
   }
-  function cleanText(t, font) {
+  function cleanText(t, font, kbd) {
     t = String(t || '').replace(/\\U\+([0-9A-Fa-f]{4})/g, (m, x) => String.fromCharCode(parseInt(x, 16)));
-    if (KBD_FONT.test(font || '')) {
+    if (kbd || KBD_FONT.test(font || '')) {
       // סדר חזותי: הגופן מצייר מימין לשמאל, אז הופכים
       return [...String(t || '').replace(/\\P/g, '\n').replace(/%%[a-zA-Z]/g, '')].map(c => KBD[c] || c).reverse().join('').split('\n').reverse().join('\n').replace(/^\s+|\s+$/g, '');
     }
@@ -460,6 +502,10 @@
     const layers = new Map(layerList.map(l => [l.name, l]));
     const ltypes = new Map(((db.tables && db.tables.LTYPE && db.tables.LTYPE.entries) || []).map(l => [String(l.name || '').toUpperCase(), l]));
     const fonts = new Map(((db.tables && db.tables.STYLE && db.tables.STYLE.entries) || []).map(st => [String(st.name || '').toUpperCase(), String(st.font || '')]));
+    const kbd = kbdFonts(db, fonts);
+    // יחידות השרטוט למטר (g.lu): קובץ הגשה של אדריכל בס"מ או במ"מ (INSUNITS). קואורדינטות ברשת ישראל הן תמיד מטרים
+    const inGrid = (db.entities || []).some(e => { const q = e.insertionPoint || e.startPoint || e.position; return q && q.x > 100000 && q.x < 300000 && q.y > 350000 && q.y < 820000; });
+    const LU = inGrid || !db.header ? 1 : { 4: 1000, 5: 100 }[+db.header.INSUNITS] || 1;
     const hdr = db.header || {};
     const LTS = (+hdr.LTSCALE > 0 ? +hdr.LTSCALE : 1) * (+hdr.CELTSCALE > 0 ? +hdr.CELTSCALE : 1);
 
@@ -517,11 +563,40 @@
     const DRAWING_MIN = 500;
     const drawingBlocks = new Set();
     for (const [n, b] of blocks) if (!/^\*/.test(n) && (b.entities || []).length >= DRAWING_MIN) drawingBlocks.add(n);
+    // (v8, 1.290) מועמדים לעצים בכל שכבה, בשביל שכבת עצים שנבחרה ביד: [מזהה, x, y, מספר, שכבה, סוג, רדיוס, בלוק ב-lpb].
+    // סוג: 0 בלוק, 1 נקודה, 2 עיגול; ועוד 10 כשהוא בתוך בלוק אחר (xref קטן). בלוק נרשם בשכבה שלו ובשכבות של הציור שבתוכו
+    const lpts = [], blockLayers = new Map();
+    for (const [n, b] of blocks) {
+      if (/^\*/.test(n) || textBlocks.has(n)) continue;
+      const bp = b.basePoint || { x: 0, y: 0 }, ls = new Set();
+      let small = true;
+      for (const x of b.entities || []) {
+        if (TEXT_ENT.test(x.type)) continue;
+        for (const q of [x.center, x.position, x.insertionPoint, x.startPoint, x.endPoint, ...(x.vertices || [])]) if (q && Math.hypot(q.x - bp.x, q.y - bp.y) > 30 * LU) small = false;
+        if (x.layer && x.layer !== '0') ls.add(x.layer);
+      }
+      if (small) blockLayers.set(n, ls); // בלוק גדול הוא שרטוט, לא סמל
+    }
+    const blkIdx = new Map(), blkMarks = []; // לכל בלוק: שם, וכמה פעמים מופיע כל כיתוב
+    const BI = e => {
+      let i = blkIdx.get(e.name);
+      if (i == null) { i = blkMarks.length; blkIdx.set(e.name, i); blkMarks.push([e.name, new Map()]); }
+      const m = markOf(e), c = blkMarks[i][1];
+      if (m) c.set(m, (c.get(m) || 0) + 1);
+      return i;
+    };
+    const layPt = (e, R, p, label, kind, r, isTop) => {
+      if (kind === 0 && (/^\*/.test(e.name) || textBlocks.has(e.name) || drawingBlocks.has(e.name) || farBlocks.has(e.name))) return;
+      const ls = new Set(kind === 0 ? blockLayers.get(e.name) || [] : []);
+      if (kind !== 0 || blockLayers.has(e.name)) ls.add(R.layer);
+      const b = kind === 0 && ls.size ? BI(e) : -1;
+      for (const l of ls) if (!hidden.has(l)) lpts.push([isTop ? String(e.handle || '') : '', p[0], p[1], label || '', LI(l), kind + (isTop ? 0 : 10), r || 0, b]);
+    };
     const needSym = new Set(); // רשומות של עצים שצריך לבדוק שיש לידם סמל
     // עץ לפי שכבה: [מזהה, x, y, מספר]
     const treePt = (e, R, p, label) => {
       if (e.type === 'INSERT' && (textBlocks.has(e.name) || drawingBlocks.has(e.name))) return;
-      if (TREE_LAYER_RE.test(R.layer || '') || (e.type === 'INSERT' && treeLayerBlocks.has(e.name))) {
+      if (TREE_LAYER_RE.test(R.layer || '') || (e.type === 'INSERT' && treeLayerBlocks.has(e.name)) || (e.type === 'INSERT' && TREE_WORDS.has(markOf(e)))) {
         const r = [String(e.handle || ''), p[0], p[1], label || ''];
         if (e.type === 'INSERT' && farBlocks.has(e.name)) needSym.add(r);
         tpts.push(r);
@@ -538,7 +613,7 @@
     // טקסט: נקודה, גובה, זווית, יישור (0 שמאל 1 מרכז 2 ימין; 0 קו בסיס 1 תחתית 2 אמצע 3 עליון), רוחב
     function addText(M, R, x, y, h, rot, str, ha, va, wf, style) {
       const font = fonts.get(String(style || '').toUpperCase()) || '';
-      const t = cleanText(str, font);
+      const t = cleanText(str, font, kbd.has(font));
       if (!t.trim() || !(h > 0)) return;
       const p = ap(M, x, y), sc = scaleOf(M), r = rot + Math.atan2(M[1], M[0]);
       // גופן SHX מצייר את התווים כמו שהם שמורים (סדר חזותי). גופן TrueType: טקסט רגיל (סדר לוגי)
@@ -583,6 +658,7 @@
             }
             case 'CIRCLE':
               add(arcPts(e.center.x, e.center.y, e.radius, 0, Math.PI * 2).map(p => ap(M, p[0], p[1])), R);
+              layPt(e, R, ap(M, e.center.x, e.center.y), '', 2, e.radius * scaleOf(M), top(depth, P));
               if (top(depth, P)) treePt(e, R, ap(M, e.center.x, e.center.y));
               break;
             case 'ARC': add(arcPts(e.center.x, e.center.y, e.radius, e.startAngle, e.endAngle).map(p => ap(M, p[0], p[1])), R); break;
@@ -597,7 +673,7 @@
               }
               add(pts, R); break;
             }
-            case 'POINT': if (e.position) { const p = ap(M, e.position.x, e.position.y); add([p, p], R); if (top(depth, P)) treePt(e, R, p); } break;
+            case 'POINT': if (e.position) { const p = ap(M, e.position.x, e.position.y); add([p, p], R); layPt(e, R, p, '', 1, 0, top(depth, P)); if (top(depth, P)) treePt(e, R, p); } break;
             case 'SOLID': case 'TRACE': {
               const c = e.corner1 && [e.corner1, e.corner2, e.corner4 || e.corner3, e.corner3].filter(Boolean);
               if (c && c.length >= 3) fills.push({ s: styleOf(R.col, -1), loops: [c.map(p => ap(M, p.x, p.y))], l: LI(R.layer) });
@@ -645,6 +721,7 @@
             }
             case 'INSERT': {
               const p = ap(M, e.insertionPoint.x, e.insertionPoint.y);
+              layPt(e, R, p, attrLabel(e), 0, 0, top(depth, P));
               if (top(depth, P) && !drawingBlocks.has(e.name)) {
                 const lab = attrLabel(e);
                 const ir = [String(e.handle || ''), p[0], p[1], lab];
@@ -741,16 +818,19 @@
     const ins = {};
     for (const [n, list] of Object.entries(inserts)) ins[n] = list.filter(r => !far(r[1], r[2])).map(r => [r[0], r2(r[1] - ox), r2(r[2] - oy), r[3]]);
     const TP = tpts.filter(r => !far(r[1], r[2])).map(r => [r[0], r2(r[1] - ox), r2(r[2] - oy), r[3]]);
+    const LP = lpts.filter(r => !far(r[1], r[2])).map(r => [r[0], r2(r[1] - ox), r2(r[2] - oy), r[3], r[4], r[5], r2(r[6]), r[7]]);
+    const LPB = blkMarks.map(([n, c]) => [n, [...c].sort((a, b) => b[1] - a[1]).map(x => x[0])[0] || '']);
     const itm = ox > 100000 && ox < 300000 && oy > 350000 && oy < 820000;
     const BD = bounds.map(b => ({ layer: b.layer, pts: b.pts.map(q => [r2(q[0] - ox), r2(q[1] - oy)]) }));
     // רשימת השכבות: שם וצבע השכבה (לחלון השכבות)
     const LY = layNames.map(n => { const L = layers.get(n); return [n, L ? (L.color != null && L.colorIndex === 257 ? L.color : aci(Math.abs(L.colorIndex == null ? 7 : L.colorIndex))) : -1]; });
-    return { v: 7, tpts: TP, layers: LY, pl: PL, fll: FLL, bounds: BD, crs: itm ? 'itm' : 'local', ox, oy, view: view.map((v, i) => r2(v - (i % 2 ? oy : ox))), paths: P, ps: PS, st: styles, dash: dashes, texts: TX, fills: FL, inserts: ins, treeBlock };
+    return { v: 8, tpts: TP, lu: LU, lp: LP, lpb: LPB, layers: LY, pl: PL, fll: FLL, bounds: BD, crs: itm ? 'itm' : 'local', ox, oy, view: view.map((v, i) => r2(v - (i % 2 ? oy : ox))), paths: P, ps: PS, st: styles, dash: dashes, texts: TX, fills: FL, inserts: ins, treeBlock };
   }
 
   // עצי המודד: [{h, x, y, name}] בקואורדינטות המקוריות
   // עצי המודד מכל בלוקי העצים בשרטוט (גם במדידה שנקראה בגרסה קודמת: הבלוקים כולם שמורים ב-inserts)
-  function surveyorTrees(g, block) {
+  // picked: שכבות שנבחרו ביד כשכבות עצים (plan.treeLayers), בנוסף לזיהוי האוטומטי: "שכבה", או "שכבה<TAB>בלוק" לסמל אחד מתוכה
+  function surveyorTrees(g, block, picked) {
     const ins = g.inserts || {}, names = new Set(Object.keys(ins).filter(n => TREE_BLOCK_RE.test(n)));
     const b = block == null ? g.treeBlock : block;
     if (b && !NOT_TREE_RE.test(b)) names.add(b); // מדידה ישנה: נשמר בה 1502 (נקודות גובה) כבלוק העצים
@@ -767,7 +847,108 @@
     };
     for (const n of names) for (const r of ins[n] || []) push(r);
     for (const r of g.tpts || []) push(r);
+    if (picked && picked.length) {
+      // סמל בשכבה שנבחרה שכבר יש במקומו עץ (מהזיהוי האוטומטי או משכבה אחרת): אותו עץ. צמרת בשכבה אחת וגזע בשכבה אחרת = עץ אחד
+      const u = signUnit(g), all = picked.flatMap(n => layerSigns(g, n)).sort((a, b) => a.k - b.k || a.r - b.r);
+      const C = 2 * u, grid = new Map(), hs = new Set(out.map(t => t.h));
+      const put = t => { const k = Math.floor(t.x / C) + ',' + Math.floor(t.y / C); (grid.get(k) || grid.set(k, []).get(k)).push(t); };
+      out.forEach(put);
+      for (const c of all) {
+        const R = Math.max(0.3 * u, Math.min(c.r * 0.5, 2 * u)), i0 = Math.floor(c.x / C), j0 = Math.floor(c.y / C);
+        let same = null;
+        for (let i = i0 - 1; i <= i0 + 1 && !same; i++) for (let j = j0 - 1; j <= j0 + 1 && !same; j++)
+          same = (grid.get(i + ',' + j) || []).find(t => Math.hypot(t.x - c.x, t.y - c.y) <= R) || null;
+        if (same) { if (!same.name && c.name) same.name = c.name; continue; }
+        if (hs.has(c.h)) continue;
+        const t = { h: c.h, x: c.x, y: c.y, name: c.name };
+        hs.add(t.h); out.push(t); put(t);
+      }
+    }
     return out;
+  }
+
+  // ---------- שכבת עצים שנבחרה ביד (1.290) ----------
+  // ori: "לפעמים יש כל מיני שכבות שהמודדים שמים וזה משתנה". הסמלים שבשכבה אחת: [{h, x, y, name, k, r}] בקואורדינטות השרטוט.
+  // לפי הסדר: בלוקים, נקודות ועיגולים של השכבה; אם אין, אותם דברים בתוך בלוק; אם אין, קווים שמציירים סמל (צמרת מפורקת, DWF); אם אין, כיתוב
+  const signUnit = g => g.upm || g.lu || 1; // כמה יחידות של השרטוט הן מטר, לגודל הסמלים
+  function layerSigns(g, key) {
+    const [name, blk] = key.split('\t'), bi = blk == null ? -1 : (g.lpb || []).findIndex(b => b[0] === blk);
+    if (blk != null && bi < 0) return [];
+    const l = (g.layers || []).findIndex(L => L[0] === name);
+    if (l < 0) return [];
+    const u = signUnit(g), num = s => /\d/.test(s || '') ? s : '';
+    // מזהה קבוע לסמל בלי מזהה בקובץ: לפי המקום בקובץ המקורי (לא משתנה כשהמדידה ממוקמת לפי נ"צ, g.geo)
+    const inv = g.geo ? geoInv(g.geo) : null;
+    const hid = (x, y) => { const q = inv ? geoAp(inv, x, y) : [x, y]; return 'L:' + name + ':' + q[0].toFixed(1) + ',' + q[1].toFixed(1); };
+    const mk = (h, x, y, nm, k, r) => { const X = x + (g.ox || 0), Y = y + (g.oy || 0); return { h: h || hid(X, Y), x: X, y: Y, name: num(nm), k, r }; };
+    const mine = (g.lp || []).filter(r => r[4] === l && (blk == null || r[7] === bi));
+    const top = mine.filter(r => r[5] < 10), use = top.length ? top : mine;
+    if (use.length) return use.map(r => mk(r[0], r[1], r[2], r[3], r[5] % 10, r[6] || 0));
+    if (blk != null) return [];
+    const syms = clusterPaths(g, l, u);
+    if (syms.length) return syms.map(b => mk('', (b[0] + b[2]) / 2, (b[1] + b[3]) / 2, '', 3, Math.max(b[2] - b[0], b[3] - b[1]) / 2));
+    // רק כיתוב בשכבה: שורות צמודות (מין, קוטר, מספר) הן עץ אחד, והמספר = שורה שהיא רק מספר שלם
+    const out = [];
+    for (const t of (g.texts || []).filter(t => t[10] === l)) {
+      const same = out.find(o => Math.abs(o.tx - t[0]) < t[2] * 3 && Math.abs(o.ty - t[1]) < t[2] * 1.8);
+      const nm = /^\s*\d{1,5}[א-תA-Za-z]?\s*$/.test(t[4]) ? String(t[4]).trim() : '';
+      if (same) { same.ty = t[1]; if (!same.name) same.name = nm; continue; }
+      out.push(Object.assign(mk('', t[0], t[1], nm, 4, 0), { tx: t[0], ty: t[1] }));
+    }
+    return out.map(o => ({ h: o.h, x: o.x, y: o.y, name: o.name, k: o.k, r: o.r }));
+  }
+  // קווים ומילויים של שכבה -> מלבן לכל סמל. שני קווים הם אותו סמל כשקצה של אחד נוגע בקצה של השני, או כשהמרכז של אחד בתוך השני
+  // (צמרות של עצים שכנים שרק נושקות נשארות נפרדות). קו ארוך מ-30 מ' או קו ישר בודד הוא לא סמל של עץ
+  function clusterPaths(g, l, u) {
+    const MAX = 30 * u, TOL = 0.03 * u, it = [];
+    const addFlat = (a, line) => {
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (let i = 0; i < a.length; i += 2) { if (a[i] < x0) x0 = a[i]; if (a[i] > x1) x1 = a[i]; if (a[i + 1] < y0) y0 = a[i + 1]; if (a[i + 1] > y1) y1 = a[i + 1]; }
+      if (x1 - x0 > MAX || y1 - y0 > MAX || !(x1 >= x0)) return;
+      it.push({ b: [x0, y0, x1, y1], line, e: [[a[0], a[1]], [a[a.length - 2], a[a.length - 1]]], s: Math.max(x1 - x0, y1 - y0) });
+    };
+    (g.pl || []).forEach((k, i) => { if (k === l) addFlat(g.paths[i], g.paths[i].length === 4); });
+    (g.fll || []).forEach((k, i) => { if (k === l && g.fills[i][1]) addFlat(g.fills[i][1], false); });
+    if (!it.length || it.length > 200000) return [];
+    const par = it.map((_, i) => i);
+    const root1 = i => { while (par[i] !== i) i = par[i] = par[par[i]]; return i; };
+    const join = (a, b) => { a = root1(a); b = root1(b); if (a !== b) par[a] = b; };
+    const ends = new Map();
+    it.forEach((p, i) => { for (const q of p.e) {
+      const a = Math.round(q[0] / TOL), b = Math.round(q[1] / TOL);
+      for (let da = -1; da <= 1; da++) for (let db = -1; db <= 1; db++) { const j = ends.get((a + da) + ',' + (b + db)); if (j != null) join(i, j); }
+      ends.set(a + ',' + b, i);
+    } });
+    const C = 2 * u, grid = new Map(), mid = p => [(p.b[0] + p.b[2]) / 2, (p.b[1] + p.b[3]) / 2];
+    it.forEach((p, i) => { const m = mid(p), k = Math.floor(m[0] / C) + ',' + Math.floor(m[1] / C); (grid.get(k) || grid.set(k, []).get(k)).push(i); });
+    it.forEach((p, i) => {
+      for (let a = Math.floor(p.b[0] / C); a <= Math.floor(p.b[2] / C); a++) for (let b = Math.floor(p.b[1] / C); b <= Math.floor(p.b[3] / C); b++)
+        for (const j of grid.get(a + ',' + b) || []) { const m = mid(it[j]); if (j !== i && m[0] >= p.b[0] && m[0] <= p.b[2] && m[1] >= p.b[1] && m[1] <= p.b[3]) join(i, j); }
+    });
+    const cl = new Map();
+    it.forEach((p, i) => {
+      const r = root1(i), c = cl.get(r);
+      if (!c) cl.set(r, { b: p.b.slice(), n: 1, line: p.line });
+      else { c.n++; c.b = [Math.min(c.b[0], p.b[0]), Math.min(c.b[1], p.b[1]), Math.max(c.b[2], p.b[2]), Math.max(c.b[3], p.b[3])]; }
+    });
+    return [...cl.values()].filter(c => !(c.n === 1 && c.line) && c.b[2] - c.b[0] <= MAX && c.b[3] - c.b[1] <= MAX).map(c => c.b);
+  }
+  // כל השכבות לחלון הבחירה: [{key, name, color, n, auto, mark, subs}]. n = כמה סמלים, auto = כבר מזוהה לבד (כמעט כל הסמלים הם עצי המודד),
+  // subs = הבלוקים שבשכבה כשיש בה כמה סוגים (שכבת נקודות כללית: 86 נקודות גובה ו-6 עצים, ori אשר 14), mark = מה שהמודד כתב בבלוק
+  function treeLayerChoices(g, block) {
+    const auto = surveyorTrees(g, block), ids = new Set(auto.map(t => t.h).filter(Boolean)), cell = v => Math.floor(v / (signUnit(g) * 0.1)), has = new Set();
+    for (const t of auto) for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) has.add((cell(t.x) + i) + ',' + (cell(t.y) + j));
+    const one = key => {
+      const c = layerSigns(g, key), hit = c.filter(t => ids.has(t.h) || has.has(cell(t.x) + ',' + cell(t.y))).length;
+      return { key, n: c.length, auto: c.length > 0 && hit / c.length >= 0.8 };
+    };
+    const lpb = g.lpb || [], kinds = new Map();
+    for (const r of g.lp || []) { if (!kinds.has(r[4])) kinds.set(r[4], new Set()); kinds.get(r[4]).add(r[5] % 10 === 0 ? r[7] : -1); }
+    return (g.layers || []).map(([name, color], i) => {
+      const k = [...(kinds.get(i) || [])], bl = k.filter(b => b >= 0);
+      const subs = k.length > 1 ? bl.map(b => Object.assign(one(name + '\t' + lpb[b][0]), { name: lpb[b][0], mark: lpb[b][1] })).filter(x => x.n).sort((a, b) => b.n - a.n) : [];
+      return Object.assign(one(name), { name, color, subs, mark: k.length === 1 && bl.length ? lpb[bl[0]][1] : '' });
+    }).filter(L => L.n);
   }
   // אזור העבודה של השרטוט: הקבוצה הגדולה של הנקודות, 2%-98% ממנה.
   // ב-223-138-4-1a (קו מים) היו באותו מודל גם גיליונות במרחק 60-500 ק"מ, והמסך נפתח על כל הארץ, ריק
@@ -1082,5 +1263,5 @@
     return out.join('\r\n') + '\r\n';
   }
 
-  root.Plan = { markupDxf, workArea, workView, ITM, STATUSES, NO_STATUS, statusOf, parseFile, parseFileBg, filePages, extract, FORMATS, world, fromWorld, upm, calibrate, itmOf, isPaper, geoTransform, geoSync, geoMul, geoInv, geoAp, geoPoints, tableXY, surveyorTrees, decodeHeb, hebOrder, hebLgs, ACI, toLL, fromLL, parseCoord, layoutLabels, placed, sheetXml, addSheet, centroid, inside, loadLib };
+  root.Plan = { markupDxf, workArea, workView, ITM, STATUSES, NO_STATUS, statusOf, parseFile, parseFileBg, filePages, extract, FORMATS, world, fromWorld, upm, calibrate, itmOf, isPaper, geoTransform, geoSync, geoMul, geoInv, geoAp, geoPoints, tableXY, surveyorTrees, layerSigns, treeLayerChoices, decodeHeb, hebOrder, hebLgs, ACI, toLL, fromLL, parseCoord, layoutLabels, placed, sheetXml, addSheet, centroid, inside, loadLib };
 })(typeof self !== 'undefined' ? self : globalThis);

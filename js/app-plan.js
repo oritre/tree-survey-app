@@ -205,16 +205,17 @@
       if (await loadPlanFile(fs)) renderSurvey();
     });
   }
-  const GEOM_V = 7; // 7 (1.273): מידות, SPLINE, LEADER, כיסויים (WIPEOUT), סגנון של ATTRIB. 2: צבעים, סוגי קו, טקסטים ומילויים מהקובץ. 3: עצי המודד לפי שכבה (2TREE_PT). 4: בלי בלוקי כיתוב (ANOT0) בשכבת העצים. 5: בלוק שמצויר רחוק (TREE בקפלן 6) נחשב עץ רק ליד סמל עץ. 6: בלי קווים זעירים וכפולים (Revit בתוך המדידה הפיל את הטאבלט)
+  const GEOM_V = 8; // 8 (1.290): עץ לפי הכיתוב של המודד בכל שכבה, עברית שהוקלדה במקלדת אנגלית בגופנים נוספים (kbdFonts), והסמלים שבכל שכבה (g.lp) לבחירה ביד. 7 (1.273): מידות, SPLINE, LEADER, כיסויים (WIPEOUT), סגנון של ATTRIB. 2: צבעים, סוגי קו, טקסטים ומילויים מהקובץ. 3: עצי המודד לפי שכבה (2TREE_PT). 4: בלי בלוקי כיתוב (ANOT0) בשכבת העצים. 5: בלוק שמצויר רחוק (TREE בקפלן 6) נחשב עץ רק ליד סמל עץ. 6: בלי קווים זעירים וכפולים (Revit בתוך המדידה הפיל את הטאבלט)
   const DWF_V = 6;
+  const LAYERS_V = 8; // 8 (1.290): הסמלים שבכל שכבה (g.lp). DWF/DWFx נקרא מחדש רק כשבוחרים בו שכבות עצים (p.treeLayers)
   async function planGeom(p) {
     let d = await DB.getPhoto(planKey(p)), g = d && d.geom;
     // מדידה שנקראה בגרסה קודמת: קוראים שוב מהקובץ המקורי ששמור במכשיר, כדי שתיראה כמו ב-BricsCAD
     // גם מדידת DWG/DXF שנקראה לפני שנשמרו בה קווי הגבול (גבול חלקה) והשכבות
     // DWF/DWFx: השינויים מ-7 (מידות, SPLINE, כיסויים) הם רק ב-DWG/DXF. ori 1.274.1: DWFx של 70MB נקרא מחדש בכל פתיחה ונתקע
-    const cad = /\.(dwg|dxf)$/i.test(p.file || ''), need = cad ? GEOM_V : DWF_V;
+    const cad = /\.(dwg|dxf)$/i.test(p.file || ''), need = p.treeLayers ? LAYERS_V : cad ? GEOM_V : DWF_V;
     const old = g && ((g.v || 1) < need || ((!g.bounds || !g.layers) && cad));
-    if (old && !Plan.isPaper(p)) {
+    if (old && (!Plan.isPaper(p) || p.treeLayers)) {
       const blob = await planBlob(p).catch(() => null);
       if (blob) {
         try {
@@ -223,7 +224,7 @@
           if (r.geom.paths.length) {
             g = r.geom;
             await DB.putPhoto({ id: planKey(p), geom: g });
-            p.gv = GEOM_V; p.odGeoId = null; // עולה שוב לגוגל דרייב, כדי שגם המכשיר השני יקבל
+            p.gv = g.v || need; p.odGeoId = null; // עולה שוב לגוגל דרייב, כדי שגם המכשיר השני יקבל
             await saveNow(); Sync.kick();
           }
         } catch (e) { console.warn('plan re-read', e); }
@@ -345,7 +346,7 @@
   // וכל השאר (עצים, תחומים, שמירה) הולך לסקר עצמו
   // לחיצה נוספת בזמן שהמדידה נטענת לא מתחילה קריאה שנייה (1.274.1)
   let planOpening = false;
-  async function openPlan(focusId, planId) {
+  async function openPlan(focusId, planId, pickLayers) {
     if (planOpening) { toast('המדידה נפתחת…', 2000); return; }
     if (!cur.plan && !(await loadPlanFile())) return;
     const plan = (planId && planList(cur).find(p => p.id === planId)) || cur.plan;
@@ -364,7 +365,7 @@
     const imageUrl = pg.img ? URL.createObjectURL(pg.img) : null;
     const raster = await planRaster(plan, g).catch(e => { console.warn('plan raster', e); return null; });
     const openId = await PlanView.open({
-      survey: sv, geom: g, imageUrl, raster, h, toast, uid, makeTree, focusId,
+      survey: sv, geom: g, imageUrl, raster, h, toast, uid, makeTree, focusId, pickLayers,
       plans: planChoices(plan),
       askNumber, askChoice, save: saveSoon, fileBase: () => fileBase(cur),
       tileLayer: name => tileLayer(...(LAYERS[name] || LAYERS['גוגל – לוויין'])),
@@ -376,7 +377,7 @@
       // דף שעוד לא נטען מקובץ עם כמה דפים
       const pg = /^pg:(.+):(\d+)$/.exec(openId.viewPlan);
       const id = pg ? await planPage(planList(cur).find(q => q.id === pg[1]), +pg[2]) : openId.viewPlan;
-      return openPlan(focusId, id || plan.id);
+      return openPlan(focusId, id || plan.id, openId.pickLayers);
     }
     if (openId && openId.switchTo) { await setMainPlan(openId.switchTo); return openPlan(focusId); }
     if (openId && treeById(openId)) { curTreeId = openId; go(`#/s/${cur.id}/trees/t/${encodeURIComponent(openId)}`); return; }
@@ -407,7 +408,7 @@
   // d.pages[k] = פרטי המדידה של כל דף שנפתח, d.pageNames = שמות הדפים. save() שומר את מי שמחזיק את המסמך
   const docPlanKeys = d => Object.values(d.pages || {}).flatMap(p => [planKey(p), 'planimg:' + p.id, 'planprep:' + p.id, 'planovr:' + p.id]);
   async function dropDocPlan(d) { for (const k of docPlanKeys(d)) await DB.deletePhoto(k).catch(() => {}); }
-  async function openDocPlan(d, blob, save, k) {
+  async function openDocPlan(d, blob, save, k, pickLayers) {
     if (!PLAN_EXT.test(d.name || '')) { toast('אפשר לפתוח כמדידה רק DWG, DXF, DWF, DWFx, PDF או תמונה', 3500); return; }
     const file = new File([blob], d.name, { type: blob.type || d.type || 'application/octet-stream' });
     d.pages = d.pages || {};
@@ -416,6 +417,7 @@
     if (k == null) k = d.page != null ? d.page : 0;
     // דף שכבר נקרא במכשיר הזה: מהמטמון. אחרת קוראים (בקובץ עם כמה דפים: מדלגים על דף שער בלי קווים)
     let p = d.pages[k], got = p && await DB.getPhoto(planKey(p)).catch(() => null), g = got && got.geom;
+    if (g && p.treeLayers && (g.v || 1) < LAYERS_V) g = null; // נקראה לפני 1.290, ובחרו בה שכבות עצים
     if (!g) {
       toast('קורא את המדידה…', 2500);
       for (let i = k; i < (multi ? names.length : k + 1); i++) {
@@ -428,6 +430,7 @@
         if (multi) { p.page = k; p.pageName = names[k] || 'דף ' + (k + 1); p.name = g.name + ' · ' + p.pageName; }
         if (g.crs === 'paper') { p.scale = (old && old.scale) || 250; if (old && old.cal) p.cal = old.cal; }
         if (old && old.geo) p.geo = old.geo;
+        if (old && old.treeLayers) p.treeLayers = old.treeLayers;
         await DB.putPhoto({ id: planKey(p), geom: g });
         if (r.image) await DB.putPhoto({ id: 'planimg:' + p.id, blob: r.image });
         d.pages[k] = p;
@@ -447,7 +450,7 @@
     const keep = () => { d.trees = sv.trees; d.planPolys = sv.planPolys; d.planBound = sv.planBound; d.u = Date.now(); };
     const stem = (d.name || 'מדידה').replace(/\.[a-z0-9]{1,5}$/i, '');
     const res = await PlanView.open({
-      survey: sv, geom: g, imageUrl, raster, h, toast, uid,
+      survey: sv, geom: g, imageUrl, raster, h, toast, uid, pickLayers,
       makeTree: () => ({ id: uid(), num: '', species: '', notes: '', urgency: '', pines: null, split: false, photos: [], created: Date.now() }),
       plans: multi ? names.map((n, i) => ({ id: i === k ? p.id : 'pg:' + i, label: n })) : [],
       askNumber, askChoice, save: () => { keep(); save(); }, fileBase: () => stem,
@@ -457,7 +460,7 @@
     keep(); await save();
     const pg = res && res.viewPlan && /^pg:(\d+)$/.exec(res.viewPlan);
     if (pg) return openDocPlan(d, blob, save, +pg[1]);
-    if (res && res.viewPlan === p.id) return openDocPlan(d, blob, save, k); // אחרי מיקום לפי נ"צ
+    if (res && res.viewPlan === p.id) return openDocPlan(d, blob, save, k, res.pickLayers); // אחרי מיקום לפי נ"צ או בחירת שכבות עצים
     const n = sv.trees.length;
     if (n) toast(`סומנו במדידה ${n} עצים`, 2500);
   }

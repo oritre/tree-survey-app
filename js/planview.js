@@ -20,7 +20,7 @@
     const fromMap = ll => itm ? root.Plan.fromLL(ll.lat, ll.lng) : [ll.lng + g.ox, ll.lat + g.oy];
 
     s.planPolys = s.planPolys || [];
-    const surveyor = root.Plan.surveyorTrees(g, s.plan.treeBlock);
+    const surveyor = root.Plan.surveyorTrees(g, s.plan.treeBlock, s.plan.treeLayers);
     const svByH = new Map(surveyor.map(t => [t.h, t]));
     const svGrid = gridIndex(surveyor);
 
@@ -64,7 +64,8 @@
       // כמה עצים סומנו במדידה עד עכשיו, ומספר העץ האחרון שסומן (נגיעה מראה אותו במפה)
       h('button', { class: 'pm-count', title: 'עצים שסומנו במדידה / העץ האחרון שסומן', onclick: () => { const t = lastMarked(); if (t) { select(t.id); if (follow) setFollow(false); map.setView(toMap(t.px, t.py), Math.max(map.getZoom(), itm ? 21 : 4)); } } }),
       h('button', { class: 'pm-hide', title: 'הסתרת ההדגשה', 'aria-label': 'הסתרת ההדגשה', onclick: () => { missOn = false; DB.setKV('planMiss', false); jumpH = null; updateBar(); redraw(); } }, '✕'),
-      h('button', { class: 'pm-bound', title: 'קו כחול: רק עצים בתוכו ועד 4 מ\' ממנו נספרים', onclick: () => { setMode('area'); if (!s.planBound) startPick(); } }, 'קו כחול'));
+      h('button', { class: 'pm-bound', title: 'קו כחול: רק עצים בתוכו ועד 4 מ\' ממנו נספרים', onclick: () => { setMode('area'); if (!s.planBound) startPick(); } }, 'קו כחול'),
+      h('button', { class: 'pm-layer', title: 'לא זוהו עצים של המודד: בחירת השכבות של העצים', onclick: () => pickTreeLayers() }, '🌳 לא זוהו עצים: בחירת שכבה'));
     const btn = (label, title, on, cls) => h('button', { class: 'txt ' + (cls || ''), title: title || null, 'aria-label': title || null, onclick: on }, label);
     const markBtn = btn('סימון עצים', 'נגיעה בעץ של המודד או במקום ריק', () => setMode('mark'));
     const areaBtn = btn('תחימה', 'תחימת קטע בפוליגון', () => setMode('area'));
@@ -1570,6 +1571,48 @@
       sheet.replaceChildren(h('div', { class: 'row', style: 'justify-content:space-between;align-items:center' }, h('b', {}, 'מרחק'),
         h('button', { class: 'icon-btn plan-x', 'aria-label': 'סגור', onclick: () => setMode('mark') }, '✕')), ...rows);
     }
+    // ---------- שכבות העצים (1.290) ----------
+    // ori: הזיהוי האוטומטי נשאר, ואפשר להוסיף ביד שכבה אחת או כמה מהשכבות שבקובץ, או רק סמל אחד מתוך שכבה. נשמר במדידה: plan.treeLayers
+    function pickTreeLayers() {
+      const p = s.plan, Pl = root.Plan;
+      // מדידה שנקראה לפני 1.290: קוראים שוב פעם אחת מהקובץ (planGeom), והחלון נפתח לבד אחרי זה
+      if ((g.v || 1) < 8 && !p.treeLayers) { p.treeLayers = []; ctx.save(); close({ viewPlan: p.id, pickLayers: true }); return; }
+      const all = Pl.treeLayerChoices(g, p.treeBlock), was = (p.treeLayers || []).filter(n => all.some(L => L.key === n || L.subs.some(b => b.key === n))), sel = new Set(was);
+      const picked = L => sel.has(L.key) || L.subs.some(b => sel.has(b.key)), rank = L => picked(L) ? 0 : L.auto || L.subs.some(b => b.auto) ? 1 : 2, order = all.map(L => [rank(L), L]).sort((a, b) => a[0] - b[0] || a[1].name.localeCompare(b[1].name, 'he', { numeric: true })).map(x => x[1]);
+      const sum = h('b', {}), okBtn = h('button', { class: 'btn primary', onclick: apply }, 'שמור וסמן');
+      const upd = () => { const n = Pl.surveyorTrees(g, p.treeBlock, [...sel]).length; sum.textContent = `סה"כ יזוהו ${n} עצים`; };
+      const rows = order.map(L => {
+        const col = L.color < 0 ? '#fff' : '#' + L.color.toString(16).padStart(6, '0');
+        const line = (x, sub) => h('label', { class: 'row', style: `gap:10px;align-items:center;font-size:${sub ? 15 : 16}px;padding:4px 0;${sub ? 'padding-inline-start:34px' : ''}` },
+          h('input', { type: 'checkbox', checked: x.auto || sel.has(x.key), disabled: x.auto && !sel.has(x.key), style: 'width:22px;height:22px', onchange: e => { e.target.checked ? sel.add(x.key) : sel.delete(x.key); upd(); } }),
+          sub ? null : h('i', { style: `width:14px;height:14px;border-radius:3px;border:1px solid #888;background:${col};flex:none` }),
+          h('span', { style: 'direction:ltr;unicode-bidi:isolate;overflow-wrap:anywhere' }, x.name),
+          x.mark ? h('b', { class: 'small' }, x.mark) : null,
+          h('span', { class: 'muted small' }, `${x.n} סימנים${x.auto ? ' · זוהה אוטומטית' : ''}`));
+        // שכבה עם כמה סוגי סמלים: שורה לכל בלוק, כדי שאפשר יהיה לקחת רק את העצים מתוך שכבת נקודות כללית
+        const el = h('div', {}, line(L), ...L.subs.map(b => line(b, true)));
+        return { el, name: [L.name, ...L.subs.map(b => b.name + ' ' + b.mark)].join(' ').toLowerCase() };
+      });
+      const find = h('input', { type: 'search', placeholder: 'חיפוש שכבה', oninput: e => { const q = e.target.value.trim().toLowerCase(); for (const r of rows) r.el.style.display = r.name.includes(q) ? '' : 'none'; } });
+      function apply() {
+        const now = [...sel];
+        box.remove();
+        if (now.length === was.length && now.every(n => was.includes(n))) return;
+        p.treeLayers = now;
+        DB.setKV('planMiss', true); // העצים שזוהו מודגשים מיד
+        ctx.save(); close({ viewPlan: p.id });
+      }
+      const box = h('div', { class: 'modal', onclick: e => { if (e.target === box) box.remove(); } },
+        h('div', { class: 'card stack', style: 'max-width:460px;width:94%' },
+          h('h2', { style: 'margin:0;font-size:20px' }, 'שכבות העצים'),
+          h('div', { class: 'muted small' }, 'סמן את השכבות שבהן המודד שם עצים. אפשר כמה יחד. בשכבה שיש בה כמה סוגי סמלים אפשר לסמן רק אחד מהם. סמלים באותו מקום נספרים כעץ אחד.'),
+          rows.length > 10 ? find : null,
+          h('div', { class: 'stack tree-layers', style: 'gap:2px;max-height:48vh;overflow:auto' }, ...rows.map(r => r.el)),
+          sum,
+          h('div', { class: 'row', style: 'gap:8px' }, okBtn, h('button', { class: 'btn', onclick: () => box.remove() }, 'ביטול'))));
+      upd();
+      document.body.append(box);
+    }
     // ---------- שכבות ----------
     function showLayerList() {
       const counts = new Array(LAYERS.length).fill(0);
@@ -1594,6 +1637,7 @@
           h('h2', { style: 'margin:0;font-size:20px' }, `שכבות (${order.length})`),
           h('div', { class: 'row', style: 'gap:8px' }, h('button', { class: 'btn', onclick: () => all(true) }, 'הכל'), h('button', { class: 'btn', onclick: () => all(false) }, 'כלום')),
           list,
+          h('button', { class: 'btn', onclick: () => { box.remove(); pickTreeLayers(); } }, '🌳 שכבות העצים (לזיהוי עצי המודד)'),
           h('div', { class: 'muted small' }, 'שכבות שכבויות בקובץ עצמו לא מוצגות כאן'),
           h('button', { class: 'btn primary', onclick: () => box.remove() }, 'סגור')));
       document.body.append(box);
@@ -1791,6 +1835,7 @@
           root.Plan.isPaper(s.plan) ? paperBox(() => box) : null,
           !root.Plan.isPaper(s.plan) && !g.image ? geoBox(() => box) : null,
           LAYERS.length ? h('button', { class: 'btn', onclick: () => { box.remove(); showLayerList(); } }, `שכבות${hiddenL.size ? ` (${hiddenL.size} כבויות)` : ''}`) : null,
+          LAYERS.length ? h('button', { class: 'btn', onclick: () => { box.remove(); pickTreeLayers(); } }, '🌳 שכבות העצים') : null,
           h('button', { class: 'btn', onclick: () => { map.fitBounds(fit, { padding: [20, 20] }); box.remove(); } }, 'כל המדידה'),
           // PDF חד לשליחה (js/planpdf.js): השרטוט והעצים וקטוריים מעל תצלום אוויר, בגיליונות בקנה מידה קבוע
           root.PlanPdf && !g.image ? h('button', { class: 'btn primary', onclick: () => { box.remove(); pdfDialog(); } }, '📄 הפקת PDF (לשליחה ולהדפסה)') : null,
@@ -2115,7 +2160,9 @@
       const cnt = missChip.querySelector('.pm-count');
       cnt.hidden = !nMarked;
       cnt.textContent = nMarked ? `סומנו ${nMarked} · אחרון ${last && last.num ? last.num : '-'}` : '';
-      missChip.hidden = !surveyor.length && !nMarked;
+      const noTrees = !surveyor.length && LAYERS.length > 0;
+      missChip.querySelector('.pm-layer').hidden = !noTrees;
+      missChip.hidden = !surveyor.length && !nMarked && !noTrees;
       missChip.querySelector('.pm-main').hidden = !surveyor.length;
       if (!surveyor.length) { missChip.querySelector('.pm-next').hidden = missChip.querySelector('.pm-bound').hidden = missChip.querySelector('.pm-hide').hidden = true; return; }
       const tot = surveyor.filter(inRange).length, n = missing().length, hasB = !!s.planBound;
@@ -2161,6 +2208,8 @@
     setTimeout(() => { map.invalidateSize(); redraw(); }, 50);
     if (placeFor && placeFor.px == null) flash(placeFor.polyId ? `עץ ${placeFor.num || ''} שייך לתחום במדידה`
       : String(placeFor.num || '').trim() ? `גע במקום של עץ ${placeFor.num} כדי לסמן אותו` : 'לעץ אין מספר. תן לו מספר בכרטיס כדי לסמן אותו', 3500);
+
+    if (ctx.pickLayers) setTimeout(pickTreeLayers, 100);
 
     let done;
     function close(openId) {

@@ -169,7 +169,7 @@
         if (name === 'ENTITIES') readEntities(['ENDSEC'], entities);
         else if (name === 'HEADER') {
           while (i < P.length && !(P[i][0] === 0 && P[i][1] === 'ENDSEC')) {
-            if (P[i][0] === 9 && (P[i][1] === '$LTSCALE' || P[i][1] === '$CELTSCALE') && P[i + 1]) header[P[i][1].slice(1)] = num(P[i + 1][1]);
+            if (P[i][0] === 9 && (P[i][1] === '$LTSCALE' || P[i][1] === '$CELTSCALE' || P[i][1] === '$INSUNITS') && P[i + 1]) header[P[i][1].slice(1)] = num(P[i + 1][1]);
             i++;
           }
         }
