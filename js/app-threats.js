@@ -224,7 +224,7 @@
     const score = (key, label) => h('div', {}, h('label', { class: 'f' }, label), h('div', { class: 'row', style: 'gap:4px;flex-wrap:wrap' },
       [0, 1, 2, 3, 4, 5].map(n => chip(String(n), String(v[key]) === String(n), () => { v[key] = String(v[key]) === String(n) ? '' : String(n); saveSoon(); rr(); }))));
     const valCard = card('ערך העץ (ערך חליפי)',
-      h('div', { class: 'muted small' }, 'כמו בסקר לבנייה: מין מהרשימה, גובה, גזעים וציונים. נכנס לעמוד ירושלים ("ערך חליפי") ואפשר לצרף את השורה לטופס.'),
+      h('div', { class: 'muted small' }, 'כמו בסקר לבנייה, לפי שטח ציבורי: מגזע 1 של 10 ס"מ, וגם עצים שפטורים מרישיון בייעוד מגורים (דקלים). מין מהרשימה, גובה, גזעים וציונים. נכנס לעמוד ירושלים ("ערך חליפי") ואפשר לצרף את השורה לטופס.'),
       fld('מין (מרשימת סקר לבנייה)', inp('species', { list: 'thrSpecies', placeholder: Threats.matchSpecies(t.species) ? 'לפי הסקר: ' + Threats.matchSpecies(t.species) : 'לא נמצא ברשימה: ' + (t.species || '') }, v)), spList,
       h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' }, num('qty', 'כמות'), num('height', 'גובה (מ\')'), num('f1', 'גזע 1 (ס"מ)'), num('f2', 'גזע 2'), num('f3', 'גזע 3')),
       score('health', 'מצב בריאותי'), score('loc', 'מקום העץ'), score('canopy', 'חופת העץ'),

@@ -130,11 +130,13 @@
     }
     return best.length === 1 && (w.length === 1 || top > 1.5) ? best[0] : '';
   }
+  // (1.288.1, ori) הערך החליפי בטופס כמו בשטח ציבורי: מגזע 10 ס"מ, ובלי הפטור של ייעוד מגורים (דקלים). הסקר לבנייה לא מושפע
+  const PUBLIC = { repl10: true, resExempt: false };
   function value(f, t) {
     const v = f.val || {};
     const C = root.Construction;
     const tt = Object.assign({}, v, { species: v.species || matchSpecies(t && t.species) || (t && t.species) || '' });
-    const c = C.compute(tt, C.settingsOf(null));
+    const c = C.compute(tt, C.settingsOf({ cset: PUBLIC }));
     return Object.assign({ v: tt }, c);
   }
   const money = v => v == null ? '' : Math.round(v).toLocaleString('en-US');
