@@ -28,7 +28,7 @@
   async function packForShare(files, say, force) {
     const total = files.reduce((a, f) => a + f.size, 0);
     if (!force && files.length <= SHARE_MAX_FILES && total <= SHARE_MAX_BYTES) return { share: files, zip: null };
-    const keep = files.filter(f => f.name === COMBINED_NAME + '.pdf' || !/\.pdf$/i.test(f.name));
+    const keep = files.filter(f => f.name.startsWith(COMBINED_NAME) || !/\.pdf$/i.test(f.name));
     const each = files.filter(f => !keep.includes(f));
     if (!each.length) return { share: files, zip: null };
     say(`אורז ${each.length} קבצי PDF לקובץ ZIP אחד…`);
@@ -179,7 +179,7 @@
       const asFile = (b, n, type) => new File([b], ui.shareName(n), { type });
       const badOf = (s, e) => (s.siteName || s.site || 'סקר') + ' (' + e + ')';
       if (cbOne.checked) {
-        const pdf = await App.combinedPdf(surveys, COMBINED_NAME, say);
+        const pdf = await App.combinedPdf(surveys, supTitleOn(l) ? supFile(COMBINED_NAME, supNames(l, chosen().filter(r => surveys.some(s => s.id === r.sid)))) : COMBINED_NAME, say);
         (pdf.failed || []).forEach(f => bad.push(badOf(f.s, f.err)));
         if (pdf.blob) { files.push(asFile(pdf.blob, pdf.name, 'application/pdf')); pdf.surveys.forEach(s => sentIds.add(s.id)); }
       }
@@ -265,6 +265,16 @@
     refresh();
   }
 
+  // (1.289, ori) כלל supTitle בכישור "ירושלים כללי": שם מפקח העבודה במקום שם הרשימה, בדוח מנהלים (שורה מתחת לכותרת + שם הקובץ) ובשם הקובץ של ריכוז דוחות. בלי שנה.
+  // רשימה שלא נבחר לה כישור (כמו "כללי ירושלים לייבוא לאפליקציה" אצל ori): לפי הכישור שמתאים לשם שלה
+  const supTitleOn = l => { const v = skillRule(l, 'supTitle'); if (v !== undefined) return !!v; const sk = l.skill ? null : Skills.suggest(l); return !!sk && !!skillRule({ skill: sk.id }, 'supTitle'); };
+  // מפקחי העבודה של השורות rs: עד 3 בשמם, יותר = המספר שלהם. '' כשאין
+  function supNames(l, rs) {
+    const sp = kabatSpell(l), names = [...new Set(rs.map(r => kabatOfRow(l, r, sp)).filter(Boolean))];
+    return names.length > 3 ? names.length + ' מפקחי עבודה' : names.join(', ');
+  }
+  const supFile = (base, sup) => U().safeName([base, sup].filter(Boolean).join(' - '));
+
   // דוח מנהלים (אקסל) של הרשימה: null כשאין עדיין סקרים
   // only: מערך מזהי שורות — רק הסקרים שנבחרו, בסדר שלהם (בלי only: כל הרשימה)
   async function buildManagersReport(l, say, only) {
@@ -272,7 +282,7 @@
     {
       const nameCol = l.cols.find(c => /שם\s*ה?(מוסד|מעון|גן|אתר|בית\s*ספר)/.test(c.name)) || null;
       let idx = null;
-      const rows = [], missing = [];
+      const rows = [], missing = [], done = [];
       let inst = 0, trees = 0, i = 0;
       // only = מזהי השורות שנבחרו, לפי הסדר שבחלון הבחירה (1.277)
       const rs = only ? only.map(id => l.rows.find(r => r.id === id && !r.deleted)).filter(Boolean) : l.rows.filter(r => !r.deleted);
@@ -289,7 +299,7 @@
         const v = valuesOf(l, r);
         const name = (nameCol && clean(r.cells[nameCol.id])) || s.siteName || v.siteName || '';
         const care = Core.sortTrees(s.trees.filter(t => Core.hasContent(t) && Reports.needsCare(t)));
-        inst++;
+        inst++; done.push(r);
         for (const t of care) {
           trees++;
           const num = String(t.num || '').trim();
@@ -298,16 +308,17 @@
       }
       if (!inst) return null;
       const d = new Date(), date = `${d.getDate()}/${d.getMonth() + 1}/${d.getFullYear()}`;
+      const bySup = supTitleOn(l), sub = bySup ? supNames(l, done) : [l.project, l.name].filter(Boolean).join(' - ');
       const head = ['סמל מוסד', 'שם המוסד', 'כתובת', 'עיר', 'מספר עץ', 'מין העץ', 'הערות וטיפול מומלץ', 'דחיפות'];
       const out = [
         [{ v: 'בס"ד', s: 0 }, '', '', '', '', '', { v: 'תאריך', s: 3 }, { v: date, s: 3 }],
         [{ v: 'דו"ח מנהלים, סקר יציבות עצים', s: 1 }],
-        [{ v: [l.project, l.name].filter(Boolean).join(' - '), s: 3 }],
+        [{ v: sub, s: 3 }],
         [],
         head, ...rows];
       const blob = await reportXlsx(out, [11, 24, 22, 14, 9, 16, 50, 9], 4);
-      return { blob, name: ui.safeName('דוח מנהלים - ' + (l.project || l.name || 'רשימה')) + ' ' + date.replace(/\//g, '.') + '.xlsx', inst, trees, missing: missing.length,
-        table: { head, rows, date, sub: [l.project, l.name].filter(Boolean).join(' - ') } };
+      return { blob, name: (bySup ? supFile('דוח מנהלים', sub) : ui.safeName('דוח מנהלים - ' + (l.project || l.name || 'רשימה')) + ' ' + date.replace(/\//g, '.')) + '.xlsx', inst, trees, missing: missing.length,
+        table: { head, rows, date, sub } };
     }
   }
 

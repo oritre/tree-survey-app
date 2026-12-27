@@ -28,7 +28,9 @@
   // (1.288, ori) פיצוי נופי בטופס THREATS (כלל compPrices, החישוב ב-threats.js). המחירון: מייל של עיריית ירושלים מ-23/6/2025, נשלח שוב ב-18/1/2026
   const COMP_PRICES = '7: 710, 8: 890, 9: 1300, 10: 1800, 11: 2150';
   const ABOUT_COMP = '• פיצוי נופי בטופס THREATS: מחושב לבד לפי המחירון של עיריית ירושלים (גודל עץ ומחיר, למטה ב"כללים"): השילוב של עצים לנטיעה שסכומו הכי קרוב לערך החליפי של העץ שנכרת, עם כמה שפחות עצים. אפשר לבחור שילוב אחר או לכתוב ביד.';
-  const ABOUT_ADD = { 'jlm-general': [ABOUT_SUBS, ABOUT_PINES_ALL, ABOUT_COMP] };
+  // (1.289, ori) שמות דוח מנהלים וריכוז דוחות (כלל supTitle, הביצוע ב-wl-pdf.js)
+  const ABOUT_SUP_TITLE = '• דוח מנהלים וריכוז דוחות: שם מפקח העבודה במקום שם הרשימה. בדוח מנהלים: בשורה שמתחת לכותרת ובשם הקובץ ("דוח מנהלים - שם המפקח"). בריכוז דוחות: בשם הקובץ ("ריכוז דוחות - שם המפקח").';
+  const ABOUT_ADD = { 'jlm-general': [ABOUT_SUBS, ABOUT_PINES_ALL, ABOUT_COMP, ABOUT_SUP_TITLE] };
   // (1.280, ori) מפקחי עבודה במקום קב"טים. "ת עבודה" = הכותרת "מפקח/ת עבודה" (ה-/ מפריד בין מילים)
   const SUP_WORDS = 'מפקח עבודה / מפקחי עבודה / מפקחת עבודה / ת עבודה';
   // כישור שכבר שמור במכשיר עם הניסוח הישן (קב"ט): העמודה וההסברים עוברים למפקח עבודה (בזיכרון; נשמר כשעורכים את הכישור)
@@ -55,7 +57,7 @@
         ABOUT_PINES_ALL + '\n' +
         '• במפת המסלול: הסיכות צבועות לפי מפקח עבודה (צבע קבוע לכל מפקח עבודה בכל הרשימות).\n' +
         '• במפת המסלול: "מספרים לפי מפקח עבודה": בוחרים מפקח עבודה אחד, רק התחנות שלו ממוספרות ומסודרות, והשאר בנקודות + בלי מספר.\n' +
-        ABOUT_SUBS + '\n' + ABOUT_COMP,
+        ABOUT_SUBS + '\n' + ABOUT_COMP + '\n' + ABOUT_SUP_TITLE,
       cols: [
         col('code', 'סמל מוסד', 'סמל', { req: true, uniq: true, num: true, why: 'לפיו מוצאים סקרים קודמים, שכונה ומפקח עבודה, והוא בשם הקובץ' }),
         col('siteName', 'שם המוסד', 'שם מוסד / שם הגן / שם בית ספר / שם', { req: true, why: 'נכנס לדוח ולשם הקובץ' }),
@@ -63,7 +65,7 @@
         col('hood', 'שכונה', 'שכונ', { why: 'תיקייה בדרייב. בלי עמודה: לפי סמל המוסד ברשימות האחרות' }),
         col('kabat', 'מפקח עבודה', SUP_WORDS, { req: true, why: 'תיקייה לכל מפקח עבודה בדרייב, מעל השכונה. אין בקובץ? ברשימה "➕ עמודה מקובץ" עם האקסל של מפקחי העבודה' }),
       ],
-      rules: { hood: true, kabat: true, kabatPins: true, kabatNum: true, kabatSubs: true, pines: true, pinesAll: true, pinesBtn: 'auto', fileName: 'jlm', compPrices: COMP_PRICES },
+      rules: { hood: true, kabat: true, kabatPins: true, kabatNum: true, kabatSubs: true, pines: true, pinesAll: true, pinesBtn: 'auto', fileName: 'jlm', compPrices: COMP_PRICES, supTitle: true },
     },
     {
       id: 'jlm-pines', name: 'ירושלים אורנים וחדשים', type: 'safety', builtin: true,
@@ -337,6 +339,7 @@
         sk.type === 'construction' ? null : chk('kabatNum', '🔢 במפת המסלול: מספרים לפי מפקח עבודה', 'בוחרים מפקח עבודה אחד שמקבל את מספרי הסדר, והשאר בנקודות + בלי מספר. רק כשיש ברשימה מפקח עבודה'),
         sk.type === 'construction' ? null : chk('pines', '🌲 שורה שכתוב בה "אורנים" פותחת סקר עם ריכוז אורנים'),
         sk.type === 'construction' ? null : chk('pinesAll', '🌲 כל סקר שנפתח מהרשימה נפתח עם ריכוז אורנים', 'גם בלי שכתוב "אורנים" בשורה. אפשר לשנות לכל רשימה ב"🌲 אורנים ומפות". סימון ברשימה גובר'),
+        sk.type === 'construction' ? null : chk('supTitle', '📊 דוח מנהלים וריכוז דוחות: שם מפקח העבודה במקום שם הרשימה', 'בדוח מנהלים: מתחת לכותרת ובשם הקובץ. בריכוז דוחות: בשם הקובץ'),
         sk.type === 'construction' ? null : field('כפתור "🌲 אורנים ומפות" ברשימה', sel(PINES_BTN, sk.rules.pinesBtn || 'auto', v => { sk.rules.pinesBtn = v; dirty(); })),
         sk.type === 'construction' ? null : field('שם הקובץ של הסקר', sel(NAME_RULES, sk.rules.fileName || 'auto', v => { sk.rules.fileName = v; dirty(); })),
         sk.id !== 'jlm-general' ? null : field('🌳 מחירון עצים לפיצוי נופי (גודל: מחיר ב-₪)', h('input', { class: 'in', value: sk.rules.compPrices || '', placeholder: COMP_PRICES, oninput: e => { sk.rules.compPrices = e.target.value; dirty(); } }),
