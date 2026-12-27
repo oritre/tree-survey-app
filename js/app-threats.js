@@ -102,7 +102,21 @@
     const sum = h('div', { class: 'small', style: 'font-weight:700' });
     const stageD = h('div', {});
     const valOut = h('div', { class: 'small' });
+    // (1.288) פיצוי נופי: השילוב שמחושב לפי מחירון ירושלים, ועוד שילובים קרובים לבחירה
+    const compBox = h('div', { class: 'stack', style: 'gap:6px' });
+    function updComp() {
+      if (f.region !== 'jlm') return;
+      const c = Threats.comp(f, t), own = !!String(f.jComp || '').trim();
+      compIn.placeholder = Threats.compText(c.auto) || 'אין ערך חליפי';
+      const diff = o => { const d = o.sum - c.base; return d ? ` (${d > 0 ? 'מעל' : 'מתחת'} ב-${Threats.money(Math.abs(d))} ₪)` : ' (בדיוק)'; };
+      compBox.replaceChildren(...(!c.options.length ? [h('div', { class: 'muted small' }, 'הפיצוי הנופי יחושב אחרי שיהיה ערך חליפי (ממלאים "ערך העץ" למטה).')] : [
+        h('div', { class: 'muted small' }, `ערך חליפי ${Threats.money(c.base)} ₪. ` + (own ? 'מודפס מה שנכתב בשדה; לחיצה על שילוב מחליפה אותו:' : 'עצים לנטיעה בסכום קרוב, עם כמה שפחות עצים, לפי מחירון ירושלים:')),
+        h('div', { class: 'row', style: 'gap:6px;flex-wrap:wrap' }, c.options.map(o => chip(Threats.compText(o) + diff(o), !own && o === c.auto, () => {
+          f.jCompPick = { base: c.base, sum: o.sum }; f.jComp = ''; compIn.value = ''; saveSoon(); updComp();
+        })))]));
+    }
     function upd() {
+      updComp();
       const r = Threats.risk(f);
       const txt = r.score != null ? `רמת סיכון ${Threats.RISK[r.level][2]} · ${r.text}` : 'בחר סבירות לכשל, אפיון סביבה ופוטנציאל פגיעה (שלב ג\') כדי לחשב את רמת הסיכון';
       sum.textContent = txt;
@@ -135,12 +149,14 @@
         } }, 'מחק טופס')));
 
     // עמוד ירושלים
+    const compIn = inp('jComp');
     const jlm = f.region !== 'jlm' ? null : card('עמוד 1 · תנאים למתן היתר כריתה (עיריית ירושלים)',
       two(fld('תאריך', inp('jDate', { type: 'date' })), fld('מס\' בקשה מקוונת', inp('jReq', { inputmode: 'numeric' }))),
       h('div', { class: 'row', style: 'gap:8px;align-items:center' }, h('span', { class: 'muted' }, 'עץ בשטח:'),
         chip('ציבורי', f.jPublic !== false, () => { f.jPublic = true; saveSoon(); rr(); }), chip('פרטי', f.jPublic === false, () => { f.jPublic = false; saveSoon(); rr(); })),
       two(fld('כתובת העקירה', inp('jAddr')), fld('סוג העץ / עצים', inp('jSpecies'))),
-      two(fld('ערך חליפי (ריק = מהחישוב למטה)', inp('jRepl', { placeholder: 'מחושב מ"ערך העץ"' })), fld('פיצוי נופי', inp('jComp', { placeholder: 'למשל: עץ אחד גודל 11  2,150 ₪' }))),
+      two(fld('ערך חליפי (ריק = מהחישוב למטה)', inp('jRepl', { placeholder: 'מחושב מ"ערך העץ"' })), fld('פיצוי נופי (ריק = מחושב אוטומטית)', compIn)),
+      compBox,
       two(fld('מיקום הנטיעה החילופית', inp('jPlant')), fld('הנטיעה תבוצע עד לתאריך', inp('jPlantBy', { type: 'date' }))));
 
     // שלב א'
