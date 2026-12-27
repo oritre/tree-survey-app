@@ -337,7 +337,12 @@
     if (hash.startsWith('#/lists')) return WorkLists.render(hash);
     return renderHome();
   }
-  function go(hash) { if (location.hash === hash) route(); else location.hash = hash; }
+  // (1.288.2) סגירת חלון מוציאה את הרשומה שלו מההיסטוריה ב"אחורה" שמושלם רק אחרי רגע. מעבר מסך באמצע היה מתבטל
+  // (סקר חדש הבזיק וחזר לדף הבית), לכן מחכים שיושלם
+  function go(hash) {
+    if (BackGuard.busy) { BackGuard.settled().then(() => go(hash)); return; }
+    if (location.hash === hash) route(); else location.hash = hash;
+  }
 
   // סרגל עליון. title: טקסט, או {title, sub} לכותרת עם שורת משנה (למשל פרויקט ותאריך הסקר)
   function bar(title, back, ...right) {

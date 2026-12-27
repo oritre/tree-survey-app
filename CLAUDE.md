@@ -25,7 +25,8 @@ sit in user data; they are ignored.
   `CACHE = 'tree-survey-vX.Y.Z'` in `sw.js`. `tools/offline-test.js` fails if they differ.
 - New file loaded at startup? Add it to `index.html` AND to `FILES` in `sw.js` (offline cache),
   or the offline test fails / the app breaks without reception.
-- Checks: `node tools/split-check.js` (no duplicate top-level names) and `node tools/offline-test.js`.
+- Checks: `node tools/split-check.js` (no duplicate top-level names), `node tools/offline-test.js` and `node tools/nav-test.js` (new survey of each type opens and stays open).
+- Change screens with `go(hash)`, not `location.hash =`: closing a dialog does an async `history.back()` (BackGuard) and `go` waits for it (`BackGuard.busy`, 1.288.2), otherwise the new screen flashes and is undone.
 - Never change ori's notes/species lists content (seeds or settings) unless asked.
 
 ## Architecture conventions
