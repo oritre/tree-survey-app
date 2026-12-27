@@ -139,6 +139,53 @@
   }
   const money = v => v == null ? '' : Math.round(v).toLocaleString('en-US');
 
+  // ---------- פיצוי נופי (1.288, ori): כמה עצים לשתול ומאיזה גודל, לפי מחירון שפ"ע של עיריית ירושלים ----------
+  // המחירון בכישור "ירושלים כללי" (כלל compPrices, "גודל: מחיר" בפסיקים), כדי שאפשר יהיה לעדכן אותו בהגדרות
+  function parsePrices(txt) {
+    const m = new Map();
+    for (const x of String(txt || '').replace(/(\d),(?=\d{3}(?!\d))/g, '$1').matchAll(/(\d+)\s*[:=]\s*(\d+)/g)) if (+x[1] && +x[2]) m.set(+x[1], +x[2]);
+    return [...m].map(([size, price]) => ({ size, price })).sort((a, b) => a.price - b.price);
+  }
+  function compPrices() {
+    const K = root.Skills; if (!K) return [];
+    const mine = K.get('jlm-general'), seed = K.SEEDS.find(x => x.id === 'jlm-general');
+    const own = parsePrices(mine && mine.rules && mine.rules.compPrices);
+    return own.length ? own : parsePrices(seed.rules.compPrices);
+  }
+  // הסכום שמפצים עליו: מה שמודפס ב"ערך חליפי" (מה שנכתב ביד, אחרת מהחישוב)
+  function compBase(f, t) {
+    const own = String(f.jRepl || '').trim();
+    if (own) { const m = own.replace(/,/g, '').match(/\d+(\.\d+)?/); return m ? Math.round(+m[0]) : 0; }
+    return Math.round(value(f, t).P || 0);
+  }
+  // שילובים של עצים שסכומם קרוב ל-base, הטוב ראשון: [{ sum, n, items: [{ size, price, n }] }].
+  // לכל סכום אפשרי: מספר העצים הקטן ביותר. כל עץ נוסף "עולה" TREE_COST ש"ח מרחק, כדי שלא יוצעו הרבה עצים קטנים בשביל כמה שקלים
+  const TREE_COST = 25, COMP_NEAR = 200;
+  function compOptions(base, prices, max = 4) {
+    if (!(base > 0) || !prices.length) return [];
+    const top = Math.round(base) + prices[prices.length - 1].price;
+    const cnt = new Int32Array(top + 1).fill(-1), last = new Int16Array(top + 1);
+    cnt[0] = 0;
+    for (let s = 1; s <= top; s++) prices.forEach((p, i) => {
+      if (s >= p.price && cnt[s - p.price] >= 0 && (cnt[s] < 0 || cnt[s - p.price] + 1 < cnt[s])) { cnt[s] = cnt[s - p.price] + 1; last[s] = i; }
+    });
+    const all = [];
+    for (let s = 1; s <= top; s++) if (cnt[s] > 0) all.push({ sum: s, n: cnt[s], score: Math.abs(s - base) + TREE_COST * cnt[s] });
+    all.sort((a, b) => a.score - b.score || a.n - b.n);
+    return all.filter((o, i) => !i || Math.abs(o.sum - base) <= COMP_NEAR).slice(0, max).map(({ sum, n }) => {
+      const by = new Map();
+      for (let s = sum; s > 0; s -= prices[last[s]].price) by.set(last[s], (by.get(last[s]) || 0) + 1);
+      return { sum, n, items: [...by].sort((a, b) => a[0] - b[0]).map(([i, k]) => ({ size: prices[i].size, price: prices[i].price, n: k })) };
+    });
+  }
+  const compText = o => !o ? '' : o.items.map(x => (x.n === 1 ? 'עץ אחד' : x.n + ' עצים') + ' גודל ' + x.size).join(' + ') + (o.n > 1 ? ', סה"כ ' : ', ') + money(o.sum) + ' ₪';
+  // הפיצוי של הטופס: מה שנכתב ביד (jComp), אחרת מה שנבחר בלחיצה (jCompPick, תקף כל עוד הערך לא השתנה), אחרת הקרוב ביותר
+  function comp(f, t) {
+    const base = compBase(f, t), options = compOptions(base, compPrices()), pk = f.jCompPick;
+    const auto = (pk && pk.base === base && options.find(o => o.sum === pk.sum)) || options[0] || null;
+    return { base, options, auto, text: String(f.jComp || '').trim() || compText(auto) };
+  }
+
   function treeTitle(t) { return [t && t.species, t && t.num ? `מס' ${t.num}` : ''].filter(Boolean).join(' '); }
 
   // ---------- CSS ----------
@@ -324,7 +371,7 @@
     return `<div class="pg P"><div class="j"><div class="dt"><b>תאריך:</b> <span style="border-bottom:0.6pt solid #000;--pdf-bw:0.6pt;padding:0 6pt">${esc(fmtDate(f.jDate))}</span></div>` +
       '<h1>תנאים למתן היתר כריתה בשטח פרטי/ציבורי</h1>' +
       row('מס\' בקשה מקוונת', f.jReq) + row('עץ בשטח ציבורי/פרטי', f.jPublic === false ? 'פרטי' : 'ציבורי') + row('כתובת העקירה', f.jAddr) +
-      row('סוג העץ / עצים', f.jSpecies) + row('ערך חליפי', dash(repl)) + row('פיצוי נופי', dash(f.jComp)) + row('מיקום הנטיעה החילופית', dash(f.jPlant)) +
+      row('סוג העץ / עצים', f.jSpecies) + row('ערך חליפי', dash(repl)) + row('פיצוי נופי', dash(comp(f, t).text)) + row('מיקום הנטיעה החילופית', dash(f.jPlant)) +
       row('הנטיעה תבוצע עד לתאריך', dash(fmtDate(f.jPlantBy))) + '</div></div>';
   }
 
@@ -465,5 +512,5 @@
   }
   const view = pages => PdfVec.view(pages, { rootId: 'thrRoot', css: CSS });
 
-  root.Threats = { matchSpecies, FAILS, OTHER, PFAIL, ENV, HIT, RISK, TREAT, AGES, SIZES, envIdx, risk, value, money, treeTitle, build, pdf, view, CSS };
+  root.Threats = { matchSpecies, FAILS, OTHER, PFAIL, ENV, HIT, RISK, TREAT, AGES, SIZES, envIdx, risk, value, comp, compOptions, compText, parsePrices, money, treeTitle, build, pdf, view, CSS };
 })(typeof window !== 'undefined' ? window : globalThis);
