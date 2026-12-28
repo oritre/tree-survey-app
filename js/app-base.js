@@ -386,17 +386,20 @@
   function syncText() {
     const st = Sync.state;
     if (st.odNeedsLogin) return 'גוגל דרייב: להתחבר מחדש';
+    if (listsWaiting()) return (st.offline ? 'אין קליטה · ' : '') + 'רשימות: ממתין לסנכרון';
     if (st.offline) return (st.tgPending + st.odPending) ? `אין קליטה · ${st.tgPending + st.odPending} ממתינים` : 'אין קליטה';
     if (st.busy) return 'מגבה…';
     if (st.error) return st.error.slice(0, 40);
     const n = st.tgPending + st.odPending;
     return n ? `${n} ממתינים` : 'מגובה';
   }
+  function drawSyncPill() { const el = $('#syncPill'); if (el) { $('.txt', el).textContent = syncText(); el.className = 'sync-pill icon-btn ' + syncClass(); } }
   // צבע הנקודה בפינה: ירוק מגובה, צהוב ממתין/מגבה, אפור בלי קליטה, אדום תקלה
   function syncClass() {
     const st = Sync.state;
     if (st.odNeedsLogin || st.error) return 'err';
     if (st.offline) return 'off';
+    if (listsWaiting()) return 'pending';
     if (st.busy) return 'busy';
     return (st.tgPending + st.odPending) ? 'pending' : 'ok';
   }

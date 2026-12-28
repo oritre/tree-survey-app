@@ -1,8 +1,8 @@
 // אפליקציית סקר בטיחות עצים לטאבלט: גרסה, window.App והפעלה. נטען אחרון (אחרי app-*.js). מפת הקוד: CLAUDE.md
 'use strict';
-  const APP_VERSION = '1.290.0';
+  const APP_VERSION = '1.291.0';
 
-  Sync.onChange(() => { const el = $('#syncPill'); if (el) { $('.txt', el).textContent = syncText(); el.className = 'sync-pill icon-btn ' + syncClass(); } });
+  Sync.onChange(drawSyncPill);
 
   window.App = {
     version: APP_VERSION,

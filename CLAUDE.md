@@ -25,7 +25,7 @@ sit in user data; they are ignored.
   `CACHE = 'tree-survey-vX.Y.Z'` in `sw.js`. `tools/offline-test.js` fails if they differ.
 - New file loaded at startup? Add it to `index.html` AND to `FILES` in `sw.js` (offline cache),
   or the offline test fails / the app breaks without reception.
-- Checks: `node tools/split-check.js` (no duplicate top-level names), `node tools/offline-test.js` and `node tools/nav-test.js` (new survey of each type opens and stays open), `node tools/tree-layers-test.js` (surveyor trees, picked tree layers, keyboard Hebrew).
+- Checks: `node tools/split-check.js` (no duplicate top-level names), `node tools/offline-test.js` and `node tools/nav-test.js` (new survey of each type opens and stays open), `node tools/tree-layers-test.js` (surveyor trees, picked tree layers, keyboard Hebrew), `node tools/list-sync-test.js` (work-list changes survive two devices, failed uploads and stale copies).
 - Change screens with `go(hash)`, not `location.hash =`: closing a dialog does an async `history.back()` (BackGuard) and `go` waits for it (`BackGuard.busy`, 1.288.2), otherwise the new screen flashes and is undone.
 - Never change ori's notes/species lists content (seeds or settings) unless asked.
 
@@ -39,7 +39,7 @@ sit in user data; they are ignored.
   - A new top-level name must be unique across all app-*/wl-* files (redeclaring = SyntaxError
     that breaks the whole app). `node tools/split-check.js` checks this.
   - Code that runs at load (not inside a function) may only use names from files loaded
-    before it. Load order: app-base.js → wl-*.js → worklists.js → other app-*.js → app.js.
+    before it. Load order: app-base.js → wl-merge.js → other wl-*.js → worklists.js → other app-*.js → app.js.
     Put new startup code in app.js "הפעלה".
   - `$`, `uid`, `h`, `toast`, `cur` etc. come from app-base.js. wl files reach the UI also
     via `App.ui` (`U()`).
@@ -126,7 +126,8 @@ Vendor (don't edit): `vendor/` jszip, pdf-lib, fontkit, leaflet, proj4; lazy-loa
 ## Work lists (shared global scope, in load order)
 | File | What's in it |
 |---|---|
-| wl-base.js | long-press marker drag, storage + Drive sync of lists, reading Excel/CSV |
+| wl-merge.js | (1.291) merge of work lists between devices and between two copies of the same list in one device, per FIELD: every changed field gets its own time in `r.fu` (cell = `c:<col>`) / `l.fu` (list settings), written automatically by `stampEdits` (diff against `snap`, the list object's last known state) in `save`/`sync`, so code that edits a row only changes it and sets `r.u`. `mergeRow`, `mergeList`, `mergeInto` (keeps the list/row objects an open screen holds), `canon` (key-order-free compare, no repeated uploads). Fields that travel together: `ROW_GRP` |
+| wl-base.js | long-press marker drag, storage + Drive sync of lists, reading Excel/CSV; 1.291: a failed upload retries by itself (`syncResult`, KV `wlPend` survives closing) and shows "רשימות: ממתין לסנכרון" in the top pill (`listsWaiting`, `drawSyncPill` in app-base.js); after an upload `checkLater` compares the Drive file version at 15 s and 60 s and merges again if another device overwrote it |
 | wl-open.js | previous survey lookup, open survey from a row; app surveys vs their files in Drive (1.282, since finish uploads only a PDF): `appEntries` (local + cloud index), `appNames`/`appByName` = file name → app surveys (all name rules + list replacements), `dropCopies` drops an Excel the app itself uploaded (same name, same year) |
 | wl-same.js | same institution in several lists (mirror; a hand-edited table cell asks before copying to the other lists, 1.253), pines rows (`pinesRow`; 1.270 "ריכוז אורנים בכל הסקרים של הרשימה" `pinesAllOn` = list `l.pinesAll` over skill rule `pinesAll` (on in ירושלים כללי), `pinesAllBox` in list screen + אורנים ומפות, `pinesAllApply` turns it on in open surveys), שכונה, folder/colors per work supervisor, kabat as sub-list on the route map (1.269: `kabatSubsOn`/`kabatRule` = skill rule `kabatSubs`/`kabatNum`, without a skill like `kabatOn`, 1.270.1), institution status, split rows with several codes; automatic survey writes (`hoodToSurveys`, `kabatToSurveys`, `linkTwins`; 1.278: `linkTwinsNow` sets `s.kabatProj`/`s.kabat` at once when a twin row is in a kabat list, and "סיום סקר" calls `WorkLists.kabatSync(s)` first, so a pines/new-list survey's copy never lands in `project / שכונה` without the kabat) save with `DB.putSurvey(s, false)` so `updated` stays and a finished survey does not come back to home (1.271.1); `linkTwins` also saves pinesMode and, for a finished survey, re-uploads the pines files of its lists (1.272; same after "שמור שיוך" in wl-assign.js) |
 | wl-assign.js | add institution by hand, assign survey to lists/project/שכונה, link rows to previous-year surveys; `openRow` ("פתח סקר" from table/map) → `openFromPrev` straight from the downloaded previous survey, also a same-institution row's in another list (`peerPrev`, 1.257); search dialog only without one |
