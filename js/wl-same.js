@@ -229,6 +229,8 @@
   // (1.155.1, ori) תיקייה לפי שכונה דולקת לכל רשימה בנפרד (l.hoodOn). בלי בחירה: דולקת ברשימות של ירושלים
   // (1.184) כישור של הרשימה (js/skills.js): כשיש, הוא קובע במקום הניחוש לפי השם. סימון ברשימה עצמה גובר על שניהם
   const skillRule = (l, k) => root.Skills ? Skills.rule(l, k) : undefined;
+  // כלל שפועל גם ברשימה שלא נבחר לה כישור (כמו "כללי ירושלים לייבוא לאפליקציה" אצל ori): לפי הכישור שמתאים לשם שלה
+  const skillOn = (l, k) => { const v = skillRule(l, k); if (v !== undefined) return !!v; const sk = l.skill || !root.Skills ? null : Skills.suggest(l); return !!sk && !!skillRule({ skill: sk.id }, k); };
   // ---------- ריכוז אורנים בכל הרשימה (1.270, ori) ----------
   // כל סקר שנפתח מהרשימה נפתח עם ריכוז אורנים, כמו ברשימת האורנים. הסימון ברשימה עצמה (l.pinesAll, מ"אורנים ומפות" או מהרשימה) גובר על הכישור
   // (כלל pinesAll, דולק בכישור "ירושלים כללי")
@@ -403,8 +405,20 @@
   // סקרים שנפתחו מהרשימה (גם כרשימה נוספת של סקר משותף): מפקח העבודה לסקר והעברת הקבצים. רשימה שכובתה / שורה שהוסרה: הסקר חוזר לתיקיית הפרויקט / שכונה
   let kabatRun = Promise.resolve();
   const relocTried = new Set();
+  // (1.292, ori) כלל okMark בכישור "ירושלים כללי": "תקין" בשם הקובץ של מוסד שכולו תקין (reportBase ב-app-export.js), וגיליון מצב המוסדות
+  // בדוח מנהלים (wl-pdf.js). הסימון s.odOkName נקבע בכל מכשיר לבד מהרשימות, ולא נחשב שינוי בסקר
+  const okMarkOn = l => l.type !== 'construction' && skillOn(l, 'okMark');
+  async function okNameToSurveys(local, lists) {
+    const ids = new Set(lists.filter(okMarkOn).flatMap(L => L.rows.filter(r => !r.deleted && r.sid).map(r => r.sid)));
+    for (const s of local.values()) {
+      if (!s || s.deleted || Construction.isConstruction(s) || !!s.odOkName === ids.has(s.id)) continue;
+      if (ids.has(s.id)) s.odOkName = true; else delete s.odOkName;
+      await DB.putSurvey(s, false);
+    }
+  }
   async function kabatToSurveys(local) {
     const lists = await live(), want = new Map();
+    await okNameToSurveys(local, lists).catch(e => console.warn('okName', e));
     for (const L of lists) {
       if (!kabatOn(L)) continue;
       const sp = kabatSpell(L);

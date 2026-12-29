@@ -485,9 +485,27 @@
   async function putReportFile(s, name, blob) {
     // פרויקט נוסף שנוסף/הוסר או שכונה שהשתנתה: קודם מעבירים את הקבצים הקיימים
     if (placePending(s)) await relocate(s).catch(e => log('error', 'העברת הקבצים לתיקייה החדשה נכשלה: ' + e.message, s));
+    if (/\.pdf$/i.test(name)) await okRename(s, name);
     noteName(s, name);
     await putReportFile0(s, name, blob);
     await putExtra(s, name, blob);
+  }
+  // (1.292, ori) "תקין" בתחילת שם הדוח: מצב המוסד השתנה מאז ההעלאה הקודמת, אז הקובץ שכבר בדרייב מקבל את השם החדש
+  // (אותו קובץ, אותו קישור) לפני שהתוכן שלו מתעדכן, ולא נשארים שני דוחות לאותו מוסד
+  async function okRename(s, name) {
+    const to = OD.clean(name), pre = Core.OK + ' ', from = to.startsWith(pre) ? to.slice(pre.length) : pre + to;
+    if (isBuild(s) || !(s.odRepNames || []).includes(from)) return;
+    try {
+      for (const dir of new Set([s.odReportDir, ...Object.values(s.odPlaces || {})].filter(Boolean))) {
+        const f = await OD.findFile(dir, from);
+        if (!f) continue;
+        const dup = await OD.findFile(dir, to);
+        await OD.api('PATCH', `/files/${f.id}?fields=id&supportsAllDrives=true`, dup ? { trashed: true } : { name: to });
+        await OD._forget(OD._key(dir, from, false));
+        if (!dup) await OD._remember(OD._key(dir, to, false), f.id);
+      }
+      s.odRepNames = s.odRepNames.filter(n => n !== from);
+    } catch (e) { log('error', `שינוי השם של "${from}" ל-"${to}" נכשל: ${e.message}`, s); }
   }
   async function putReportFile0(s, name, blob) {
     // PDF: רק בתיקיית הדוחות. בגיבוי של האפליקציה נשמר רק האקסל (מהנתונים שבו אפשר להפיק את ה-PDF מחדש)
@@ -676,7 +694,7 @@
   // אם כן: מיזוג לפי עץ ולפי תמונה מול הבסיס (מה שהיה בענן בפעם האחרונה שהמכשיר הזה סונכרן), כך ששינויים משני המכשירים נשמרים.
   // כששני המכשירים שינו את אותו שדה, העריכה המאוחרת יותר קובעת.
   // שדות של המכשיר הזה בלבד, שלא עוברים בין מכשירים
-  const LOCAL_KEYS = new Set(['odDataVer', 'odDataHash', 'odSyncHash', 'odIndexKey', 'updated', 'snapshotFrom', 'finishPending']);
+  const LOCAL_KEYS = new Set(['odDataVer', 'odDataHash', 'odSyncHash', 'odIndexKey', 'updated', 'snapshotFrom', 'finishPending', 'odOkName']);
   function syncHash(s) {
     const strip = JSON.stringify(s, (k, v) => (LOCAL_KEYS.has(k) || k.startsWith('_')) ? undefined : v);
     let h = 5381;
@@ -1260,7 +1278,7 @@
     let pdf = null;
     if (opts && opts.pdf) {
       const last = await DB.getKV('pdf:' + s.id, null);
-      pdf = !twoSets && last && last.hash === hash && last.blob ? last : await root.App.buildPdf(clean);
+      pdf = !twoSets && last && last.hash === hash && last.blob ? Object.assign({}, last, { name: root.App.reportBase(s) + '.pdf' }) : await root.App.buildPdf(clean);
     }
     await reportFolder(s); // פעם אחת לפני ההעלאות המקבילות, כדי שלא תיווצר תיקייה כפולה
     const pdfUp = pdf ? uploadPdf(s, pdf) : null;

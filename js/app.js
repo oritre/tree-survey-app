@@ -1,6 +1,6 @@
 // אפליקציית סקר בטיחות עצים לטאבלט: גרסה, window.App והפעלה. נטען אחרון (אחרי app-*.js). מפת הקוד: CLAUDE.md
 'use strict';
-  const APP_VERSION = '1.291.0';
+  const APP_VERSION = '1.292.0';
 
   Sync.onChange(drawSyncPill);
 
@@ -54,7 +54,7 @@
         toast(msg || 'הסקר עודכן ממכשיר אחר', 2500);
       } else if (!cur && /^#\/?$/.test(location.hash || '#/')) renderHome();
     },
-    buildReport, buildPdf, combinedPdf, viewCombined, surveyPdf, mailText: a => mailText(a), shareFiles: (...a) => shareFilesTogether(...a), planFiles, hasRef: s => hasRef(s), REF_SUFFIX, refName, fileBase: s => fileBase(s),
+    buildReport, buildPdf, combinedPdf, viewCombined, surveyPdf, mailText: a => mailText(a), shareFiles: (...a) => shareFilesTogether(...a), planFiles, hasRef: s => hasRef(s), REF_SUFFIX, refName, fileBase: s => fileBase(s), reportBase: s => reportBase(s),
     // שם תת-התיקייה של סקר לבנייה בתיקיית הדוחות: כתובת - תאריך (כמו לפני 1.66, כדי שתיקיות קיימות לא ישנו שם)
     reportDirName: s => safeName(`${s.site || 'ללא שם'} - ${fmtDate(s.date).replace(/\//g, '.')}${(s.odFolderK || 1) > 1 ? ' - ' + s.odFolderK : ''}`),
     // עזרים למסכים שבקבצים אחרים (הצעות מחיר)

@@ -75,7 +75,7 @@
     const mgr = h('input', { type: 'checkbox', checked: opt.only === 'mgr' || null, style: 'width:20px;height:20px' });
     const mailOpts = h('div', { class: 'stack', style: 'gap:6px;border-top:1px solid var(--line, #ddd);padding-top:8px' },
       h('b', { class: 'small' }, mode === 'mail' ? 'לצרף למייל (אפשר לסמן כמה):' : 'מה להוריד (אפשר לסמן כמה):'), kindBox,
-      h('label', { class: 'row small', style: 'gap:6px;cursor:pointer' }, mgr, mode === 'mail' ? 'דוח מנהלים (אקסל) של הסקרים שסימנת: יורד לטאבלט, ומצרפים אותו ב-Gmail' : 'דוח מנהלים (אקסל) של הסקרים שסימנת'));
+      h('label', { class: 'row small', style: 'gap:6px;cursor:pointer' }, mgr, mode === 'mail' ? 'דוח מנהלים (אקסל) של הסקרים שסימנת: יורד לטאבלט, ומצרפים אותו ב-Gmail' : 'דוח מנהלים (אקסל) של הסקרים שסימנת'), okMarkOn(l) ? stateColsBox(l, cols, mgr) : null);
     const boxes = new Map(base.map(r => [r.id, h('input', { type: 'checkbox', checked: true, style: 'width:22px;height:22px;flex:none', onchange: e => { e.target.checked ? sel.add(r.id) : sel.delete(r.id); upd(); } })]));
     let busy = false;
     // מה שנבחר בפועל = מסומן וגם מוצג אחרי הסינון, לפי הסדר שבחלון
@@ -144,7 +144,7 @@
           const e = idx.find(x => x.id === r.sid);
           s = e ? await Sync.loadSurvey(e).catch(() => null) : null;
         }
-        if (!s || s.deleted || !s.trees) missing.push(nameOf(r)); else surveys.push(s);
+        if (!s || s.deleted || !s.trees) missing.push(nameOf(r)); else { if (okMarkOn(l)) s.odOkName = true; surveys.push(s); }
       }
       return { surveys, missing };
     }
@@ -266,8 +266,7 @@
   }
 
   // (1.289, ori) כלל supTitle בכישור "ירושלים כללי": שם מפקח העבודה במקום שם הרשימה, בדוח מנהלים (שורה מתחת לכותרת + שם הקובץ) ובשם הקובץ של ריכוז דוחות. בלי שנה.
-  // רשימה שלא נבחר לה כישור (כמו "כללי ירושלים לייבוא לאפליקציה" אצל ori): לפי הכישור שמתאים לשם שלה
-  const supTitleOn = l => { const v = skillRule(l, 'supTitle'); if (v !== undefined) return !!v; const sk = l.skill ? null : Skills.suggest(l); return !!sk && !!skillRule({ skill: sk.id }, 'supTitle'); };
+  const supTitleOn = l => skillOn(l, 'supTitle');
   // מפקחי העבודה של השורות rs: עד 3 בשמם, יותר = המספר שלהם. '' כשאין
   function supNames(l, rs) {
     const sp = kabatSpell(l), names = [...new Set(rs.map(r => kabatOfRow(l, r, sp)).filter(Boolean))];
@@ -275,14 +274,57 @@
   }
   const supFile = (base, sup) => U().safeName([base, sup].filter(Boolean).join(' - '));
 
+  // ---------- גיליון "מצב המוסדות" בדוח מנהלים (1.292, ori) ----------
+  // עמודות פרטי המוסד שנבחרו לגיליון, לפי הסדר: מזהי עמודות של הרשימה + STATE_DATE. נשמר ברשימה (l.stateCols), לכל המכשירים.
+  // בלי בחירה: סמל, שם, כתובת ועיר. "מצב" תמיד העמודה האחרונה
+  const STATE_DATE = '*date';
+  const siteNameCol = l => l.cols.find(c => /שם\s*ה?(מוסד|מעון|גן|אתר|בית\s*ספר)/.test(c.name)) || null;
+  const stateColName = (l, id) => id === STATE_DATE ? 'תאריך הסקר' : (l.cols.find(c => c.id === id) || {}).name;
+  function stateCols(l) {
+    const m = k => (l.map[k] || {}).col;
+    return [...new Set(l.stateCols || [m('code'), (siteNameCol(l) || {}).id || m('siteName'), m('street'), m('city')])].filter(id => id && stateColName(l, id));
+  }
+  // הבחירה בחלון ההורדה: לחיצה על עמודה מוסיפה אותה בסוף או מורידה אותה, והמספר = הסדר בגיליון
+  function stateColsBox(l, cols, mgr) {
+    const { h } = U();
+    const chips = h('div', { class: 'row', style: 'gap:6px;flex-wrap:wrap;max-height:24vh;overflow:auto;padding:6px 0' }), sum = h('summary', { class: 'small', style: 'cursor:pointer;padding:4px 0' });
+    const draw = () => {
+      const on = stateCols(l);
+      sum.textContent = 'עמודות בגיליון תקין / לא תקין: ' + [...on.map(id => stateColName(l, id)), 'מצב'].join(', ');
+      const set = ids => { setF(l, 'stateCols', ids); save(l); draw(); };
+      const ids = [...new Set([...on, ...cols.map(c => c.id), STATE_DATE])];
+      chips.replaceChildren(...ids.map(id => { const i = on.indexOf(id); return h('button', { class: 'chip' + (i >= 0 ? ' on' : ''), 'aria-pressed': String(i >= 0),
+        onclick: () => set(i >= 0 ? on.filter(x => x !== id) : [...on, id]) }, (i >= 0 ? `${i + 1}. ` : '+ ') + stateColName(l, id)); }),
+        l.stateCols ? h('button', { class: 'link-btn small', onclick: () => set(undefined) }, '↺ חזרה לרגיל') : null);
+    };
+    draw();
+    const box = h('details', { style: 'margin-inline-start:28px' }, sum, h('div', { class: 'muted small' }, 'לחיצה מוסיפה או מורידה עמודה. המספר הוא הסדר בגיליון, ו"מצב" תמיד אחרון.'), chips);
+    const show = () => { box.style.display = mgr.checked ? '' : 'none'; };
+    mgr.addEventListener('change', show); show();
+    return box;
+  }
+  // items: [{r, s, code, name, street, city}] = המוסדות שבדוח, לפי הסדר שלו
+  function stateSheet(l, items, title) {
+    const ids = stateCols(l), m = k => (l.map[k] || {}).col, nameId = (siteNameCol(l) || {}).id || m('siteName');
+    const cell = (x, id) => {
+      if (id === STATE_DATE) return x.s.date ? x.s.date.split('-').reverse().join('/') : '';
+      // פרטים שתוקנו בסקר: כמו בגיליון הראשון
+      for (const [col, v] of [[nameId, x.name], [m('code'), x.code], [m('street'), x.street], [m('city'), x.city], [m('manager'), clean(x.s.manager)]]) if (id === col && v) return v;
+      return clean(x.r.cells[id]);
+    };
+    const rows = [[...ids.map(id => stateColName(l, id)), 'מצב'], ...items.map(x => [...ids.map(id => cell(x, id)), Reports.siteState(x.s) || 'טרם נסקר'])];
+    const widths = rows[0].map((_, i) => Math.min(34, Math.max(11, ...rows.map(r => String(r[i]).length + 3))));
+    return { name: 'מצב המוסדות', widths, headRow: 3, rows: [[{ v: 'מצב המוסדות', s: 1 }], [{ v: title, s: 3 }], [], ...rows] };
+  }
+
   // דוח מנהלים (אקסל) של הרשימה: null כשאין עדיין סקרים
   // only: מערך מזהי שורות — רק הסקרים שנבחרו, בסדר שלהם (בלי only: כל הרשימה)
   async function buildManagersReport(l, say, only) {
     const ui = U();
     {
-      const nameCol = l.cols.find(c => /שם\s*ה?(מוסד|מעון|גן|אתר|בית\s*ספר)/.test(c.name)) || null;
+      const nameCol = siteNameCol(l);
       let idx = null;
-      const rows = [], missing = [], done = [];
+      const rows = [], missing = [], done = [], items = [];
       let inst = 0, trees = 0, i = 0;
       // only = מזהי השורות שנבחרו, לפי הסדר שבחלון הבחירה (1.277)
       const rs = only ? only.map(id => l.rows.find(r => r.id === id && !r.deleted)).filter(Boolean) : l.rows.filter(r => !r.deleted);
@@ -298,25 +340,27 @@
         if (!s || s.deleted) { missing.push(r); continue; }
         const v = valuesOf(l, r);
         const name = (nameCol && clean(r.cells[nameCol.id])) || s.siteName || v.siteName || '';
-        const care = Core.sortTrees(s.trees.filter(t => Core.hasContent(t) && Reports.needsCare(t)));
+        const care = Reports.careTrees(s), code = s.code || v.code || '', street = Core.oneLine(s.street) || geoStreet(v.street), city = s.city || v.city || '';
         inst++; done.push(r);
+        items.push({ r, s, code, name, street, city });
         for (const t of care) {
           trees++;
           const num = String(t.num || '').trim();
-          rows.push([s.code || v.code || '', name, Core.oneLine(s.street) || geoStreet(v.street), s.city || v.city || '', /^\d+$/.test(num) ? +num : num, t.species || '', (t.notes || '').trim(), String(t.urgency || '').trim()]);
+          rows.push([code, name, street, city, /^\d+$/.test(num) ? +num : num, t.species || '', (t.notes || '').trim(), String(t.urgency || '').trim()]);
         }
       }
       if (!inst) return null;
       const d = new Date(), date = `${d.getDate()}/${d.getMonth() + 1}/${d.getFullYear()}`;
       const bySup = supTitleOn(l), sub = bySup ? supNames(l, done) : [l.project, l.name].filter(Boolean).join(' - ');
       const head = ['סמל מוסד', 'שם המוסד', 'כתובת', 'עיר', 'מספר עץ', 'מין העץ', 'הערות וטיפול מומלץ', 'דחיפות'];
+      const more = okMarkOn(l) ? [stateSheet(l, items, [sub, date].filter(Boolean).join(' · '))] : [];
       const out = [
         [{ v: 'בס"ד', s: 0 }, '', '', '', '', '', { v: 'תאריך', s: 3 }, { v: date, s: 3 }],
         [{ v: 'דו"ח מנהלים, סקר יציבות עצים', s: 1 }],
         [{ v: sub, s: 3 }],
         [],
         head, ...rows];
-      const blob = await reportXlsx(out, [11, 24, 22, 14, 9, 16, 50, 9], 4);
+      const blob = await reportXlsx(out, [11, 24, 22, 14, 9, 16, 50, 9], 4, more);
       return { blob, name: (bySup ? supFile('דוח מנהלים', sub) : ui.safeName('דוח מנהלים - ' + (l.project || l.name || 'רשימה')) + ' ' + date.replace(/\//g, '.')) + '.xlsx', inst, trees, missing: missing.length,
         table: { head, rows, date, sub } };
     }
