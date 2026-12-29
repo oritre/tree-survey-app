@@ -86,10 +86,10 @@
   function appNames(e) {
     const out = new Set(), add = s => { try { out.add(OD.clean(root.App.fileBase(s))); } catch (_) { /* חסרים פרטים: בלי השם הזה */ } };
     for (const nameRule of [e.nameRule || '', 'jlm', 'wizo']) for (const nameRepl of replSets) add(Object.assign({}, e, { nameRule, nameRepl }));
-    for (const n of e.files || []) out.add(n.replace(/\.(pdf|xls[xm]?)$/i, ''));
+    for (const n of e.files || []) out.add(bareName(n)); // גם בלי "תקין" בתחילת השם (1.292)
     return out;
   }
-  const bareName = n => OD.clean(String(n || '').replace(/\.(pdf|xls[xm]?)$/i, '')).replace(/ \((\d+)\)$/, '');
+  const bareName = n => OD.clean(String(n || '').replace(/\.(pdf|xls[xm]?)$/i, '')).replace(/ \((\d+)\)$/, '').replace(/^תקין (?=.)/, '');
   // שם קובץ -> הסקרים מהאפליקציה שהעלו אותו, החדש קודם
   function appByName(list) {
     const m = new Map();
@@ -151,6 +151,7 @@
       if ((l.repl || []).length) s.nameRepl = l.repl;
       // (1.184) שם הקובץ לפי הכישור של הרשימה
       { const nr = skillRule(l, 'fileName'); if (nr && nr !== 'auto') s.nameRule = nr; }
+      if (okMarkOn(l)) s.odOkName = true;
       s.listRef = { list: l.id, row: r.id, name: l.name };
       s.site = U().composeSite(s);
       r.sid = s.id; r.u = Date.now();

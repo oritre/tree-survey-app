@@ -192,6 +192,15 @@
     return !!n && !/^תקין/.test(n);
   }
 
+  // עצים שדורשים טיפול, כמו שהם יוצאים בדוח (בלי "לא להתייחסות"), לפי הסדר בדוח
+  const careTrees = s => Core.sortTrees((s.trees || []).filter(t => Core.hasContent(t) && !t.ref && needsCare(t)));
+  // (1.292, ori) מצב המוסד: 'תקין' = אין אף עץ שדורש טיפול, 'לא תקין' = אפילו עץ אחד (הערה, או דחיפות 2 / כ / 1).
+  // '' = עוד לא נסקר (אין עצים והסקר לא הסתיים). סקר שהסתיים בלי עצים = אישור תקינות
+  function siteState(s) {
+    if (careTrees(s).length) return 'לא ' + Core.OK;
+    return s.finished || s.finishPending || (s.trees || []).some(t => Core.hasContent(t) && !t.ref) ? Core.OK : '';
+  }
+
   const URG = { 'כ': 'כריתה', '1': '1 - טיפול מיידי', '2': '2 - טיפול בתוך חצי שנה' };
 
   // getThumb(survey, photo) -> Blob או null
@@ -269,5 +278,5 @@ if(D.points.length)map.fitBounds(D.points.map(p=>[p.la,p.lo]),{padding:[30,30],m
     return { blob: new Blob([html], { type: 'text/html' }), points: points.length, noGps, sites };
   }
 
-  root.Reports = { xlsx, book, pinesXlsx, pineRows, surveyPinesXlsx, pineTrees, pineTotal, codesOf, codeText, gmaps, mapHtml, latestPerPlace, placeKey, needsCare };
+  root.Reports = { xlsx, book, pinesXlsx, pineRows, surveyPinesXlsx, pineTrees, pineTotal, codesOf, codeText, gmaps, mapHtml, latestPerPlace, placeKey, needsCare, careTrees, siteState };
 })(self);

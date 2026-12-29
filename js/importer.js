@@ -310,7 +310,7 @@
     if (!date) for (const [r, cs] of byRow) if (r <= 12) for (const [, v] of cs) { const d = typeof v === 'number' ? toIsoDate(v) : ''; if (d) { date = d; break; } }
     // סמל מוסד: תא "סמל מוסד" ולידו הערך, או מספר בתחילת שם הקובץ
     if (!code) for (const cs of byRow.values()) { const k = cs.findIndex(([, v]) => /סמל/.test(clean(v))); if (k >= 0 && cs[k + 1] && /^\d{3,8}$/.test(numText(cs[k + 1][1]))) { code = numText(cs[k + 1][1]); break; } }
-    if (!code && fileName) { const m = /^\s*(\d{5,7})\s/.exec(fileName); if (m) code = m[1]; }
+    if (!code && fileName) { const m = /^\s*(?:תקין\s+)?(\d{5,7})\s/.exec(fileName); if (m) code = m[1]; }
     let street = '', city = '';
     if (address) { const p = address.split(',').map(clean).filter(Boolean); city = p.length > 1 ? p.pop() : ''; street = p.join(', '); }
     else if (name.includes(',')) { const p = name.split(',').map(clean).filter(Boolean); name = p.shift(); city = p.length ? p.pop() : ''; street = p.join(', '); }

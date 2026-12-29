@@ -503,6 +503,13 @@
     return safeName(nameRepl(s, parts.filter(Boolean).join(' ')) || s.site || 'סקר בטיחות עצים') + k;
   }
 
+  // (1.292, ori) שם קובץ הדוח של הסקר (PDF / אקסל): "תקין" לפני השם כשכל המוסד תקין. s.odOkName = הסקר ברשימה
+  // שהכישור שלה מדליק את זה (כלל okMark, נקבע ב-okNameToSurveys ב-wl-same.js). fileBase = השם בלי הסימון
+  function reportBase(s) {
+    const b = fileBase(s);
+    return s.odOkName && !Construction.isConstruction(s) && Reports.siteState(s) === Core.OK && !b.startsWith(Core.OK + ' ') ? Core.OK + ' ' + b : b;
+  }
+
   async function deliver(blob, name) {
     const file = new File([blob], shareName(name), { type: blob.type });
     if (navigator.canShare && navigator.canShare({ files: [file] }) && await DB.getKV('shareFiles', false)) {
@@ -564,7 +571,7 @@
       if (aspect) blob = (await ReportPrint.shrink(blob, 2000, aspect, 0.9).catch(() => null)) || blob;
       return { blob, w: p && p.w, h: p && p.h };
     }, { embedPhotos: true });
-    return { blob: new Blob([r.bytes], { type: 'application/vnd.ms-excel.sheet.macroEnabled.12' }), name: fileBase(s) + '.xlsm', placed: r.placed };
+    return { blob: new Blob([r.bytes], { type: 'application/vnd.ms-excel.sheet.macroEnabled.12' }), name: reportBase(s) + '.xlsm', placed: r.placed };
   }
 
   // סקר לבנייה, טבלאות ותמונות בנפרד: אקסל בלי תמונות + PDF של התמונות שסומנו לדוח (באותו סדר ובאותן תוויות כמו בנספח באקסל)
@@ -607,7 +614,7 @@
   async function buildPdf(s, onProgress) {
     if (Construction.isConstruction(s)) return null; // בסקר לבנייה יש רק אקסל
     const r = await ReportPrint.toPdf(reportView(s), id => photoBlob(s, id), onProgress);
-    const pdf = { blob: r.blob, name: fileBase(s) + '.pdf', pages: r.pages, html: r.html };
+    const pdf = { blob: r.blob, name: reportBase(s) + '.pdf', pages: r.pages, html: r.html };
     // ה-PDF האחרון של כל סקר נשמר בטאבלט, כדי שאפשר יהיה לפתוח ולשלוח אותו מתוך האפליקציה
     if (!s.inclRef || !hasRef(s)) try { await DB.setKV('pdf:' + s.id, Object.assign({ at: Date.now(), hash: Sync.hashSurvey(s) }, pdf)); pdfChanged(s.id); } catch (_) {}
     return pdf;
@@ -668,10 +675,10 @@
   async function pdfForSend(s, say) {
     const clean = refSets(s)[0][0];
     const last = await DB.getKV('pdf:' + s.id, null);
-    if (last && last.blob && (last.hash === Sync.hashSurvey(clean) || last.hash === Sync.hashSurvey(s))) return last;
-    const name = fileBase(clean) + '.pdf';
+    const name = reportBase(clean) + '.pdf';
+    if (last && last.blob && (last.hash === Sync.hashSurvey(clean) || last.hash === Sync.hashSurvey(s))) return Object.assign({}, last, { name });
     say('מוריד מגוגל דרייב…');
-    const b = await Sync.cloudPdf(s, name);
+    const b = await Sync.cloudPdf(s, name) || (name !== fileBase(clean) + '.pdf' ? await Sync.cloudPdf(s, fileBase(clean) + '.pdf') : null); // קובץ שעלה לפני הסימון "תקין"
     if (b && b.size) return { blob: new Blob([b], { type: 'application/pdf' }), name };
     return buildPdf(clean, (i, n) => say(`מפיק PDF… ${i}/${n}`));
   }
