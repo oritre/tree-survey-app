@@ -358,6 +358,17 @@
     const n = kabatFirst(valuesOf(l, r).kabat);
     return n ? (sp || kabatSpell(l)).get(kabatKey(n)) || n : '';
   }
+  // (1.294) שמות הקב"טים מהעמודות שירדו מהרשימות (l.supCol.old), כפי שנכתבו ב-s.kabat לפני 1.280: בשביל Sync.pdfCurrent
+  let oldKb = null;
+  async function oldKabats() {
+    if (oldKb) return oldKb;
+    const out = new Set();
+    for (const l of await all()) for (const c of (l.supCol && l.supCol.old) || []) for (const r of l.rows || []) {
+      const n = kabatFirst(clean((r.cells || {})[c.id])); if (n) out.add(n);
+    }
+    if (out.size) oldKb = [...out];
+    return [...out];
+  }
   // ---------- צבע סמנים לפי מפקח עבודה (1.174, ori) ----------
   // מפקח העבודה של שורה: מהעמודה שלה, ואם אין בה עמודה (רשימת האורנים / החדשים) לפי סמל המוסד מרשימה שיש בה עמודת מפקח עבודה.
   // הצבע של כל מפקח עבודה נשמר בכל רשימה שיש בה מפקח עבודה (L.kabatColors {מפתח: צבע}), אז הוא אותו צבע בכל מפה, ראשית או משנית, ובכל מכשיר.

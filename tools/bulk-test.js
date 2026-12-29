@@ -85,6 +85,43 @@ const ok = (c, msg) => { console.log((c ? '✓ ' : '✗ ') + msg); if (!c) fail+
   // סקר במכשיר שנערך כאן ועוד לא הועלה PDF: מופק מחדש, לא הישן
   r = await p.evaluate(async () => { const s = await DB.getSurvey('c1'); s.trees.push(Object.assign({}, s.trees[0], { id: 'x', num: '2' })); await DB.putSurvey(s); return runAll(); });
   ok(!r.pdf.includes('pc1') && r.rows === 12 && r.names.length === 12, 'סקר שנערך במכשיר: מופק PDF חדש');
+  // (1.294) סקר שנגעו בו אחרי ה-PDF בלי לשנות את הדוח (מסמכים, מפקח עבודה, שכונה, טופס): ה-PDF שבדרייב משמש
+  r = await p.evaluate(async () => {
+    for (const id of ['c6', 'c7', 'c8', 'c9']) { // c6, c8: PDF עם חתימה (1.294). c7, c9: PDF ישן שיש לו רק odReportHash
+      const s = F['j' + id].s;
+      if (id === 'c6' || id === 'c8') s.odPdfSig = { at: s.odPdfAt, sig: Sync.pdfSig(s) };
+      else {
+        Object.assign(s, { finishPending: true, finished: false, kabatProj: 'ירושלים', kabat: 'משה כהן' });
+        s.odReportHash = Sync.hashSurvey(s); s.odReportAt = s.odPdfAt + 3000;
+        Object.assign(s, { finishPending: false, finished: true, finishedAt: 5000 });
+      }
+      Object.assign(s, { updated: 9000, kabat: 'רמי לוי', hood: 'גילה', docs: [{ id: 'd' }], threats: [{ id: 'f' }], snapDay: '2026-12-20', pinesMode: true });
+      if (id === 'c8' || id === 'c9') s.trees[0].notes = 'כריתה דחופה';
+      setJson(s);
+    }
+    const l = await byId('L'); l.supCol = { id: 'c1', name: 'מפקח', old: [{ id: 'kb', name: 'קב"ט' }] }; l.rows[0].cells.kb = 'משה כהן / דני';
+    await DB.setKV('workLists', await all());
+    return runAll();
+  });
+  ok(r.pdf.includes('pc6') && r.pdf.includes('pc7'), 'נגעו בסקר בלי לשנות את הדוח: ה-PDF שבדרייב משמש (עם חתימה, וגם ישן בלי חתימה)');
+  ok(!r.pdf.includes('pc8') && !r.pdf.includes('pc9') && r.names.length === 12, 'עץ השתנה אחרי ה-PDF: מופק מחדש, לא הישן');
+  // (1.294) סינון עמודה בטבלה: סינון קודם שמור (רמי), מבטלים "בחר הכל" ובוחרים אחמד. חלון ההורדה נפתח בלי סינון
+  await p.evaluate(async () => {
+    const l = await byId('L'); l.rows.forEach((x, i) => { x.cells.c1 = ['אחמד', 'דני', 'רמי'][i % 3]; });
+    await DB.setKV('workLists', await all()); await DB.setKV('wlView:L', { filt: { c1: ['רמי'] }, w: {} }); appLocked = false; location.hash = '#/lists/L';
+  });
+  const thBtn = '.wl-table th:has-text("שם מוסד") button', row = t => `.wl-pop-list label:has-text("${t}")`;
+  const filt = () => p.evaluate(async () => ((await DB.getKV('wlView:L')).filt.c1 || []).join());
+  const okPop = async () => { await p.click('.wl-pop-foot .primary'); await p.waitForTimeout(100); };
+  await p.waitForSelector(thBtn); await p.click(thBtn);
+  ok((await p.textContent('.wl-pop-list label:nth-child(2)')).includes('רמי') && await p.$eval('.wl-pop-list input', e => e.indeterminate), 'סינון קיים: הערך המסומן ראשון, ו"בחר הכל" מוצג כחלקי');
+  await p.click(row('בחר הכל')); await p.click(row('אחמד')); await okPop();
+  ok(await filt() === 'אחמד', 'ביטול "בחר הכל" ובחירת אחמד: רק אחמד (' + await filt() + ')');
+  await p.click(thBtn); await p.fill('.wl-pop input[type=search]', 'דני'); await p.click(row('דני')); await okPop();
+  ok(await filt() === 'דני', 'חיפוש ובחירה: רק מה שנבחר (' + await filt() + ')');
+  await p.evaluate(() => [...document.querySelectorAll('button')].find(b => b.textContent.includes('הורדת קבצים של כמה סקרים')).click());
+  const dlg = await p.textContent('.modal');
+  ok(!dlg.includes('נקה סינון') && /נבחרו (\d+) מתוך \1/.test(dlg) && !dlg.includes('(מוצגים'), 'חלון ההורדה נפתח בלי הסינון של הטבלה');
   await browser.close(); server.close();
   console.log(fail ? `✗ ${fail} נכשלו` : '✓ הכל עבר');
   process.exit(fail ? 1 : 0);

@@ -56,13 +56,70 @@
   }
 
   // טביעת אצבע לתוכן הסקר (בלי שדות הסנכרון), כדי לדעת אם צריך להעלות שוב
+  const stripKeys = (k, v) => (k.startsWith('tg') || k.startsWith('od') || k === 'updated' || k === 'inclRef' || k.startsWith('_')) ? undefined : v;
   function hashSurvey(s) {
     // inclRef: סימון של עותק ההפקה (refSets), לא שינוי בסקר. בלי זה האקסל וה-PDF שהוכנו בלחיצה על "סיום סקר"
     // לא זוהו כעדכניים, ונבנו שוב מאפס בזמן ההעלאה
-    const strip = JSON.stringify(s, (k, v) => (k.startsWith('tg') || k.startsWith('od') || k === 'updated' || k === 'inclRef' || k.startsWith('_')) ? undefined : v);
+    const strip = JSON.stringify(s, stripKeys);
     let h = 5381;
     for (let i = 0; i < strip.length; i++) h = ((h << 5) + h + strip.charCodeAt(i)) | 0;
     return String(h >>> 0) + ':' + strip.length;
+  }
+
+  // ---------- האם ה-PDF שבדרייב עדיין מתאים לסקר (1.294) ----------
+  // ori: "הוא כן מפיק את ה-PDF, הוא לא משתמש ב-PDF שיש בגוגל דרייב". s.updated קופץ גם כשהדוח לא השתנה (מפקח עבודה, שכונה,
+  // מסמכים, טופס THREATS, שיוך לרשימה, פתיחה לצפייה), ולכן משווים את תוכן הדוח. השדות האלה לא מופיעים ב-PDF:
+  const NOT_IN_PDF = new Set(['finished', 'finishPending', 'finishedAt', 'hood', 'hoodManual', 'kabat', 'kabatProj', 'offHome', 'pinesMode', 'pinesHold',
+    'threats', 'docs', 'listRef', 'extraProjects', 'snapshotFrom', 'snapDay', 'dateAskedDay', 'numMode', 'paintV']);
+  // חתימה של תוכן הדוח (בלי תלות בסדר השדות, שמשתנה במיזוג בין מכשירים)
+  function pdfSig(s) {
+    const sorted = v => Array.isArray(v) ? v.map(sorted) : !v || typeof v !== 'object' ? v : Object.fromEntries(Object.keys(v).sort().map(k => [k, sorted(v[k])]));
+    return hashSurvey(sorted(Object.fromEntries(Object.entries(s).filter(([k]) => !NOT_IN_PDF.has(k)))));
+  }
+  // PDF שעלה לפני 1.294, בלי חתימה: יש רק s.odReportHash = hashSurvey של כל הסקר ברגע הסיום. מחזירים את השדות שלא בדוח
+  // למצבים שיכלו להיות אז, ואם אחד הצירופים נותן בדיוק את אותו hash (ואותו אורך), שאר הסקר (עצים, תמונות, פרטי המוסד) לא השתנה.
+  // kabats = שמות הקב"טים מלפני 1.280 (s.kabat הוחלף בשם מפקח העבודה). לא נמצא צירוף = לא ידוע, ומפיקים מחדש
+  function sameAsFinished(s, kabats) {
+    const m = /^(\d+):(\d+)$/.exec(s.odReportHash || '');
+    if (!m || Math.abs((s.odReportAt || 0) - (s.odPdfAt || 0)) > 10 * 60000) return false; // ה-hash וה-PDF לא מאותה העלאה
+    const want = m[1] | 0, wantLen = +m[2], none = undefined;
+    const days = [...new Set([s.created, s.odPdfAt].filter(Boolean).map(t => { const d = new Date(t); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }).concat(s.date || []))];
+    const was = { finished: [false, none], finishPending: [true], finishedAt: [none], snapshotFrom: [null, none], snapDay: [none, ...days], dateAskedDay: [none, ...days], kabat: [none, ...(kabats || [])] };
+    const part = (k, v) => {
+      const t = JSON.stringify({ [k]: v }, stripKeys).slice(1, -1);
+      let h = 0, pow = 1;
+      const x = t && ',' + t;
+      for (let i = 0; i < x.length; i++) { h = (Math.imul(h, 33) + x.charCodeAt(i)) | 0; pow = Math.imul(pow, 33); }
+      return { h, pow, len: x.length };
+    };
+    // קטעים קבועים ברצף מתאחדים, ולכל שדה שיכול היה להשתנות יש רשימת אפשרויות
+    const parts = [];
+    for (const k of Object.keys(s)) {
+      const opts = NOT_IN_PDF.has(k) ? [...new Set([s[k], ...(was[k] || [none])])].map(v => part(k, v)) : [part(k, s[k])];
+      const last = parts[parts.length - 1];
+      if (opts.length === 1 && last && last.length === 1) {
+        const a = last[0], b = opts[0];
+        last[0] = { h: (Math.imul(a.h, b.pow) + b.h) | 0, pow: Math.imul(a.pow, b.pow), len: a.len + b.len };
+      } else parts.push(opts);
+    }
+    // הטקסט מתחיל ב-"{" במקום ב-"," של השדה הראשון. האורך מסנן כמעט הכל לפני החישוב
+    const min = parts.map(o => Math.min(...o.map(x => x.len))), max = parts.map(o => Math.max(...o.map(x => x.len)));
+    for (let i = parts.length - 2; i >= 0; i--) { min[i] += min[i + 1]; max[i] += max[i + 1]; }
+    const total = wantLen - 1; // בלי ה-"}" בסוף
+    const shift = '{'.charCodeAt(0) - ','.charCodeAt(0);
+    const walk = (i, h, pow, len) => {
+      if (i === parts.length) return len === total && ((Math.imul(((Math.imul(5381, pow) + h) | 0), 33) + 125 + Math.imul(shift, pow)) | 0) === want;
+      if (len + min[i] > total || len + max[i] < total) return false;
+      return parts[i].some(o => walk(i + 1, (Math.imul(h, o.pow) + o.h) | 0, Math.imul(pow, o.pow), len + o.len));
+    };
+    return walk(0, 0, 1, 0);
+  }
+  // האם ה-PDF שבדרייב מתאים בוודאות לסקר כפי שהוא עכשיו
+  async function pdfCurrent(s) {
+    if (!s.odReportDir || !s.odPdfAt) return false;
+    if (s.odPdfSig && s.odPdfSig.at === s.odPdfAt) return s.odPdfSig.sig === pdfSig(s);
+    if (s.odPdfAt >= (s.updated || 0)) return true;
+    return sameAsFinished(s, root.WorkLists && root.WorkLists.oldKabats ? await root.WorkLists.oldKabats().catch(() => []) : []);
   }
 
   // תמונה שעוד צריכה להישלח לטלגרם. (1.285) גם תמונה שהגיעה מאקסל או PDF ישן (fromOld), פעם אחת: בלי הודעה משלה ובלי קישור
@@ -1276,12 +1333,13 @@
     const r = !xl ? null : !twoSets && ready && ready.hash === hash && ready.blob ? ready : await root.App.buildReport(clean);
     // ה-PDF מוכן לפני ההעלאה, כדי שהאקסל וה-PDF יעלו לגוגל דרייב ביחד ולא אחד אחרי השני
     let pdf = null;
+    const sig = pdfSig(s); // לפני ההפקה: עריכה באמצע לא תיחשב כאילו היא ב-PDF
     if (opts && opts.pdf) {
       const last = await DB.getKV('pdf:' + s.id, null);
       pdf = !twoSets && last && last.hash === hash && last.blob ? Object.assign({}, last, { name: root.App.reportBase(s) + '.pdf' }) : await root.App.buildPdf(clean);
     }
     await reportFolder(s); // פעם אחת לפני ההעלאות המקבילות, כדי שלא תיווצר תיקייה כפולה
-    const pdfUp = pdf ? uploadPdf(s, pdf) : null;
+    const pdfUp = pdf ? uploadPdf(s, pdf, sig) : null;
     if (pdfUp) pdfUp.catch(() => {});
     if (r) await putReportFile(s, r.name, r.blob);
     // הייעוד שבאקסל עכשיו = מה שבאפליקציה
@@ -1380,10 +1438,11 @@
     if (!s) throw new Error('הסקר לא נמצא');
     return locked(id, () => uploadMarks(s));
   }
-  async function uploadPdf(s, pdf) {
+  async function uploadPdf(s, pdf, sig) {
     await syncFolders(s);
     await putReportFile(s, pdf.name, pdf.blob);
     s.odPdfAt = Date.now();
+    s.odPdfSig = { at: s.odPdfAt, sig: sig || pdf.sig || pdfSig(s) };
     log('ok', 'ה-PDF נשמר בגוגל דרייב', s);
     await DB.putSurvey(s, false);
   }
@@ -1603,14 +1662,20 @@
       if (!hasXl(s) || !navigator.onLine || !(await OD.connected())) return null;
       return Promise.race([xlStatus(s, false).catch(() => null), new Promise(r => setTimeout(r, 6000))]);
     },
-    // ה-PDF של הסקר מתיקיית הדוחות בגוגל דרייב, אם הועלה אחרי השינוי האחרון בסקר (אחרת null ובונים מחדש)
+    // ה-PDF של הסקר מתיקיית הדוחות בגוגל דרייב, אם הדוח לא השתנה מאז שעלה (pdfCurrent, אחרת null ובונים מחדש)
     // dirs (1.293): Map תיקייה -> רשימת הקבצים שבה, להורדה של הרבה סקרים: קריאה אחת לתיקייה במקום חיפוש לכל סקר
-    async cloudPdf(s, name, dirs) {
-      if (!s.odReportDir || !s.odPdfAt || s.odPdfAt < (s.updated || 0) || !navigator.onLine || !(await OD.connected())) return null;
+    async cloudPdf(s, names, dirs) {
+      if (!navigator.onLine || !(await OD.connected()) || !(await pdfCurrent(s))) return null;
       const dir = s.odReportDir;
       if (dirs && !dirs.has(dir)) dirs.set(dir, OD.children(dir).catch(() => null));
       const all = dirs && await dirs.get(dir);
-      const f = all ? all.find(x => x.name === OD.clean(name)) : await OD.findFile(dir, name).catch(() => null);
+      const up = (s.odRepNames || []).filter(n => /\.pdf$/i.test(n));
+      let f = null;
+      // השם הנוכחי, ואם התבנית השתנתה מאז: השם היחיד שבו הועלה PDF של הסקר
+      for (const n of new Set([...names.map(x => OD.clean(x)), ...(up.length === 1 ? up : [])])) {
+        f = all ? all.find(x => x.name === n) : await OD.findFile(dir, n).catch(() => null);
+        if (f) break;
+      }
       return f ? OD.download(f.id).catch(() => null) : null;
     },
     holding: id => holding.get(id) || null,
@@ -1629,7 +1694,7 @@
     reportPath, splitRoot, kabatStrays, placePending, projDir, projNames, legacyProjects, TYPE_DIRS, _reportFolder: reportFolder,
     // (1.155) אחרי שינוי שכונה / רשימה / פרויקט: מעבירים עכשיו את הקבצים שכבר עלו (בלי להעלות מחדש)
     async relocate(s) { if (!navigator.onLine || !(await OD.connected()) || isBuild(s) || !s.odReportDir) return 0; return relocate(s); },
-    cloudIndex, findLost, allInCloud, freeLocal, updateMarks, log, onlyTg, tgMissing, hashSurvey, loadSurvey, mergeSurvey,
+    cloudIndex, findLost, allInCloud, freeLocal, updateMarks, log, onlyTg, tgMissing, hashSurvey, pdfSig, pdfCurrent, loadSurvey, mergeSurvey,
     // לפני פתיחת סקר: מושכים את הגרסה האחרונה מהענן (עד כמה שניות), על אותו עותק שהגיבוי מחזיק
     async refresh(id) {
       if (!navigator.onLine || running || !(await OD.connected())) return null;

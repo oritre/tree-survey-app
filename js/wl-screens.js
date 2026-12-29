@@ -350,19 +350,19 @@
     function colMenu(cid, name, btn) {
       document.querySelectorAll('.wl-pop').forEach(x => x.remove());
       const rs = liveRows();
-      const vals = [...new Set(rs.map(r => valOf(r, cid)))].sort(cmp);
       const cur = view.filt[cid];
-      const chosen = new Set(cur ? [...cur] : vals);
+      const vals = pickedFirst([...new Set(rs.map(r => valOf(r, cid)))].sort(cmp), cur);
+      const chosen = new Set(cur ? vals.filter(v => cur.has(v)) : vals), byHand = new Set(); // byHand = סומנו עכשיו ביד
+      const visOf = () => { const w = norm(search.value); return vals.filter(v => !w || norm(v).includes(w)); };
       const listBox = h('div', { class: 'wl-pop-list' });
       const search = h('input', { class: 'in', type: 'search', placeholder: 'חיפוש', style: 'min-height:40px' });
       const drawVals = () => {
-        const w = norm(search.value);
-        const vis = vals.filter(v => !w || norm(v).includes(w));
+        const vis = visOf();
         // (1.229, ori) חיפוש בלי תוצאות: הודעה במקום רשימה ריקה
         if (!vis.length) { listBox.replaceChildren(h('div', { class: 'wl-pop-empty muted small' }, `אין ערך שמכיל "${search.value.trim()}" בעמודה הזו`)); return; }
-        const all = h('input', { type: 'checkbox', checked: vis.every(v => chosen.has(v)), onchange: e => { for (const v of vis) e.target.checked ? chosen.add(v) : chosen.delete(v); drawVals(); } });
+        const all = pickAllBox(vis, chosen, on => { vis.forEach(v => on ? byHand.add(v) : byHand.delete(v)); drawVals(); });
         listBox.replaceChildren(h('label', { class: 'wl-pop-row', style: 'font-weight:700' }, all, '(בחר הכל)'),
-          ...vis.map(v => h('label', { class: 'wl-pop-row' }, h('input', { type: 'checkbox', checked: chosen.has(v), onchange: e => { e.target.checked ? chosen.add(v) : chosen.delete(v); } }), v || '(ריקים)')));
+          ...vis.map(v => h('label', { class: 'wl-pop-row' }, h('input', { type: 'checkbox', checked: chosen.has(v), onchange: e => { for (const s of [chosen, byHand]) e.target.checked ? s.add(v) : s.delete(v); all.sync(); } }), v || '(ריקים)')));
       };
       search.addEventListener('input', drawVals);
       drawVals();
@@ -389,6 +389,8 @@
         search, listBox),
         h('div', { class: 'row wl-pop-foot', style: 'gap:6px' },
           h('button', { class: 'btn primary', onclick: () => {
+            // (1.294) אישור כשיש חיפוש, כמו באקסל: רק מה שמסומן בתוצאות (ומה שסומן ביד בחיפוש קודם), בלי ערכים שנשארו מסומנים ולא רואים
+            if (norm(search.value)) { const vis = new Set(visOf()); for (const v of [...chosen]) if (!vis.has(v) && !byHand.has(v)) chosen.delete(v); }
             if (vals.every(v => chosen.has(v))) delete view.filt[cid]; else view.filt[cid] = new Set(chosen);
             saveView(); done(); draw();
           } }, 'אישור'),
@@ -473,9 +475,10 @@
       const rn = r => +routeNo(r.id) || 1e9;
       return arr.sort((a, b) => { const x = valOf(a, col), y = valOf(b, col); return (x === '') - (y === '') || dir * cmp(x, y) || (col === '_st' ? rn(a) - rn(b) : 0); });
     };
-    // (1.277, ori) חלון הורדת הקבצים / המייל / דוח המנהלים: כל השורות של הרשימה, עם הסינון שעל הטבלה כנקודת התחלה, וסינון ומיון לפי כל עמודה בתוך החלון
+    // (1.277, ori) חלון הורדת הקבצים / המייל / דוח המנהלים: כל השורות של הרשימה, וסינון ומיון לפי כל עמודה בתוך החלון.
+    // (1.294, ori) הסינון שעל הטבלה (נשמר במכשיר) לא עובר לחלון: הוא נפתח תמיד בלי סינון
     const filesDialog = (mode, only) => combinedPdfDialog(l, lastShown, stateOf, mode, {
-      all: sortView(liveRows().filter(r => !(r.closedAuto && r.flag === 'gone'))), filt: view.filt, only, hide: l.hide || [] });
+      all: sortView(liveRows().filter(r => !(r.closedAuto && r.flag === 'gone'))), only, hide: l.hide || [] });
     const draw = () => {
       const rs = liveRows();
       const n = { all: rs.filter(r => !(r.closedAuto && r.flag === 'gone')).length, todo: 0, open: 0, done: 0, check: 0, gone: 0 };
