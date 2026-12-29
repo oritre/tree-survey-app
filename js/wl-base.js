@@ -2,7 +2,7 @@
 // שיוך עמודות לשדות הסקר (שם, רחוב, עיר, סמל מוסד, מנהל/ת), ופתיחת סקר משורה ברשימה.
 // לפני פתיחה מחפשים סקר קודם באותו מקום (באפליקציה ובארכיון בגוגל דרייב), כדי להתחיל מהסקר של השנה שעברה.
 // הרשימות נשמרות בטאבלט (KV workLists) ובקובץ "רשימות עבודה.json" בתיקיית הגיבוי, כך שהן זהות בטלפון ובטאבלט
-// wl-base.js: עזרים, גרירה בלחיצה ארוכה, אחסון וסנכרון, קריאת קובץ
+// wl-base.js: עזרים, גרירה בלחיצה ארוכה, אחסון וסנכרון (המיזוג עצמו ב-wl-merge.js), קריאת קובץ
 'use strict';
   // כל קובצי wl-*.js חולקים שמות גלובליים (כמו app-*.js). $ ו-uid מוגדרים ב-app-base.js
   const root = window;
@@ -114,63 +114,34 @@
 
   // ---------- אחסון וסנכרון ----------
   let cache = null;
-  async function all() { if (!cache) cache = (await DB.getKV('workLists', [])) || []; return cache; }
+  async function all() {
+    if (!cache) {
+      const pend = await DB.getKV('wlPend', false), lists = ((await DB.getKV('workLists', [])) || []);
+      if (!cache) { cache = lists.map(snap); if (pend) listDirty++; } // (1.291) נסגרה לפני שהשינוי עלה לדרייב
+    }
+    return cache;
+  }
   const live = async () => (await all()).filter(l => !l.deleted);
   const byId = async id => (await all()).find(l => l.id === id && !l.deleted) || null;
   // noUndo: שמירה של ביטול/חזרה עצמם (js/undo.js), שלא נרשמת שוב
   async function save(l, noUndo) {
-    if (!noUndo && root.Undo) Undo.recordObj('wl:' + l.id, ((await DB.getKV('workLists', [])) || []).find(x => x.id === l.id), l);
-    l.updated = Date.now();
+    const was = !noUndo && root.Undo ? ((await DB.getKV('workLists', [])) || []).find(x => x.id === l.id) : null;
     const list = await all();
-    const i = list.findIndex(x => x.id === l.id);
+    // מכאן עד setKV בלי await, כדי שסנכרון לא ייכנס באמצע
+    const i = list.findIndex(x => x.id === l.id), other = i >= 0 && list[i] !== l ? list[i] : null;
+    stampEdits(l);
+    l.updated = Date.now();
+    // (1.291) המסך (או איתור כתובות ברקע) מחזיק עותק מלפני סנכרון: מה ששונה בינתיים נכנס אליו ולא נדרס
+    if (other) { stampEdits(other); mergeInto(l, other); }
+    snap(l);
+    if (was) Undo.recordObj('wl:' + l.id, was, l);
     if (i >= 0) list[i] = l; else list.push(l);
+    listDirty++;
     await DB.setKV('workLists', list);
+    await DB.setKV('wlPend', true);
     pushSoon();
   }
-  // מיזוג: רשימה שעודכנה אחרונה קובעת את העמודות והשיוך, והשורות מתמזגות לפי זמן העדכון של כל שורה
-  function mergeList(a, b) {
-    if (!a) return b; if (!b) return a;
-    const [n, o] = (b.updated || 0) > (a.updated || 0) ? [b, a] : [a, b];
-    if (n.deleted) return n; // מחיקה שבוטלה (שמירה חדשה יותר בלי deleted) מחזירה את הרשימה
-    const rows = new Map(o.rows.map(r => [r.id, r]));
-    for (const r of n.rows) { const x = rows.get(r.id); rows.set(r.id, !x || (r.u || 0) >= (x.u || 0) ? keepSid(r, x) : keepSid(x, r)); }
-    const order = [...n.rows.map(r => r.id), ...o.rows.map(r => r.id).filter(id => !n.rows.some(r => r.id === id))];
-    const out = Object.assign({}, n, { rows: order.map(id => rows.get(id)) });
-    // מסמכים (1.116.0): מתמזגים לפי מסמך, כמו השורות
-    const docs = root.ListDocs ? ListDocs.merge(n.docs, o.docs) : n.docs;
-    if (docs) out.docs = docs;
-    // (1.211, ori) צבע הרשימה במפה וצבעי מפקח העבודה: לפי זמן השינוי של ההגדרה עצמה, לא של הרשימה כולה.
-    // אחרת שמירה של הרשימה במכשיר אחר (למשל עדכון שורה) שעוד לא קיבל את הצבע החדש מחזירה את הצבע הישן
-    const fu = Object.assign({}, o.fu, n.fu);
-    for (const k of OWN_F) {
-      const tn = (n.fu && n.fu[k]) || 0, to = (o.fu && o.fu[k]) || 0;
-      if (to > tn) { if (o[k] === undefined) delete out[k]; else out[k] = o[k]; }
-      fu[k] = Math.max(tn, to);
-      if (!fu[k]) delete fu[k];
-    }
-    if (Object.keys(fu).length) out.fu = fu;
-    if (out.supCol) {
-      // (1.280) מפקח העבודה נקבע במכשיר אחר אחרי שהעותק הזה נשמר: העמודות והשיוך משם, והערך לשורה שנערכה כאן בלי לדעת עליו
-      if (((o.fu && o.fu.supCol) || 0) > ((n.fu && n.fu.supCol) || 0)) { fixSup(out); delete out.numKabat; }
-      const id = out.supCol.id, old = [new Map(n.rows.map(r => [r.id, r])), new Map(o.rows.map(r => [r.id, r]))];
-      out.rows = out.rows.map(r => {
-        if (!r.cells || r.cells[id] !== undefined) return r;
-        const x = old.map(m => m.get(r.id)).find(x => x && x.cells && x.cells[id] !== undefined);
-        return x ? Object.assign({}, r, { cells: Object.assign({}, r.cells, { [id]: x.cells[id] }) }) : r;
-      });
-    }
-    return out;
-  }
-  // (1.217, ori: מוסד 405530 חזר כ"טרם בוצע") השורה החדשה יותר (w) מנצחת כולה, אבל אם אין בה סקר משויך ובשורה הישנה (x) יש,
-  // זה כמעט תמיד מכשיר שעדכן את השורה (שכונה, תא…) לפני שקיבל את השיוך. הסקר נשאר, אלא אם נותק בכוונה (r.unlinkAt) אחרי השיוך
-  function keepSid(w, x) {
-    if (!x || w.sid || !x.sid || (w.unlinkAt && w.unlinkAt >= (x.u || 0))) return w;
-    const out = Object.assign({}, w, { sid: x.sid });
-    if (x.twins && !w.twins) out.twins = x.twins;
-    if (x.twinsAsked && !w.twinsAsked) out.twinsAsked = x.twinsAsked;
-    return out;
-  }
-  // הגדרות של רשימה שנשמרות עם זמן שינוי משלהן (L.fu), כדי שמיזוג בין מכשירים לא יחזיר ערך ישן
+  // הגדרות שנקבעות עם זמן שינוי מיד (setF). שאר ההגדרות מקבלות זמן ב-L.fu בשמירה (stampEdits ב-wl-merge.js)
   const OWN_F = ['mapColor', 'kabatPins', 'kabatColors', 'supCol'];
   // (1.280, ori) העמודה id היא מפקח העבודה של הרשימה: היא נכנסת לשדה kabat, ועמודת הקב"ט הישנה יורדת מהרשימה (הערכים נשארים בשורות,
   // l.supCol.old = העמודה שירדה). supCol עם זמן משלו (OWN_F): מכשיר ששמר עותק ישן של הרשימה לא מחזיר את הקב"טים (fixSup במיזוג)
@@ -205,27 +176,57 @@
   });
   function setF(L, k, v) { if (v === undefined) delete L[k]; else L[k] = v; L.fu = Object.assign({}, L.fu, { [k]: Date.now() }); }
   let pushT = null, pulledAt = 0, syncing = null;
+  // (1.291, ori) שינוי שעוד לא אושר בדרייב. listDirty = מספר השמירות, listSent = כמה מהן כבר עלו; listFailed = הניסיון האחרון לא הצליח
+  let listDirty = 0, listSent = 0, listFailed = false, retryN = 0, retryT = null;
   const pushSoon = () => { clearTimeout(pushT); pushT = setTimeout(() => sync(true).catch(() => {}), 1500); };
+  const RETRY = [10, 20, 40, 80, 160, 300]; // שניות. כל עוד האפליקציה פתוחה, גם כשהדפדפן חושב שיש רשת
+  const listsWaiting = () => listFailed && listDirty > listSent;
+  function syncResult(ok) {
+    clearTimeout(retryT);
+    listFailed = !ok;
+    if (ok) { retryN = 0; if (listSent >= listDirty) DB.delKV('wlPend').catch(() => {}); }
+    else if (listDirty > listSent) retryT = setTimeout(() => sync(true).catch(() => {}), RETRY[Math.min(retryN++, RETRY.length - 1)] * 1000);
+    if (typeof drawSyncPill === 'function') drawSyncPill();
+  }
+  // (1.291) הקובץ נקרא ונכתב שלם, אז מכשיר אחר שכתב באותו רגע יכול לדרוס את מה שהעלינו: בודקים אחרי רבע דקה ואחרי דקה
+  // שהגרסה בדרייב היא עדיין שלנו (בקשה קטנה בלי להוריד את הקובץ), ואם לא, ממזגים שוב
+  let checkT = [];
+  function checkLater(f) {
+    checkT.forEach(clearTimeout); checkT = [];
+    if (!f || !f.id || !f.version) return;
+    checkT = [15, 60].map(s => setTimeout(async () => {
+      try { if ((await OD.version(f.id)) !== String(f.version)) { checkLater(null); await sync(true); } }
+      catch (e) { listSent = -1; syncResult(false); }
+    }, s * 1000));
+  }
   async function rootDir() { return OD.folder(null, (await DB.getKV('odBackupRoot', 'גיבוי אפליקציית סקרי עצים')) || 'גיבוי אפליקציית סקרי עצים'); }
   // force: גם אם משכנו לפני רגע (אחרי שינוי מקומי)
   async function sync(force) {
-    if (syncing) { await syncing.catch(() => {}); if (!force) return false; }
-    if (!force && Date.now() - pulledAt < 30000) return false;
-    if (navigator.onLine === false || !(await OD.connected())) return false;
+    while (syncing) { await syncing.catch(() => {}); if (!force) return false; }
+    if (!force && Date.now() - pulledAt < 30000 && !listsWaiting()) return false;
+    if (navigator.onLine === false) { syncResult(false); return false; }
+    if (!(await OD.connected())) return false;
+    while (syncing) await syncing.catch(() => {});
     syncing = (async () => {
       const r = await rootDir();
       const j = (await OD.readJson(r, FILE)) || { lists: [] };
-      const local = await all();
+      const local = await all(), at = listDirty;
+      local.forEach(stampEdits);
       const ids = new Set([...local.map(l => l.id), ...(j.lists || []).map(l => l.id)]);
       const merged = [...ids].map(id => mergeList(local.find(l => l.id === id), (j.lists || []).find(l => l.id === id)));
-      const same = (x, y) => JSON.stringify(x) === JSON.stringify(y);
-      const changedLocal = !same(merged, local);
-      if (changedLocal) { cache = merged; await DB.setKV('workLists', merged); }
-      if (!same(merged, j.lists || [])) await OD.upload(r, FILE, new Blob([JSON.stringify({ lists: merged })], { type: 'application/json' }), true);
-      pulledAt = Date.now();
+      // JSON לפני כל await: עריכה בזמן השמירה נכנסת להעלאה הבאה ולא באמצע הזו
+      const mj = canon(merged), body = JSON.stringify({ lists: merged });
+      const changedLocal = mj !== canon(local);
+      if (changedLocal) { cache = merged.map(snap); await DB.setKV('workLists', merged); }
+      if (mj !== canon(j.lists || [])) {
+        const f = await OD.upload(r, FILE, new Blob([body], { type: 'application/json' }), true);
+        if (!f) throw new Error('הרשימות לא עלו לגוגל דרייב');
+        checkLater(f);
+      }
+      pulledAt = Date.now(); listSent = at;
       return changedLocal;
     })();
-    try { return await syncing; } finally { syncing = null; }
+    try { const ch = await syncing; syncing = null; syncResult(true); return ch; } catch (e) { syncing = null; syncResult(false); throw e; }
   }
 
   // ---------- קריאת קובץ ----------

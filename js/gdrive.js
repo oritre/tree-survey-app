@@ -317,6 +317,11 @@
       if (!res) return null;
       return { buf: new Uint8Array(await res.arrayBuffer()), full: res.status === 200 };
     },
+    // מספר הגרסה של קובץ (עולה בכל שינוי), בלי להוריד אותו
+    async version(itemId) {
+      const j = await OD.api('GET', `/files/${itemId}?fields=version&supportsAllDrives=true`);
+      return j ? String(j.version) : null;
+    },
     async size(itemId) {
       const j = await OD.api('GET', `/files/${itemId}?fields=size&supportsAllDrives=true`);
       return j && j.size != null ? +j.size : null;
