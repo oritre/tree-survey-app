@@ -672,31 +672,30 @@
   }
 
   // ה-PDF של סקר לשליחה: השמור בטאבלט אם הסקר לא השתנה, אחרת מגוגל דרייב, ואם אין שם, מפיקים מחדש
+  async function savedPdf(s) {
+    const clean = refSets(s)[0][0], last = await DB.getKV('pdf:' + s.id, null);
+    return last && last.blob && (last.hash === Sync.hashSurvey(clean) || last.hash === Sync.hashSurvey(s)) ? Object.assign({}, last, { name: reportBase(clean) + '.pdf' }) : null;
+  }
+  // dirs: Map משותף להורדה של הרבה סקרים (surveyPdfs ב-app-bulk.js), ראה Sync.cloudPdf
+  async function drivePdf(s, dirs) {
+    const clean = refSets(s)[0][0], name = reportBase(clean) + '.pdf', plain = fileBase(clean) + '.pdf';
+    const b = await Sync.cloudPdf(s, name, dirs) || (name !== plain ? await Sync.cloudPdf(s, plain, dirs) : null); // קובץ שעלה לפני הסימון "תקין"
+    return b && b.size ? { blob: new Blob([b], { type: 'application/pdf' }), name } : null;
+  }
   async function pdfForSend(s, say) {
-    const clean = refSets(s)[0][0];
-    const last = await DB.getKV('pdf:' + s.id, null);
-    const name = reportBase(clean) + '.pdf';
-    if (last && last.blob && (last.hash === Sync.hashSurvey(clean) || last.hash === Sync.hashSurvey(s))) return Object.assign({}, last, { name });
+    const last = await savedPdf(s);
+    if (last) return last;
     say('מוריד מגוגל דרייב…');
-    const b = await Sync.cloudPdf(s, name) || (name !== fileBase(clean) + '.pdf' ? await Sync.cloudPdf(s, fileBase(clean) + '.pdf') : null); // קובץ שעלה לפני הסימון "תקין"
-    if (b && b.size) return { blob: new Blob([b], { type: 'application/pdf' }), name };
-    return buildPdf(clean, (i, n) => say(`מפיק PDF… ${i}/${n}`));
+    return await drivePdf(s) || buildPdf(refSets(s)[0][0], (i, n) => say(`מפיק PDF… ${i}/${n}`));
   }
 
   // ---------- PDF אחד לכמה סקרים (1.175, ori) ----------
   // מתוך רשימת עבודה: הסקרים שנבחרו, אחד אחרי השני, בקובץ PDF אחד. גם סקר שלא נעשה לו "סיום סקר".
   // לכל סקר: ה-PDF השמור אם הסקר לא השתנה, אחרת מגוגל דרייב, אחרת מופק מחדש (כמו בשליחה). סקר לבנייה: ה-PDF המלא
-  // ה-PDF של סקר אחד לשליחה / לאיחוד: סקר לבנייה = ה-PDF המלא
-  // (1.215) PDF ישן (מהטאבלט / מהדרייב) עם תמונות גדולות מוקטן לפני השליחה
-  async function surveyPdf(s, say) {
-    const pdf = await (Construction.isConstruction(s) ? buildFullPdf(s, say) : pdfForSend(s, say));
-    if (!pdf || !pdf.blob) return pdf;
-    (say || (() => {}))('מקטין את הקובץ…');
-    const blob = await PdfVec.compactBlob(pdf.blob);
-    return blob === pdf.blob ? pdf : Object.assign({}, pdf, { blob });
-  }
-  async function combinedPdf(surveys, name, say) {
+  // ready = התוצאה של surveyPdfs (app-bulk.js), כשה-PDF של כל סקר כבר הוכן
+  async function combinedPdf(surveys, name, say, ready) {
     say = say || (() => {});
+    ready = ready || await surveyPdfs(surveys, say);
     await PdfVec.loadLibs();
     const { PDFDocument } = window.PDFLib;
     const out = await PDFDocument.create();
@@ -704,11 +703,10 @@
     let allHtml = true;
     for (let i = 0; i < surveys.length; i++) {
       const s = surveys[i], tag = `${i + 1}/${surveys.length} ${s.siteName || s.site || ''}`.trim();
-      const sayI = t => say(`${tag}: ${t}`);
       try {
-        sayI('מכין PDF…');
-        const pdf = await surveyPdf(s, sayI);
-        if (!pdf || !pdf.blob) throw new Error('אין PDF');
+        say(`מאחד ${tag}…`);
+        const { pdf, err } = ready.get(s.id) || {};
+        if (!pdf) throw new Error(err || 'אין PDF');
         const src = await PDFDocument.load(new Uint8Array(await pdf.blob.arrayBuffer()), { ignoreEncryption: true });
         const pages = await out.copyPages(src, src.getPageIndices());
         pages.forEach(pg => out.addPage(pg));

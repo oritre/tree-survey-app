@@ -133,20 +133,13 @@
     // הסקרים שנבחרו, מהטאבלט או מגוגל דרייב, לפי הסדר שבטבלה
     async function loadSel() {
       const want = chosen();
-      let idx = null;
+      const got = await loadSurveys(want.map(r => r.sid), (i, n) => say(`טוען סקרים… ${i}/${n}`));
       const surveys = [], missing = [];
-      for (let i = 0; i < want.length; i++) {
-        const r = want[i];
-        say(`טוען סקרים… ${i + 1}/${want.length}`);
-        let s = await DB.getSurvey(r.sid);
-        if (!s || !s.trees) {
-          if (!idx) idx = navigator.onLine !== false && await OD.connected() ? await Sync.cloudIndex().catch(() => []) : [];
-          const e = idx.find(x => x.id === r.sid);
-          s = e ? await Sync.loadSurvey(e).catch(() => null) : null;
-        }
+      for (const r of want) {
+        const s = got.get(r.sid);
         if (!s || s.deleted || !s.trees) missing.push(nameOf(r)); else { if (okMarkOn(l)) s.odOkName = true; surveys.push(s); }
       }
-      return { surveys, missing };
+      return { surveys, missing, got };
     }
     const run = fn => async () => {
       busy = true; upd();
@@ -171,32 +164,29 @@
     // הקבצים שנבחרו (ריכוז דוחות, PDF לכל סקר, דוח מנהלים) — למייל ולהורדה
     async function collect(what) {
       if (!cbOne.checked && !cbEach.checked && !mgr.checked) { say(what); return null; }
-      // דוח מנהלים לבד: לא טוענים את הסקרים פעמיים (הדוח טוען אותם בעצמו)
+      // (1.293) הסקרים וה-PDF של כל סקר נטענים פעם אחת לכל מה שסומן
       const pdfs = cbOne.checked || cbEach.checked;
-      const { surveys, missing } = pdfs ? await loadSel() : { surveys: [], missing: [] };
+      const { surveys, missing, got } = pdfs ? await loadSel() : { surveys: [], missing: [] };
       if (pdfs && !surveys.length) { say('לא נמצאו סקרים' + (missing.length ? ': ' + missing.join(', ') : '')); return null; }
       const files = [], bad = missing.slice(), sentIds = new Set();
       const asFile = (b, n, type) => new File([b], ui.shareName(n), { type });
       const badOf = (s, e) => (s.siteName || s.site || 'סקר') + ' (' + e + ')';
+      const ready = pdfs ? await App.surveyPdfs(surveys, say) : null;
       if (cbOne.checked) {
-        const pdf = await App.combinedPdf(surveys, supTitleOn(l) ? supFile(COMBINED_NAME, supNames(l, chosen().filter(r => surveys.some(s => s.id === r.sid)))) : COMBINED_NAME, say);
+        const pdf = await App.combinedPdf(surveys, supTitleOn(l) ? supFile(COMBINED_NAME, supNames(l, chosen().filter(r => surveys.some(s => s.id === r.sid)))) : COMBINED_NAME, say, ready);
         (pdf.failed || []).forEach(f => bad.push(badOf(f.s, f.err)));
         if (pdf.blob) { files.push(asFile(pdf.blob, pdf.name, 'application/pdf')); pdf.surveys.forEach(s => sentIds.add(s.id)); }
       }
       if (cbEach.checked) {
-        for (let i = 0; i < surveys.length; i++) {
-          const s = surveys[i], tag = `${i + 1}/${surveys.length} ${s.siteName || s.site || ''}`.trim();
-          try {
-            const pdf = await App.surveyPdf(s, t => say(`${tag}: ${t}`));
-            if (!pdf || !pdf.blob) throw new Error('אין PDF');
-            files.push(asFile(pdf.blob, pdf.name, 'application/pdf')); sentIds.add(s.id);
-          } catch (e) { bad.push(badOf(s, (e && e.message) || e)); }
+        for (const s of surveys) {
+          const { pdf, err } = ready.get(s.id) || {};
+          if (pdf) { files.push(asFile(pdf.blob, pdf.name, 'application/pdf')); sentIds.add(s.id); } else bad.push(badOf(s, err || 'אין PDF'));
         }
       }
       const sent = surveys.filter(s => sentIds.has(s.id) || (!cbOne.checked && !cbEach.checked));
       let mgrFile = null;
       if (mgr.checked) {
-        const r = await buildManagersReport(l, say, chosen().map(x => x.id)).catch(e => { bad.push('דוח מנהלים (' + e.message + ')'); return null; });
+        const r = await buildManagersReport(l, say, chosen().map(x => x.id), got).catch(e => { bad.push('דוח מנהלים (' + e.message + ')'); return null; });
         // (1.186, ori) דוח המנהלים נשאר אקסל ויורד לטאבלט (אנדרואיד לא משתף אקסל); מצרפים אותו ב-Gmail מ"הורדות"
         if (r) mgrFile = new File([r.blob], ui.shareName(r.name), { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
       }
@@ -319,24 +309,20 @@
 
   // דוח מנהלים (אקסל) של הרשימה: null כשאין עדיין סקרים
   // only: מערך מזהי שורות — רק הסקרים שנבחרו, בסדר שלהם (בלי only: כל הרשימה)
-  async function buildManagersReport(l, say, only) {
+  // got: סקרים שכבר נטענו (loadSurveys ב-app-bulk.js)
+  async function buildManagersReport(l, say, only, got) {
     const ui = U();
     {
       const nameCol = siteNameCol(l);
-      let idx = null;
       const rows = [], missing = [], done = [], items = [];
-      let inst = 0, trees = 0, i = 0;
+      let inst = 0, trees = 0;
       // only = מזהי השורות שנבחרו, לפי הסדר שבחלון הבחירה (1.277)
       const rs = only ? only.map(id => l.rows.find(r => r.id === id && !r.deleted)).filter(Boolean) : l.rows.filter(r => !r.deleted);
+      got = got || await loadSurveys(rs.map(r => r.sid), (i, n) => say(`דוח מנהלים: טוען סקרים… ${i}/${n}`));
+      say('מכין דוח מנהלים…');
       for (const r of rs) {
-        say(`דוח מנהלים: טוען סקרים… ${++i}/${rs.length}`);
         if (!r.sid) { missing.push(r); continue; }
-        let s = await DB.getSurvey(r.sid);
-        if (!s || !s.trees) {
-          if (!idx) idx = navigator.onLine !== false && await OD.connected() ? await Sync.cloudIndex().catch(() => []) : [];
-          const e = idx.find(x => x.id === r.sid);
-          s = e ? await Sync.loadSurvey(e).catch(() => null) : null;
-        }
+        const s = got.get(r.sid);
         if (!s || s.deleted) { missing.push(r); continue; }
         const v = valuesOf(l, r);
         const name = (nameCol && clean(r.cells[nameCol.id])) || s.siteName || v.siteName || '';

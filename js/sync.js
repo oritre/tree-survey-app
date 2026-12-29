@@ -1604,9 +1604,13 @@
       return Promise.race([xlStatus(s, false).catch(() => null), new Promise(r => setTimeout(r, 6000))]);
     },
     // ה-PDF של הסקר מתיקיית הדוחות בגוגל דרייב, אם הועלה אחרי השינוי האחרון בסקר (אחרת null ובונים מחדש)
-    async cloudPdf(s, name) {
+    // dirs (1.293): Map תיקייה -> רשימת הקבצים שבה, להורדה של הרבה סקרים: קריאה אחת לתיקייה במקום חיפוש לכל סקר
+    async cloudPdf(s, name, dirs) {
       if (!s.odReportDir || !s.odPdfAt || s.odPdfAt < (s.updated || 0) || !navigator.onLine || !(await OD.connected())) return null;
-      const f = await OD.findFile(s.odReportDir, name).catch(() => null);
+      const dir = s.odReportDir;
+      if (dirs && !dirs.has(dir)) dirs.set(dir, OD.children(dir).catch(() => null));
+      const all = dirs && await dirs.get(dir);
+      const f = all ? all.find(x => x.name === OD.clean(name)) : await OD.findFile(dir, name).catch(() => null);
       return f ? OD.download(f.id).catch(() => null) : null;
     },
     holding: id => holding.get(id) || null,
