@@ -613,8 +613,9 @@
   // דוח PDF (אותו שם כמו האקסל, כדי שיופיעו אחד ליד השני בגוגל דרייב)
   async function buildPdf(s, onProgress, noSave) {
     if (Construction.isConstruction(s)) return null; // בסקר לבנייה יש רק אקסל
+    const sig = Sync.pdfSig(s); // לפני ההפקה, כדי שעריכה באמצע לא תיחשב כאילו היא ב-PDF
     const r = await ReportPrint.toPdf(reportView(s), id => photoBlob(s, id), onProgress);
-    const pdf = { blob: r.blob, name: reportBase(s) + '.pdf', pages: r.pages, html: r.html };
+    const pdf = { sig, blob: r.blob, name: reportBase(s) + '.pdf', pages: r.pages, html: r.html };
     // ה-PDF האחרון של כל סקר נשמר בטאבלט, כדי שאפשר יהיה לפתוח ולשלוח אותו מתוך האפליקציה
     if (!noSave && (!s.inclRef || !hasRef(s))) try { await DB.setKV('pdf:' + s.id, Object.assign({ at: Date.now(), hash: Sync.hashSurvey(s) }, pdf)); pdfChanged(s.id); } catch (_) {}
     return pdf;
@@ -679,7 +680,7 @@
   // dirs: Map משותף להורדה של הרבה סקרים (surveyPdfs ב-app-bulk.js), ראה Sync.cloudPdf
   async function drivePdf(s, dirs) {
     const clean = refSets(s)[0][0], name = reportBase(clean) + '.pdf', plain = fileBase(clean) + '.pdf';
-    const b = await Sync.cloudPdf(s, name, dirs) || (name !== plain ? await Sync.cloudPdf(s, plain, dirs) : null); // קובץ שעלה לפני הסימון "תקין"
+    const b = await Sync.cloudPdf(s, [name, plain], dirs); // plain: קובץ שעלה לפני הסימון "תקין"
     return b && b.size ? { blob: new Blob([b], { type: 'application/pdf' }), name } : null;
   }
   async function pdfForSend(s, say) {

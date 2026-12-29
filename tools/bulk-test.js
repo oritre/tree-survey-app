@@ -85,6 +85,26 @@ const ok = (c, msg) => { console.log((c ? '✓ ' : '✗ ') + msg); if (!c) fail+
   // סקר במכשיר שנערך כאן ועוד לא הועלה PDF: מופק מחדש, לא הישן
   r = await p.evaluate(async () => { const s = await DB.getSurvey('c1'); s.trees.push(Object.assign({}, s.trees[0], { id: 'x', num: '2' })); await DB.putSurvey(s); return runAll(); });
   ok(!r.pdf.includes('pc1') && r.rows === 12 && r.names.length === 12, 'סקר שנערך במכשיר: מופק PDF חדש');
+  // (1.294) סקר שנגעו בו אחרי ה-PDF בלי לשנות את הדוח (מסמכים, מפקח עבודה, שכונה, טופס): ה-PDF שבדרייב משמש
+  r = await p.evaluate(async () => {
+    for (const id of ['c6', 'c7', 'c8', 'c9']) { // c6, c8: PDF עם חתימה (1.294). c7, c9: PDF ישן שיש לו רק odReportHash
+      const s = F['j' + id].s;
+      if (id === 'c6' || id === 'c8') s.odPdfSig = { at: s.odPdfAt, sig: Sync.pdfSig(s) };
+      else {
+        Object.assign(s, { finishPending: true, finished: false, kabatProj: 'ירושלים', kabat: 'משה כהן' });
+        s.odReportHash = Sync.hashSurvey(s); s.odReportAt = s.odPdfAt + 3000;
+        Object.assign(s, { finishPending: false, finished: true, finishedAt: 5000 });
+      }
+      Object.assign(s, { updated: 9000, kabat: 'רמי לוי', hood: 'גילה', docs: [{ id: 'd' }], threats: [{ id: 'f' }], snapDay: '2026-12-20', pinesMode: true });
+      if (id === 'c8' || id === 'c9') s.trees[0].notes = 'כריתה דחופה';
+      setJson(s);
+    }
+    const l = await byId('L'); l.supCol = { id: 'c1', name: 'מפקח', old: [{ id: 'kb', name: 'קב"ט' }] }; l.rows[0].cells.kb = 'משה כהן / דני';
+    await DB.setKV('workLists', await all());
+    return runAll();
+  });
+  ok(r.pdf.includes('pc6') && r.pdf.includes('pc7'), 'נגעו בסקר בלי לשנות את הדוח: ה-PDF שבדרייב משמש (עם חתימה, וגם ישן בלי חתימה)');
+  ok(!r.pdf.includes('pc8') && !r.pdf.includes('pc9') && r.names.length === 12, 'עץ השתנה אחרי ה-PDF: מופק מחדש, לא הישן');
   await browser.close(); server.close();
   console.log(fail ? `✗ ${fail} נכשלו` : '✓ הכל עבר');
   process.exit(fail ? 1 : 0);
