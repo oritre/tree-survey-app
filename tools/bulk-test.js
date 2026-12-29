@@ -105,6 +105,23 @@ const ok = (c, msg) => { console.log((c ? '✓ ' : '✗ ') + msg); if (!c) fail+
   });
   ok(r.pdf.includes('pc6') && r.pdf.includes('pc7'), 'נגעו בסקר בלי לשנות את הדוח: ה-PDF שבדרייב משמש (עם חתימה, וגם ישן בלי חתימה)');
   ok(!r.pdf.includes('pc8') && !r.pdf.includes('pc9') && r.names.length === 12, 'עץ השתנה אחרי ה-PDF: מופק מחדש, לא הישן');
+  // (1.294) סינון עמודה בטבלה: סינון קודם שמור (רמי), מבטלים "בחר הכל" ובוחרים אחמד. חלון ההורדה נפתח בלי סינון
+  await p.evaluate(async () => {
+    const l = await byId('L'); l.rows.forEach((x, i) => { x.cells.c1 = ['אחמד', 'דני', 'רמי'][i % 3]; });
+    await DB.setKV('workLists', await all()); await DB.setKV('wlView:L', { filt: { c1: ['רמי'] }, w: {} }); appLocked = false; location.hash = '#/lists/L';
+  });
+  const thBtn = '.wl-table th:has-text("שם מוסד") button', row = t => `.wl-pop-list label:has-text("${t}")`;
+  const filt = () => p.evaluate(async () => ((await DB.getKV('wlView:L')).filt.c1 || []).join());
+  const okPop = async () => { await p.click('.wl-pop-foot .primary'); await p.waitForTimeout(100); };
+  await p.waitForSelector(thBtn); await p.click(thBtn);
+  ok((await p.textContent('.wl-pop-list label:nth-child(2)')).includes('רמי') && await p.$eval('.wl-pop-list input', e => e.indeterminate), 'סינון קיים: הערך המסומן ראשון, ו"בחר הכל" מוצג כחלקי');
+  await p.click(row('בחר הכל')); await p.click(row('אחמד')); await okPop();
+  ok(await filt() === 'אחמד', 'ביטול "בחר הכל" ובחירת אחמד: רק אחמד (' + await filt() + ')');
+  await p.click(thBtn); await p.fill('.wl-pop input[type=search]', 'דני'); await p.click(row('דני')); await okPop();
+  ok(await filt() === 'דני', 'חיפוש ובחירה: רק מה שנבחר (' + await filt() + ')');
+  await p.evaluate(() => [...document.querySelectorAll('button')].find(b => b.textContent.includes('הורדת קבצים של כמה סקרים')).click());
+  const dlg = await p.textContent('.modal');
+  ok(!dlg.includes('נקה סינון') && /נבחרו (\d+) מתוך \1/.test(dlg) && !dlg.includes('(מוצגים'), 'חלון ההורדה נפתח בלי הסינון של הטבלה');
   await browser.close(); server.close();
   console.log(fail ? `✗ ${fail} נכשלו` : '✓ הכל עבר');
   process.exit(fail ? 1 : 0);

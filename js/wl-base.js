@@ -295,6 +295,16 @@
   }
 
   // העמודות של שדה, לפי הסדר (1.118: אפשר כמה, למשל סוג המוסד ואחריו שם המוסד)
+  // "(בחר הכל)" בסינון עמודה (טבלת הרשימה וחלון הורדת הקבצים). (1.294, ori: "ביטלתי את הבחר הכל ובחרתי את אחמד, עדיין רמי עגמון היה גם
+  // מסומן") סינון קודם נראה כמו תיבה ריקה, והערך שלו נשאר מסומן למטה ברשימה. עכשיו: סימון חלקי מוצג כ"–", ולחיצה מנקה הכל כל עוד משהו מסומן
+  function pickAllBox(vals, set, after) {
+    const el = U().h('input', { type: 'checkbox', onchange: () => { const any = vals.some(v => set.has(v)); vals.forEach(v => any ? set.delete(v) : set.add(v)); el.sync(); after(!any); } });
+    el.sync = () => { el.checked = vals.every(v => set.has(v)); el.indeterminate = !el.checked && vals.some(v => set.has(v)); };
+    el.sync();
+    return el;
+  }
+  // הערכים שמסומנים בסינון הקיים ראשונים, כדי שיראו אותם בלי לגלול
+  const pickedFirst = (vals, on) => on ? [...vals.filter(v => on.has(v)), ...vals.filter(v => !on.has(v))] : vals;
   const colsOf = m => m ? [m.col, ...(m.more || [])].filter(Boolean) : [];
   const setCols = (m, arr) => { arr = arr.filter((c, i) => c && arr.indexOf(c) === i); m.col = arr[0] || ''; if (arr.length > 1) m.more = arr.slice(1); else delete m.more; };
   // ערכי הסקר לשורה, לפי השיוך

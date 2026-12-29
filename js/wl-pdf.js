@@ -38,20 +38,19 @@
     return { share: keep, zip: new File([blob], 'דוחות לפי סקר.zip', { type: 'application/zip' }) };
   }
   // opt (1.277, ori: "שאוכל למיין גם לפי הקב"ט וגם לפי השכונה וכל האפשרויות, וגם לבחור את הכל"):
-  // all = כל שורות הרשימה במיון של הטבלה, filt = הסינון שעל הטבלה (נקודת התחלה), only = 'mgr' (כפתור דוח מנהלים: מסומן רק דוח מנהלים), hide = עמודות מוסתרות
+  // all = כל שורות הרשימה במיון של הטבלה, only = 'mgr' (כפתור דוח מנהלים: מסומן רק דוח מנהלים), hide = עמודות מוסתרות
   function combinedPdfDialog(l, shownRows, stateOf, mode, opt) {
     const ui = U(), { h } = ui;
     opt = opt || {};
     const seen = new Set();
     const base = (opt.all || shownRows).filter(r => r.sid && !r.deleted && stateOf(r).k !== 'todo' && !seen.has(r.sid) && seen.add(r.sid));
     const sel = new Set(base.map(r => r.id));
-    // סינון ומיון בתוך החלון: לפי כל עמודה של הרשימה (מפקח עבודה, שכונה, סוג מוסד…). סינון שעל הטבלה עובר לכאן בפתיחה
+    // סינון ומיון בתוך החלון: לפי כל עמודה של הרשימה (מפקח עבודה, שכונה, סוג מוסד…). נפתח תמיד בלי סינון (1.294, ori)
     const cols = l.cols.filter(c => base.some(r => clean(r.cells[c.id])));
     const colsOrd = [...cols.filter(c => !(opt.hide || []).includes(c.id)), ...cols.filter(c => (opt.hide || []).includes(c.id))];
     const vOf = (r, cid) => clean(r.cells[cid]);
     const cmpV = (a, b) => (a === '') - (b === '') || a.localeCompare(b, 'he', { numeric: true, sensitivity: 'base' });
     const dfilt = {};
-    for (const [cid, set] of Object.entries(opt.filt || {})) if (cols.some(c => c.id === cid)) dfilt[cid] = new Set(set);
     let dsort = null; // {col, dir}; null = הסדר של הטבלה
     let rows = base;
     const filtBox = h('div', { class: 'stack', style: 'gap:6px' });
@@ -88,15 +87,15 @@
       const others = base.filter(r => Object.entries(dfilt).every(([k, set]) => k === cid || set.has(vOf(r, k))));
       const cnt = new Map();
       for (const r of others) { const v = vOf(r, cid); cnt.set(v, (cnt.get(v) || 0) + 1); }
-      const vals = [...cnt.keys()].sort(cmpV);
+      const vals = pickedFirst([...cnt.keys()].sort(cmpV), dfilt[cid]);
       const pick = new Set(dfilt[cid] ? vals.filter(v => dfilt[cid].has(v)) : vals);
       const apply = () => { if (vals.every(v => pick.has(v))) delete dfilt[cid]; else dfilt[cid] = new Set(pick); refresh(); };
-      const all = h('input', { type: 'checkbox', checked: vals.every(v => pick.has(v)), onchange: e => { vals.forEach(v => e.target.checked ? pick.add(v) : pick.delete(v)); panel.querySelectorAll('input[data-v]').forEach(x => { x.checked = e.target.checked; }); } });
+      const all = pickAllBox(vals, pick, on => panel.querySelectorAll('input[data-v]').forEach(x => { x.checked = on; }));
       const panel = h('div', { class: 'card stack', style: 'gap:2px;padding:8px;max-height:38vh;overflow:auto' },
         h('b', { class: 'small' }, 'סינון לפי "' + colName(cid) + '"'),
         h('label', { class: 'row small', style: 'gap:6px;cursor:pointer;font-weight:700' }, all, '(בחר הכל)'),
         ...vals.map(v => h('label', { class: 'row small', style: 'gap:6px;cursor:pointer' },
-          h('input', { type: 'checkbox', 'data-v': '1', checked: pick.has(v), onchange: e => { e.target.checked ? pick.add(v) : pick.delete(v); all.checked = vals.every(x => pick.has(x)); } }), `${v || '(ריקים)'} (${cnt.get(v)})`)),
+          h('input', { type: 'checkbox', 'data-v': '1', checked: pick.has(v), onchange: e => { e.target.checked ? pick.add(v) : pick.delete(v); all.sync(); } }), `${v || '(ריקים)'} (${cnt.get(v)})`)),
         h('div', { class: 'row', style: 'gap:6px;margin-top:4px' },
           h('button', { class: 'btn primary', onclick: apply }, 'אישור'),
           h('button', { class: 'btn', onclick: () => { delete dfilt[cid]; refresh(); } }, 'נקה'),
