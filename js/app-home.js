@@ -135,7 +135,6 @@
         // ה-PDF השמור לצפייה ושליחה נמחק מהטאבלט אחרי שבוע (עותק שלו נמצא בגוגל דרייב)
         if (Date.now() - (s.updated || 0) > 7 * 864e5) await DB.delKV('pdf:' + s.id);
       }
-      await bulkTidy(); // סקרים ו-PDF שנשמרו מהורדה של כמה סקרים (app-bulk.js)
     } catch (_) {} finally { cleaning = false; }
   }
 

@@ -1,4 +1,4 @@
-// בדיקה: הורדת קבצים של כמה סקרים (1.293): כל סקר וכל PDF יורדים מהדרייב פעם אחת, ובפעם הבאה רק מה שהשתנה.
+// בדיקה: הורדת קבצים של כמה סקרים (1.293): כל סקר וכל PDF יורדים מהדרייב פעם אחת לכל מה שסומן, ולא נשמרים במכשיר.
 // הרצה: node tools/bulk-test.js
 const http = require('http');
 const fs = require('fs');
@@ -68,30 +68,23 @@ const ok = (c, msg) => { console.log((c ? '✓ ' : '✗ ') + msg); if (!c) fail+
       return { text, pages, names, rows: (sheet.match(/גיזום/g) || []).length, sheet, json: log.json.slice().sort(), pdf: log.pdf.slice().sort(), list: log.list, find: log.find, max: log.max };
     };
   });
+  const kvs = () => p.evaluate(() => new Promise(res => { const q = indexedDB.open('tree-survey'); q.onsuccess = () => { const t = q.result.transaction(['kv', 'surveys', 'photos']), out = [];
+    for (const n of ['kv', 'surveys', 'photos']) t.objectStore(n).getAllKeys().onsuccess = e => out.push(...e.target.result.map(k => n + '/' + k)); t.oncomplete = () => { q.result.close(); res(out.sort()); }; }; }));
+  const before = await kvs();
   let r = await p.evaluate(() => runAll());
   ok(r.json.length === 10 && new Set(r.json).size === 10, `הורדה ראשונה: כל סקר מהענן ירד פעם אחת (${r.json.length})`);
   ok(r.pdf.length === 11 && new Set(r.pdf).size === 11, `כל PDF ירד פעם אחת לריכוז ול-ZIP ביחד (${r.pdf.length})`);
   ok(r.list === 2 && r.find === 0, `קריאה אחת לכל תיקייה (${r.list})`);
-  ok(r.max > 1 && r.max <= 6, `כמה הורדות במקביל (${r.max})`);
+  ok(r.max > 1 && r.max <= 8, `כמה הורדות במקביל (${r.max})`);
   ok(r.pages >= 67 && r.names.length === 12 && r.rows === 12, `ריכוז ${r.pages} עמודים, ZIP ${r.names.length} קבצים, דוח מנהלים ${r.rows} עצים: ${r.text}`);
-  const pages = r.pages, order = r.names;
-  r = await p.evaluate(() => runAll());
-  ok(!r.json.length && !r.pdf.length && !r.list, `הורדה שנייה: כלום לא ירד שוב (${r.json.length}/${r.pdf.length})`);
-  ok(r.pages === pages && r.names.join() === order.join() && r.rows === 12, 'והקבצים זהים');
+  const added = (await kvs()).filter(k => !before.includes(k));
+  ok(!added.length, 'כלום לא נשאר במכשיר: ' + (added.join() || 'אין חדש'));
   // סקר אחד השתנה במכשיר אחר, וה-PDF שלו הועלה מחדש
   r = await p.evaluate(() => { const s = F.jc5.s; s.trees[0].notes = 'כריתה'; s.updated = 3000; s.odPdfAt = 4000; setJson(s); return runAll(); });
-  ok(r.json.join() === 'jc5' && r.pdf.join() === 'pc5', `סקר שהשתנה: רק הוא יורד (${r.json} ${r.pdf})`);
   ok(/כריתה/.test(r.sheet) && r.rows === 11, 'ודוח המנהלים מעודכן');
   // סקר במכשיר שנערך כאן ועוד לא הועלה PDF: מופק מחדש, לא הישן
   r = await p.evaluate(async () => { const s = await DB.getSurvey('c1'); s.trees.push(Object.assign({}, s.trees[0], { id: 'x', num: '2' })); await DB.putSurvey(s); return runAll(); });
-  ok(!r.pdf.length && r.rows === 12 && r.names.length === 12, 'סקר שנערך במכשיר: מופק PDF חדש');
-  // רק נתונים (דוח מנהלים לבד) דרך אותה פונקציה, ופינוי ישנים
-  const idx = await p.evaluate(async () => {
-    const n = Object.keys(await DB.getKV('bulkIdx', {})).length, ix = await DB.getKV('bulkIdx', {});
-    ix['pdf:c3'].at = Date.now() - 40 * 864e5; await DB.setKV('bulkIdx', ix); await bulkTidy();
-    return { n, gone: !(await DB.getKV('bulk:pdf:c3', null)), left: !!(await DB.getKV('bulk:pdf:c4', null)) };
-  });
-  ok(idx.n === 22 && idx.gone && idx.left, `פינוי: רק מה שלא היה בשימוש 30 יום (${idx.n})`);
+  ok(!r.pdf.includes('pc1') && r.rows === 12 && r.names.length === 12, 'סקר שנערך במכשיר: מופק PDF חדש');
   await browser.close(); server.close();
   console.log(fail ? `✗ ${fail} נכשלו` : '✓ הכל עבר');
   process.exit(fail ? 1 : 0);

@@ -611,12 +611,12 @@
   }
 
   // דוח PDF (אותו שם כמו האקסל, כדי שיופיעו אחד ליד השני בגוגל דרייב)
-  async function buildPdf(s, onProgress) {
+  async function buildPdf(s, onProgress, noSave) {
     if (Construction.isConstruction(s)) return null; // בסקר לבנייה יש רק אקסל
     const r = await ReportPrint.toPdf(reportView(s), id => photoBlob(s, id), onProgress);
     const pdf = { blob: r.blob, name: reportBase(s) + '.pdf', pages: r.pages, html: r.html };
     // ה-PDF האחרון של כל סקר נשמר בטאבלט, כדי שאפשר יהיה לפתוח ולשלוח אותו מתוך האפליקציה
-    if (!s.inclRef || !hasRef(s)) try { await DB.setKV('pdf:' + s.id, Object.assign({ at: Date.now(), hash: Sync.hashSurvey(s) }, pdf)); pdfChanged(s.id); } catch (_) {}
+    if (!noSave && (!s.inclRef || !hasRef(s))) try { await DB.setKV('pdf:' + s.id, Object.assign({ at: Date.now(), hash: Sync.hashSurvey(s) }, pdf)); pdfChanged(s.id); } catch (_) {}
     return pdf;
   }
   // דוח תקינות (לפי ori, 2026-11-12): מכתב אישור של עמוד אחד כמו באקסל "אישור תקינות" — בלי טבלת עצים, בלי מקרא ובלי נספח תמונות.
