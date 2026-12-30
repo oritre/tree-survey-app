@@ -1329,7 +1329,7 @@
   }
   async function uploadMarks(s) {
     await syncFolders(s);
-    const files = (await root.App.planFiles(s)).filter(f => /\.dxf$/i.test(f.name));
+    const files = (await root.App.planFiles(s)).filter(f => f.marks);
     const res = { updated: 0, created: 0, kept: 0 };
     for (const f of files) {
       const name = OD.clean(f.name), seen = new Set();
