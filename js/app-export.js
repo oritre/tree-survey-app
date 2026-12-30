@@ -442,7 +442,7 @@
         h('div', { class: 'row' },
           h('button', { class: 'btn', onclick: e => busy(e.currentTarget, async () => {
             await saveNow();
-            const f = (await planFiles(cur)).find(x => /\.dxf$/i.test(x.name));
+            const f = (await planFiles(cur)).find(x => x.marks);
             if (!f) throw new Error('אין סימונים על המדידה');
             await deliver(f.blob, f.name);
             status.textContent = '✓ קובץ הסימונים הורד.';
@@ -536,13 +536,14 @@
 
   // סקר לבנייה עם מדידה: קובץ המדידה המקורי וקובץ DXF של הסימונים, לתיקיית הסקר בגוגל דרייב ב"סיום סקר"
   async function planFiles(s) {
-    if (!s || !s.plan || !Construction.isConstruction(s)) return [];
+    if (!s || !Construction.isConstruction(s)) return [];
     const out = [];
-    const o = await DB.getPhoto('plandwg:' + s.plan.id).catch(() => null) || (s.plan.src && await DB.getPhoto('plandwg:' + s.plan.src).catch(() => null)); // דף נוסף: הקובץ של הדף הראשון
+    // (1.293.1) סימונים יש גם בלי קובץ מדידה במכשיר (סקר ששוחזר מגיבוי עם מיקומי עצים)
+    const o = s.plan && (await DB.getPhoto('plandwg:' + s.plan.id).catch(() => null) || (s.plan.src && await DB.getPhoto('plandwg:' + s.plan.src).catch(() => null))); // דף נוסף: הקובץ של הדף הראשון
     if (o && o.blob) out.push({ name: s.plan.file || o.name || 'מדידה.dwg', blob: o.blob });
     // סימונים נקיים בלבד (בלי "לא להתייחסות")
     const dxf = (v, suffix) => { if (v.trees.some(t => t.px != null) || (v.planPolys || []).length || v.planBound)
-      out.push({ name: fileBase(s) + ' - סימונים במדידה' + suffix + '.dxf', blob: new Blob([Plan.markupDxf(v)], { type: 'application/dxf' }) }); };
+      out.push({ marks: true, name: fileBase(s) + ' - סימונים במדידה' + suffix + '.dxf', blob: new Blob([Plan.markupDxf(v)], { type: 'application/dxf' }) }); };
     dxf(reportView(Object.assign({}, s, { inclRef: false })), '');
     return out;
   }
