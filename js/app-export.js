@@ -315,13 +315,14 @@
         h('a', { href: 'https://drive.google.com/drive/folders/' + where.folderId, target: '_blank', rel: 'noopener', class: 'btn' }, 'פתח את התיקייה בגוגל דרייב'));
     }, splitStatus);
     const pdfStatus = h('div', { class: 'small muted', role: 'status' });
-    const fullPdfAction = (e, drive) => busy(e.currentTarget, async () => {
+    // bare (1.294.0, ori) = כל הדוח בלי נספח התמונות
+    const fullPdfAction = (e, drive, bare) => busy(e.currentTarget, async () => {
       if (drive && !odOn) { toast('צריך לחבר את גוגל דרייב בהגדרות', 4000); return; }
       await saveNow();
       const say = m => { pdfStatus.textContent = m; };
       say('בודק ייעוד באקסל שבגוגל דרייב…');
       await Sync.pullStatus(cur).catch(() => null);
-      const f = await buildFullPdf(cur, say);
+      const f = await buildFullPdf(cur, say, bare);
       if (!drive) { await deliver(f.blob, f.name); say(`✓ הורד: "${f.name}" (${f.pages} עמודים)`); return; }
       say('מעלה לגוגל דרייב…');
       const where = await Sync.uploadFile(cur, f.name, f.blob);
@@ -415,11 +416,14 @@
           splitStatus),
         // אפשרות 3: דוח PDF מלא, כמו ה-PDF שמפיקים מהאקסל (1.82.0)
         h('div', { class: 'card stack', style: 'background:var(--surface-2)' },
-          h('b', {}, '3. דוח PDF מלא'),
-          h('div', { class: 'muted small' }, 'כמו ה-PDF מהאקסל: טבלת הסקר, ערכיות העצים, טבלת מידע מרכזת עם הייעוד, טבלת הסטאטוס, ונספח התמונות.'),
+          h('b', {}, '3. דוח PDF, עם התמונות או בלי'),
+          h('div', { class: 'muted small' }, 'כמו ה-PDF מהאקסל: טבלת הסקר, ערכיות העצים, טבלת מידע מרכזת עם הייעוד, טבלת הסטאטוס, ונספח התמונות. "בלי תמונות" = אותו דוח בלי נספח התמונות.'),
           h('div', { class: 'row' },
             h('button', { class: 'btn primary big', onclick: e => fullPdfAction(e, false) }, 'הורד PDF מלא'),
-            h('button', { class: 'btn big', onclick: e => fullPdfAction(e, true) }, 'שמור PDF בגוגל דרייב')),
+            h('button', { class: 'btn primary big', onclick: e => fullPdfAction(e, false, true) }, 'הורד PDF בלי תמונות')),
+          h('div', { class: 'row' },
+            h('button', { class: 'btn big', onclick: e => fullPdfAction(e, true) }, 'שמור PDF מלא בגוגל דרייב'),
+            h('button', { class: 'btn big', onclick: e => fullPdfAction(e, true, true) }, 'שמור PDF בלי תמונות בגוגל דרייב')),
           pdfStatus),
         // אפשרות 4: אקסל לטעינת העצים במערכת יעלה, כמו "טעינת עצים למערכת יעלה" בתוכנה במחשב (1.86.0)
         h('div', { class: 'card stack', style: 'background:var(--surface-2)' },
@@ -604,11 +608,12 @@
     return { blob: new Blob([r.bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), name: 'טעינת עצים ' + fileBase(s) + '.xlsx', count: r.count, skipped: r.skipped };
   }
 
-  // סקר לבנייה: דוח PDF מלא (טבלאות + נספח תמונות), באותו שם כמו האקסל
-  async function buildFullPdf(s, say) {
+  // סקר לבנייה: דוח PDF מלא (טבלאות + נספח תמונות), באותו שם כמו האקסל.
+  // bare = בלי נספח התמונות, בשם נפרד כדי שלא ידרוס את המלא בגוגל דרייב
+  async function buildFullPdf(s, say, bare) {
     const v = reportView(Object.assign({}, s, { inclRef: false }));
-    const r = await ConstructionPdf.build(v, id => photoBlob(s, id), say);
-    return { blob: r.blob, name: fileBase(s) + '.pdf', pages: r.pages };
+    const r = await ConstructionPdf.build(v, bare ? null : id => photoBlob(s, id), say);
+    return { blob: r.blob, name: fileBase(s) + (bare ? ' - בלי תמונות' : '') + '.pdf', pages: r.pages };
   }
 
   // דוח PDF (אותו שם כמו האקסל, כדי שיופיעו אחד ליד השני בגוגל דרייב)

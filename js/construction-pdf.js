@@ -187,7 +187,7 @@
     const pages = [...mainPages(s, d), valuePage(d), ...centralPages(d), statusPage(d)];
     await root.ReportPrint.preloadFonts();
     const tables = await root.PdfVec.fromHtml(pages, { rootId: 'cpdfRoot', css: CSS, widthPt: PW });
-    const items = C().photoSlots(s.trees).map(sl => ({ label: sl.label, id: sl.photo.id }));
+    const items = !getPhotoBlob ? [] : C().photoSlots(s.trees).map(sl => ({ label: sl.label, id: sl.photo.id }));
     if (!items.length) return { blob: tables, pages: pages.length };
     const photos = await root.ReportPrint.photosPdf(items, getPhotoBlob, (i, n) => say(`מכין את התמונות… ${i}/${n}`));
     // שני הקבצים לקובץ אחד
