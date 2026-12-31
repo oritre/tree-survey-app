@@ -343,11 +343,18 @@
     // מין העץ: כשנבחר שם מהרשימה, נשמר בדיוק כמו בתבנית
     spIn.addEventListener('change', () => { const c = Construction.canonSpecies(t.species); if (c !== t.species) { t.species = c; spIn.value = c; changed(); } showAuto(); drawSt(); });
     constructionFields.refresh = showAuto;
+    // סיבת כריתה (1.295.0): רק כשהעמודה נבחרה בפרטי הסקר. החץ פותח סיבות שכבר נכתבו בסקר הזה
+    const cutField = () => {
+      const ta = h('textarea', { class: 'in', rows: 1, style: 'min-height:52px;field-sizing:content', 'data-clear': '', 'aria-label': Construction.CUT_TITLE, oninput: e => { t.cutReason = e.target.value; changed(); } });
+      ta.value = t.cutReason || '';
+      return field(Construction.CUT_TITLE, suggestCombo(ta, () => [...new Set(cur.trees.filter(x => x !== t).map(Construction.cutReasonOf).filter(Boolean))], { arrow: true }));
+    };
     return h('div', { class: 'stack' },
       h('div', { class: 'grid4' }, Construction.MEASURES.map(measure)),
       h('div', { class: 'grid2 scores' }, Construction.SCORES.map(score)),
       field('היתכנות העתקה', trSeg),
       field('ייעוד (סטטוס מוצע)', h('div', { class: 'stack', style: 'gap:4px' }, h('div', { class: 'row cad-row' }, stSeg, planBtn(t)), stNote, Construction.AUTO_STATUS ? outLot : null)),
+      Construction.settingsOf(cur).cutCol ? cutField() : null,
       autoBox);
   }
 

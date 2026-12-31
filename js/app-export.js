@@ -417,7 +417,7 @@
         // אפשרות 3: דוח PDF מלא, כמו ה-PDF שמפיקים מהאקסל (1.82.0)
         h('div', { class: 'card stack', style: 'background:var(--surface-2)' },
           h('b', {}, '3. דוח PDF, עם התמונות או בלי'),
-          h('div', { class: 'muted small' }, 'כמו ה-PDF מהאקסל: טבלת הסקר, ערכיות העצים, טבלת מידע מרכזת עם הייעוד, טבלת הסטאטוס, ונספח התמונות. "בלי תמונות" = אותו דוח בלי נספח התמונות.'),
+          h('div', { class: 'muted small' }, 'כמו ה-PDF מהאקסל: טבלת הסקר, ערכיות העצים, טבלת מידע סטטוס עצים, טבלת הסטאטוס, ונספח התמונות. "בלי תמונות" = אותו דוח בלי נספח התמונות.'),
           h('div', { class: 'row' },
             h('button', { class: 'btn primary big', onclick: e => fullPdfAction(e, false) }, 'הורד PDF מלא'),
             h('button', { class: 'btn primary big', onclick: e => fullPdfAction(e, false, true) }, 'הורד PDF בלי תמונות')),

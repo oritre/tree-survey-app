@@ -198,6 +198,7 @@
         h('label', { class: 'set-row' },
           h('input', { type: 'checkbox', checked: !!cur.cset.embedPhotos, onchange: e => { cur.cset.embedPhotos = e.target.checked; saveSoon(); } }),
           h('span', {}, h('b', {}, 'לצרף את התמונות לאקסל'), h('div', { class: 'muted small' }, 'התמונות שסומנו לדוח נכנסות לנספח (עמודות BF:BK, ומעבר ל-12 תמונות ממשיכות ימינה ב-BL:BQ וכן הלאה) ליד מספר העץ. בלי סימון: רק מספרי העצים, והתמונות מתיקיית Pictures במחשב.'))),
+        toggle({ key: 'cutCol', label: 'עמודת "סיבת כריתה" בדוח', help: `מוסיפה לטבלה "${Construction.STATUS_TITLE}" עמודה משמאל לסטטוס המוצע, ובכרטיס של כל עץ שדה למלל חופשי.` }),
         h('h3', { style: 'margin:8px 0 0;font-size:18px' }, 'הגדרות הסקר'),
         h('div', { class: 'muted small' }, 'כמו בלשונית "חד גזעי" באקסל. חלות על כל העצים בסקר.'),
         Construction.SETTINGS.map(toggle), diam));

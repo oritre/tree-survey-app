@@ -58,6 +58,43 @@ const ok = (c, msg) => { console.log((c ? '✓ ' : '✗ ') + msg); if (!c) fail+
     ok(await page.evaluate(async () => Construction.photoSlots((await DB.getSurvey('s1')).trees).length) === 1, 'לסקר הבדיקה יש תמונה לדוח');
     ok(bare.pages > 0 && full.pages === bare.pages + 1, 'PDF בלי תמונות = המלא פחות עמוד התמונות');
     ok(bare.name !== full.name && /בלי.תמונות/.test(bare.name), 'שם קובץ נפרד');
+    // (1.295.0) עמודת "סיבת כריתה": רק כשנבחרה בפרטי הסקר, ב-PDF ובאקסל. הכותרת תמיד "טבלת מידע סטטוס עצים"
+    const report = () => page.evaluate(async () => {
+      const s = await DB.getSurvey('s1'), from = PdfVec.fromHtml;
+      let html = '';
+      PdfVec.fromHtml = (p, o) => { html = p.join(''); return from(p, o); };
+      const pdf = await ConstructionPdf.build(s, null); PdfVec.fromHtml = from;
+      const tpl = await (await fetch('template/construction.xltm')).arrayBuffer();
+      const xl = await Construction.buildWorkbook(tpl, s, null);
+      const zip = await JSZip.loadAsync(xl);
+      window.outFiles = [new Uint8Array(await pdf.blob.arrayBuffer()), xl];
+      return { html, sheet: await zip.file('xl/worksheets/sheet1.xml').async('string') };
+    });
+    const keep = async (name) => { if (process.env.OUT) for (const [i, ext] of ['pdf', 'xlsm'].entries())
+      fs.writeFileSync(path.join(process.env.OUT, name + '.' + ext), Buffer.from(await page.evaluate(i => Array.from(window.outFiles[i]), i))); };
+    const off = await report(); await keep('off');
+    ok([off.html, off.sheet].every(x => x.includes('טבלת מידע סטטוס עצים') && !x.includes('סיבת כריתה')), 'בלי הבחירה: הכותרת החדשה ובלי העמודה');
+    ok(!off.html.includes('מידע מרכזת'), 'הכותרת הישנה לא בדוח');
+    await page.evaluate(() => go('#/s/s1/trees/t/t1'));
+    await page.getByLabel('הערות וטיפול מומלץ').waitFor();
+    ok(await page.getByLabel('סיבת כריתה').count() === 0, 'בלי הבחירה: אין שדה בכרטיס העץ');
+    await page.evaluate(() => go('#/s/s1/details'));
+    await page.getByLabel('עמודת "סיבת כריתה" בדוח').check();
+    if (process.env.OUT) await page.getByLabel('עמודת "סיבת כריתה" בדוח').locator('../..').screenshot({ path: path.join(process.env.OUT, 'details.png') });
+    await page.evaluate(() => go('#/s/s1/trees/t/t1'));
+    await page.getByLabel('סיבת כריתה').fill('בתחום הבינוי & הדרך');
+    if (process.env.OUT) await page.screenshot({ path: path.join(process.env.OUT, 'editor.png') });
+    await page.evaluate(() => saveNow());
+    if (process.env.OUT) await page.evaluate(async () => {   // סקר גדול לבדיקה בעין
+      const s = await DB.getSurvey('s1'), st = ['כריתה', 'שימור', 'העתקה'];
+      for (let i = 0; i < 60; i++) s.trees.push(Object.assign({}, s.trees[0], { id: 'x' + i, num: String(20 + i), photos: [], status: st[i % 3],
+        cutReason: i % 3 ? '' : i % 2 ? 'בתחום הבינוי' : 'העץ נמצא בתוואי הדרך המתוכננת, ואין אפשרות לשמר אותו בגלל חפירה עמוקה בתחום השורשים' }));
+      await DB.putSurvey(s);
+    });
+    const on = await report(); await keep('on');
+    ok(/סטאטוס מוצע<\/th><th[^>]*>סיבת כריתה<\/th>/.test(on.html) && on.html.includes('בתחום הבינוי &amp; הדרך'), 'PDF: העמודה אחרי (משמאל ל) סטטוס מוצע, עם הטקסט');
+    ok(/r="BD10"[^>]*><is><t[^>]*>סיבת כריתה/.test(on.sheet) && /r="BD11"[^>]*><is><t[^>]*>בתחום הבינוי &amp; הדרך/.test(on.sheet), 'אקסל: העמודה ב-BD עם הטקסט');
+    await page.evaluate(() => go('#/s/s1/export')); await page.getByText('3. דוח PDF').waitFor();
     if (process.env.OUT) await page.getByText('3. דוח PDF').locator('..').screenshot({ path: path.join(process.env.OUT, 'card.png') });
   } finally {
     await browser.close();
