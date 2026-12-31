@@ -685,22 +685,23 @@
     if (item.id) s.odDataId = item.id;
     s.odDataHash = hash; s.odSyncHash = full;
     if (item.version != null) s.odDataVer = String(item.version);
-    await DB.setKV('base:' + s.id, JSON.parse(text)); // מה שבענן עכשיו: הבסיס למיזוג הבא
+    await setBase(s.id, JSON.parse(text)); // מה שבענן עכשיו: הבסיס למיזוג הבא
     await DB.putSurvey(s, false);
+  }
+
+  // הגרסה בענן שהמכשיר הזה מכיר, וטביעות האצבע של הגרסאות האחרונות שהיו כאן (McpEdits.fresh)
+  async function setBase(id, base) {
+    const h = syncHash(base), was = await DB.getKV('seen:' + id, null), old = was ? null : await DB.getKV('base:' + id, null);
+    const seen = was || (old ? [syncHash(old)] : []);
+    await DB.setKV('base:' + id, base);
+    if (seen[seen.length - 1] !== h) await DB.setKV('seen:' + id, [...seen, h].slice(-30));
   }
 
   // ---------- סנכרון בין מכשירים (טלפון, טאבלט) ----------
   // כל מכשיר מעלה את נתוני הסקר לקובץ "נתוני סקר.json", ובודק בכל סבב אם מכשיר אחר שינה אותו (מספר הגרסה של הקובץ בגוגל דרייב).
   // אם כן: מיזוג לפי עץ ולפי תמונה מול הבסיס (מה שהיה בענן בפעם האחרונה שהמכשיר הזה סונכרן), כך ששינויים משני המכשירים נשמרים.
   // כששני המכשירים שינו את אותו שדה, העריכה המאוחרת יותר קובעת.
-  // שדות של המכשיר הזה בלבד, שלא עוברים בין מכשירים
-  const LOCAL_KEYS = new Set(['odDataVer', 'odDataHash', 'odSyncHash', 'odIndexKey', 'updated', 'snapshotFrom', 'finishPending', 'odOkName']);
-  function syncHash(s) {
-    const strip = JSON.stringify(s, (k, v) => (LOCAL_KEYS.has(k) || k.startsWith('_')) ? undefined : v);
-    let h = 5381;
-    for (let i = 0; i < strip.length; i++) h = ((h << 5) + h + strip.charCodeAt(i)) | 0;
-    return String(h >>> 0) + ':' + strip.length;
-  }
+  const { LOCAL_KEYS, syncHash } = root.McpEdits; // שדות של המכשיר הזה בלבד, וטביעת האצבע (js/mcpedits.js)
   const plain = v => v && typeof v === 'object' && !Array.isArray(v);
   // השוואה בלי שדות הגיבוי (od*, tg*) כשdata=true
   function same(a, b, data) {
@@ -781,9 +782,12 @@
     if (ver === s.odDataVer) return false;
     const blob = await OD.download(s.odDataId);
     if (!blob) return false;
-    const remote = JSON.parse(await blob.text());
-    if (!remote || remote.id !== s.id) return false;
-    const { merged, changed, needPush } = mergeSurvey(await DB.getKV('base:' + s.id, null), s, remote);
+    const file = JSON.parse(await blob.text());
+    if (!file || file.id !== s.id) return false;
+    // (1.296) עריכה מה-MCP שנכתבה על גרסה ישנה של הקובץ: לוקחים רק אותה, ומעלים שוב את הגרסה המלאה (stale)
+    const base = await DB.getKV('base:' + s.id, null);
+    const { remote, stale } = root.McpEdits.fresh(file, base, await DB.getKV('seen:' + s.id, []));
+    const { merged, changed, needPush } = mergeSurvey(base, s, remote);
     if (changed && root.App && root.App.isEditing && root.App.isEditing(s.id)) return 'busy';
     const before = new Map(s.trees.flatMap(t => t.photos || []).map(p => [p.id, p]));
     const beforeRec = (s.recordings || []).map(r => r.id);
@@ -792,9 +796,9 @@
       Object.assign(s, merged);
     }
     s.odDataVer = ver;
-    if (!needPush) { s.odDataHash = hashSurvey(s); s.odSyncHash = syncHash(s); }
+    if (!needPush && !stale) { s.odDataHash = hashSurvey(s); s.odSyncHash = syncHash(s); }
     else s.odSyncHash = null; // יש כאן שינויים שעוד לא בענן: יעלו מיד
-    await DB.setKV('base:' + s.id, remote);
+    await setBase(s.id, remote);
     if (s.deleted) { await removeLocal(s, beforeRec); return 'deleted'; }
     if (changed) {
       // תמונות: חדשות ממכשיר אחר נטענות מגוגל דרייב כשצריך; תמונה שצוירה במכשיר אחר מתחלפת; שנמחקו נמחקות גם כאן
@@ -823,7 +827,7 @@
     for (const r of s.recordings || []) await DB.deletePhoto(r.id);
     for (const id of extraIds || []) await DB.deletePhoto(id);
     await DB.deleteSurvey(s.id);
-    await DB.delKV('base:' + s.id);
+    await DB.delKV('base:' + s.id); await DB.delKV('seen:' + s.id);
     DB.delKV('pdf:' + s.id).catch(() => {}); DB.delKV('xlsm:' + s.id).catch(() => {});
     if (root.App && root.App.remoteUpdated) root.App.remoteUpdated(s.id, true);
   }
@@ -855,7 +859,7 @@
       if (!b) continue;
       const s = JSON.parse(await b.text());
       if (!s || s.id !== e.id || s.deleted) continue;
-      await DB.setKV('base:' + s.id, JSON.parse(JSON.stringify(s)));
+      await setBase(s.id, JSON.parse(JSON.stringify(s)));
       for (const t of s.trees || []) for (const p of t.photos || []) {
         if (!(await DB.getPhoto(p.id))) await DB.putPhoto({ id: p.id, thumb: null, w: p.w, h: p.h, cloud: true });
       }

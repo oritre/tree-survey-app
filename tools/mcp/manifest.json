@@ -1,0 +1,22 @@
+{
+  "manifest_version": "0.3",
+  "name": "oritrees",
+  "display_name": "סקרי עצים",
+  "version": "1.0.0",
+  "description": "קריאה ועריכה של סקרי העצים ורשימות העבודה ישר מ-Claude",
+  "author": { "name": "oritre" },
+  "server": {
+    "type": "node",
+    "entry_point": "server.js",
+    "mcp_config": { "command": "node", "args": ["${__dirname}/server.js"] }
+  },
+  "tools": [
+    { "name": "surveys_find", "description": "חיפוש סקרים" },
+    { "name": "survey_get", "description": "פרטי סקר ועצים" },
+    { "name": "survey_edit", "description": "עריכת סקר" },
+    { "name": "survey_undo", "description": "ביטול עריכה" },
+    { "name": "lists_get", "description": "רשימות עבודה" },
+    { "name": "list_edit", "description": "עריכת רשימת עבודה" }
+  ],
+  "compatibility": { "platforms": ["win32", "darwin", "linux"], "runtimes": { "node": ">=18.0.0" } }
+}
