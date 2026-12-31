@@ -1,5 +1,5 @@
 // סקר עצים לבנייה: דוח PDF מלא מתוך האפליקציה, כמו ה-PDF שמפיקים מהאקסל (ori, 1.82.0):
-// טבלת הסקר (בלי גזע 1-3), טבלה מסכמת של ערכיות העצים, טבלת מידע מרכזת (עם הייעוד), טבלה מסכמת של הסטאטוס,
+// טבלת הסקר (בלי גזע 1-3), טבלה מסכמת של ערכיות העצים, טבלת מידע סטטוס עצים (הייעוד, ולפי בחירה "סיבת כריתה"), טבלה מסכמת של הסטאטוס,
 // ונספח התמונות (ReportPrint.photosPdf). הערכים מחושבים כמו בנוסחאות של התבנית (Construction.compute),
 // והעמודים נבנים ב-HTML ונכתבים כ-PDF וקטורי (PdfVec), כמו שאר הדוחות באפליקציה.
 (function (root) {
@@ -79,11 +79,11 @@
   const head = cols => '<tr>' + cols.map(c => `<th>${c[0]}</th>`).join('') + '</tr>';
   // שורות לפי גובה (הערה ארוכה נשברת לכמה שורות)
   const lines = r => Math.max(1, Math.ceil(String(r.t.notes || '').trim().length / 52));
-  function paginate(rows, first, rest) {
+  function paginate(rows, first, rest, linesOf = lines) {
     const pages = [];
     let cur = [], cap = first, used = 0;
     for (const r of rows) {
-      const L = lines(r);
+      const L = linesOf(r);
       if (cur.length && used + L > cap) { pages.push(cur); cur = []; used = 0; cap = rest; }
       cur.push(r); used += L;
     }
@@ -113,21 +113,25 @@
         (i === 0 ? notes + sig : '')));
   }
 
-  // ---------- טבלת מידע מרכזת (AS:BC) ----------
+  // ---------- טבלת מידע סטטוס עצים (AS:BC, ו-BD "סיבת כריתה" כשנבחרה בפרטי הסקר) ----------
   const CENTRAL_COLS = [['מספר<br>עץ', 32], ['מין העץ', 130], ['כמות<br>עצים', 34], ['גובה עץ<br>(מ\')', 40], ['גזע 1', 34], ['גזע 2', 34], ['גזע 3', 34],
     ['קוטר<br>משוקלל', 44], ['סך ערך<br>(0-20)', 54], ['ערכיות העץ', 70], ['סטאטוס מוצע', 92]];
-  function centralRow(r) {
+  const CUT_COL = 180;
+  const cutLines = r => Math.max(1, Math.ceil(C().cutReasonOf(r.t).length / 44));
+  function centralRow(r, cut) {
     const t = r.t, c = r.c, sc = ST[r.status];
     return '<tr>' + `<td class="nw">${esc(t.num)}</td><td class="r nw">${esc(r.name)}</td><td>${r.qty}</td><td>${esc(fmtN(num(t.height) || 0))}</td>` +
       `<td>${esc(num(t.f1) || 0)}</td><td>${esc(num(t.f2) || 0)}</td><td>${esc(num(t.f3) || 0)}</td><td>${esc(fmtN(c.I))}</td>` +
       `<td style="background:#A6A6A6">${c.N == null ? '#N/A' : c.N}</td>` +
       `<td style="background:${r.cat ? CAT_BG[r.cat] : '#fff'}">${r.cat == null ? '#N/A' : esc(r.cat)}</td>` +
-      `<td class="nw" style="${sc ? `background:${sc[0]};color:${sc[1]}` : ''}">${esc(r.status)}</td></tr>`;
+      `<td class="nw" style="${sc ? `background:${sc[0]};color:${sc[1]}` : ''}">${esc(r.status)}</td>` +
+      (cut ? `<td class="r">${esc(C().cutReasonOf(t))}</td>` : '') + '</tr>';
   }
   function centralPages(d) {
-    const hd = CENTRAL_COLS.map((c, i) => `<th style="${i >= 4 && i <= 7 ? 'background:#FFFF00' : ''}">${c[0]}</th>`).join('');
-    return paginate(d.rows.map(r => Object.assign({}, r, { t: Object.assign({}, r.t, { notes: '' }) })), 28, 31).map((rows, i) =>
-      chrome((i === 0 ? '<h2>טבלת מידע מרכזת</h2>' : '') + `<table>${colgroup(CENTRAL_COLS)}<tr>${hd}</tr>${rows.map(centralRow).join('')}</table>`));
+    const cut = !!d.st.cutCol, cols = cut ? [...CENTRAL_COLS, [C().CUT_TITLE, CUT_COL]] : CENTRAL_COLS;
+    const hd = cols.map((c, i) => `<th style="${i >= 4 && i <= 7 ? 'background:#FFFF00' : ''}">${c[0]}</th>`).join('');
+    return paginate(d.rows, 28, 31, cut ? cutLines : () => 1).map((rows, i) =>
+      chrome((i === 0 ? `<h2>${C().STATUS_TITLE}</h2>` : '') + `<table>${colgroup(cols)}<tr>${hd}</tr>${rows.map(r => centralRow(r, cut)).join('')}</table>`));
   }
 
   // ---------- טבלאות מסכמות ----------

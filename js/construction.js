@@ -54,7 +54,7 @@
     { key: 'oliveCarob', cell: 'AM7', def: false, label: 'זית וחרוב בכל קוטר', help: 'זית אירופי וחרוב מצוי מקבלים שווי מהקוטר שנקבע כאן.' },
   ];
   const settingsOf = s => {
-    const st = Object.assign({}, ...SETTINGS.map(x => ({ [x.key]: x.def })), { oliveDiam: '', embedPhotos: true }, (s && s.cset) || {});
+    const st = Object.assign({}, ...SETTINGS.map(x => ({ [x.key]: x.def })), { oliveDiam: '', embedPhotos: true, cutCol: false }, (s && s.cset) || {});
     return st;
   };
 
@@ -95,7 +95,10 @@
   const manualStatus = t => !!t && t.status != null;
   // הייעוד בפועל: ידני אם נבחר (גם ריק), אחרת האוטומטי. בלי הגדרות הסקר (st) רק הידני
   const statusOf = (t, st) => manualStatus(t) ? validStatus(t.status) : st ? ((autoStatus(t, st) || {}).status || '') : '';
-  const FIELDS = MEASURES.map(m => m[0]).concat(SCORES.map(s => s[0]), ['transplant', 'status', 'outLot']);
+  const FIELDS = MEASURES.map(m => m[0]).concat(SCORES.map(s => s[0]), ['transplant', 'status', 'outLot', 'cutReason']);
+  // טבלת AS:BC בדוח (PDF ואקסל). cset.cutCol (פרטי הסקר, 1.295.0) מוסיף לה את העמודה "סיבת כריתה" (t.cutReason), משמאל לסטטוס
+  const STATUS_TITLE = 'טבלת מידע סטטוס עצים', CUT_TITLE = 'סיבת כריתה';
+  const cutReasonOf = t => String(t.cutReason || '').replace(/\s+/g, ' ').trim();
 
   const num = v => (v == null || v === '' || isNaN(+v)) ? null : Number(v);
   const z = v => num(v) || 0; // תא ריק באקסל = 0
@@ -511,6 +514,27 @@
       .replace(/(<dimension ref="A1:)([A-Z]+)(\d+)"/, (m, a, c, r) => a + colName(Math.max(colNum(c), last)) + r + '"');
   }
 
+  // עמודת "סיבת כריתה" ב-BD (פנויה בתבנית): כותרות וקווים כמו BC, ומקום לטקסט על חשבון עמודות השוליים הריקות AP:AR
+  async function addCutColumn(zip, sheet, trees, pages) {
+    const like = (from, ref, v) => {
+      const s = (new RegExp(`<c r="${from}"[^>]*? s="(\\d+)"`).exec(sheet.rows[sheet.row(+/\d+/.exec(from)[0])]) || [])[1];
+      sheet.edit(ref, () => `<c r="${ref}"${s ? ` s="${s}"` : ''}/>`);
+      if (v) sheet.set(ref, v);
+    };
+    like('BC10', 'BD10', CUT_TITLE);
+    const merges = [];
+    for (let k = 0; k < pages; k++) {
+      const r = 50 + 46 * k;
+      like('BC' + r, 'BD' + r, CUT_TITLE); like('BC' + (r + 1), 'BD' + (r + 1)); like('BC' + (r + 2), 'BD' + (r + 2));
+      merges.push(`<mergeCell ref="BD${r}:BD${r + 2}"/>`);
+    }
+    sheet.tail = sheet.tail.replace(/<mergeCells count="(\d+)">/, (m, n) => `<mergeCells count="${+n + merges.length}">` + merges.join(''));
+    trees.forEach((t, i) => like('BC' + TREE_ROWS[i], 'BD' + TREE_ROWS[i], cutReasonOf(t)));
+    await alignCells(zip, sheet, trees.map((t, i) => 'BD' + TREE_ROWS[i]), 'horizontal="right" shrinkToFit="1" readingOrder="2"');
+    sheet.head = sheet.head.replace(/<col min="42" max="42"[^>]*\/>/, '<col min="42" max="44" width="2" customWidth="1"/>')
+      .replace(/<col min="55" max="55"[^>]*\/>/, '$&<col min="56" max="56" width="36" customWidth="1"/>');
+  }
+
   // getPhoto(id) -> Blob של התמונה (או null)
   const markOf = s => 'TSID' + String(s.id).replace(/[^A-Za-z0-9]/g, '');
   async function buildWorkbook(templateBytes, survey, getPhoto) {
@@ -555,6 +579,7 @@
       for (const r of TREE_ROWS.slice(0, PAGE1)) sheet.height(r, 11.75);
     }
     if (survey.date) sheet.set('Q1', dateSerial(survey.date));
+    sheet.set('AP7', STATUS_TITLE);
 
     // סימון הסקר (מחוץ לאזור ההדפסה): גוגל דרייב מאנדקס את הטקסט שבקובץ, וכך האפליקציה מוצאת את האקסל
     // לסנכרון הייעוד גם אחרי ששינו את שמו או העבירו אותו (1.82.0)
@@ -579,6 +604,7 @@
       sheet.cached('I' + r, c.I); sheet.cached('L' + r, c.L); sheet.cached('N' + r, c.N);
       sheet.cached('O' + r, c.O); sheet.cached('P' + r, c.P);
     });
+    if (st.cutCol) await addCutColumn(zip, sheet, trees, TPL_PAGES + extra);
     // לשונית "טעינת עצים": שורה לכל עץ (2-602 בתבנית). מעבר לזה מעתיקים את שורה 602 ומפנים לשורת העץ
     if (trees.length > 601) {
       const load = new RowSheet(await zip.file('xl/worksheets/sheet2.xml').async('string'));
@@ -665,7 +691,9 @@
       `<rowBreaks count="${breaks.length}" manualBreakCount="${breaks.length}">` + breaks.map(r => `<brk id="${r}" max="16383" man="1"/>`).join('') + '</rowBreaks>' +
       // מעבר עמוד קבוע לפני עמודת התמונות BF: אחרת אקסל מכניס את BF (תמונות 1, 8...) לעמוד של הטבלאות שלפניה (1.68.3)
       // ובאקסל עם התמונות: מעבר עמוד גם לפני כל דף תמונות נוסף (BL, BR...)
-      `<colBreaks count="${blocks}" manualBreakCount="${blocks}">` + Array.from({ length: blocks }, (_, j) => `<brk id="${PHOTO_COL0 - 1 + 6 * j}" max="1048575" man="1"/>`).join('') + '</colBreaks>');
+      // עם "סיבת כריתה" עמודות השוליים AP:AR צרות, ומעבר לפני AP שומר אותן בעמוד של הטבלה
+      (cols => `<colBreaks count="${cols.length}" manualBreakCount="${cols.length}">` + cols.map(c => `<brk id="${c}" max="1048575" man="1"/>`).join('') + '</colBreaks>')(
+        [...(st.cutCol ? [41] : []), ...Array.from({ length: blocks }, (_, j) => PHOTO_COL0 - 1 + 6 * j)]));
     // עמודות F-H הצהובות (גזע 1-3) מוסתרות תמיד. הנתונים נשארים בתאים והנוסחאות מחשבות מהם
     sheet.head = sheet.head.replace(/<col min="5" max="8"([^>]*?)\/>/, (m, a) => `<col min="5" max="5"${a}/><col min="6" max="8"${a.replace(/ hidden="1"/, '')} hidden="1"/>`);
     // שוליים: ימין 0.65", שמאל כמו בתבנית (0.236"). "שמור בשם PDF" של אקסל חותך תמונות בערך 0.57" מהקצה הימני
@@ -843,7 +871,7 @@
   }
 
   root.Construction = {
-    TYPES, typeOf, isTaba, rtlSlash, plainSlash, titleOf, idLine, siteText, TRANSPLANT, transplantOf, STATUSES, statusOf, autoStatus, AUTO_STATUS, manualStatus, validStatus, readStatuses, patchStatuses, dateSerial, markOf, isConstruction, SETTINGS, settingsOf, MEASURES, SCORES, FIELDS, SPECIES, canonSpecies,
+    TYPES, typeOf, isTaba, rtlSlash, plainSlash, titleOf, idLine, siteText, TRANSPLANT, transplantOf, STATUSES, statusOf, autoStatus, AUTO_STATUS, manualStatus, validStatus, STATUS_TITLE, CUT_TITLE, cutReasonOf, readStatuses, patchStatuses, dateSerial, markOf, isConstruction, SETTINGS, settingsOf, MEASURES, SCORES, FIELDS, SPECIES, canonSpecies,
     compute, category, warnings, buildWorkbook, buildYaala, yaalaRow, PHOTO_ASPECT, TREE_ROWS: TREE_ROWS.slice(0, MAX_TREES), MAX_TREES, pagesFor, photoSlots, SLOT_CELLS, pictureName, coveredNums, photoName, manualName,
   };
 })(this);

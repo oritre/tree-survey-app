@@ -1216,7 +1216,7 @@
     }
     function hasData(t) {
       return (t.photos || []).length || noteList(t).some(x => x !== APPROX) || (!t.speciesAuto && (t.species || '').trim())
-        || ['height', 'qty', 'trunk1', 'trunk2', 'trunk3', 'health', 'location', 'canopy', 'transplant'].some(k => t[k] != null && t[k] !== '');
+        || ['height', 'qty', 'trunk1', 'trunk2', 'trunk3', 'health', 'location', 'canopy', 'transplant', 'cutReason'].some(k => t[k] != null && t[k] !== '');
     }
     async function removeTree(t, quiet) {
       if (!quiet && hasData(t) && !confirm(`לעץ ${t.num || ''} כבר יש פרטים${(t.photos || []).length ? ' ו-' + t.photos.length + ' תמונות' : ''}. לבטל את הסימון ולמחוק גם אותם?`)) return false;
